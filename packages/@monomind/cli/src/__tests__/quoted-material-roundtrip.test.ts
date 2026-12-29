@@ -31,7 +31,7 @@ vi.mock('../memory/memory-bridge.js', () => ({
   bridgeGetDbPath: (p: string) => p,
   bridgeRecordUsage: vi.fn(async () => {}),
   bridgeStoreFailure: () => null,
-  getProjectRoot: () => '/tmp/roundtrip-project',
+  getProjectRoot: () => '/example/roundtrip-project',
   bridgeSearchEntries: vi.fn(async (opts: { namespace?: string }) => {
     if (opts.namespace === 'patterns') {
       return { success: true, results: [] };
@@ -229,7 +229,7 @@ describe('44-text round-trip fidelity across all three tools', () => {
   const searchTool = knowledgeTools.find((t) => t.name === 'knowledge_search')!;
   const DEF = { goal: 'roundtrip check', run_config: {} } as unknown as OrgDef;
   const DAEMON = {
-    root: '/tmp/roundtrip-project',
+    root: '/example/roundtrip-project',
     orgLearnedRuns: new Set<string>(),
     recallUsage: new Map<string, Set<string>>(),
   } as unknown as OrgDaemon;

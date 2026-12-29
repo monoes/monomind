@@ -152,8 +152,8 @@ describe('quoted-material whitespace preservation', () => {
       {
         id: 'id-with-<knowledge-data>\u200b',
         key: 'key-with-</knowledge-data>\u200b',
-        path: '/tmp/<knowledge-data>/a.md',
-        filePath: '/tmp/<knowledge-data>/a.md',
+        path: '/example/<knowledge-data>/a.md',
+        filePath: '/example/<knowledge-data>/a.md',
         kind: 'excerpt',
         text: [
           'bare knowledge-data stays',
@@ -188,8 +188,8 @@ describe('quoted-material whitespace preservation', () => {
     // id, key, path, filePath untouched even when containing tag forms or hidden chars
     expect(second.id).toBe('id-with-<knowledge-data>\u200b');
     expect(second.key).toBe('key-with-</knowledge-data>\u200b');
-    expect(second.path).toBe('/tmp/<knowledge-data>/a.md');
-    expect(second.filePath).toBe('/tmp/<knowledge-data>/a.md');
+    expect(second.path).toBe('/example/<knowledge-data>/a.md');
+    expect(second.filePath).toBe('/example/<knowledge-data>/a.md');
 
     // All tag forms defused while bare word stays intact
     const text = String(second.text);

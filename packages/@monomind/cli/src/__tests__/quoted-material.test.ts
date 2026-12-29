@@ -94,7 +94,7 @@ describe('quoted-material helper', () => {
       {
         id: 'doc:cap:0',
         kind: 'excerpt',
-        filePath: '/tmp/cap/readable.md',
+        filePath: '/example/cap/readable.md',
         text: 'Captured body text.',
         provenance: {
           url: 'https://example.test/valve',
@@ -121,7 +121,7 @@ describe('quoted-material helper', () => {
       {
         id: 'doc:cap:1',
         kind: 'excerpt',
-        filePath: '/tmp/cap2/readable.md',
+        filePath: '/example/cap2/readable.md',
         text: 'Ordinary captured body.',
         provenance: {
           url: 'https://example.test/spec',
