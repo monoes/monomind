@@ -131,6 +131,60 @@ describe('quoted-material helper parity with prompt hook', () => {
       expect(mod.quotedKindOf(item)).toBe(hookBlock.kindOf(item));
     }
   });
+
+  it('treats a leading section sign as a header only when a newline follows within 160 chars and never cuts text', async () => {
+    const mod = await import('../utils/quoted-material.js');
+    const longClause = `§ 5 Termination. ${'Either party may terminate with notice. '.repeat(9)}END-MARKER`;
+    expect(longClause.length).toBeGreaterThan(350);
+
+    // Shape 1: leading § with no newline at all — kept wholly as text
+    const noNewline = mod.splitExcerptHeader(longClause);
+    expect(noNewline.section).toBe('');
+    expect(noNewline.text).toBe(longClause);
+    const formattedNoNl = mod
+      .formatQuotedBlock([mod.excerptToQuotedHit({ filePath: 'contract.md', text: longClause })])
+      .join('\n');
+    expect(formattedNoNl).toContain(longClause);
+
+    // Shape 2: leading § with a newline after more than 160 chars — kept wholly as text
+    const lateNewline = `§ ${'A'.repeat(165)}\nSecond paragraph END-MARKER`;
+    const lateParsed = mod.splitExcerptHeader(lateNewline);
+    expect(lateParsed.section).toBe('');
+    expect(lateParsed.text).toBe(lateNewline);
+    const formattedLate = mod
+      .formatQuotedBlock([mod.excerptToQuotedHit({ filePath: 'contract.md', text: lateNewline })])
+      .join('\n');
+    expect(formattedLate).toContain(`${'A'.repeat(165)} Second paragraph END-MARKER`);
+
+    // Shape 3: leading § with a newline within 160 chars — parsed as header, full text kept
+    const shortHeader = 'Contract · Termination';
+    const bodyText = 'Notice must be delivered in writing before closing. END-MARKER';
+    const validHeader = `§ ${shortHeader}\n${bodyText}`;
+    const validParsed = mod.splitExcerptHeader(validHeader);
+    expect(validParsed.section).toBe(shortHeader);
+    expect(validParsed.text).toBe(bodyText);
+    const formattedValid = mod
+      .formatQuotedBlock([mod.excerptToQuotedHit({ filePath: 'contract.md', text: validHeader })])
+      .join('\n');
+    expect(formattedValid).toContain(`section: ${shortHeader} — ${bodyText}`);
+
+    // Shape 4: leading § immediately followed by a newline — kept as text
+    const bareSign = '§\nBody text after bare sign END-MARKER';
+    const bareParsed = mod.splitExcerptHeader(bareSign);
+    expect(bareParsed.section).toBe('');
+    expect(bareParsed.text).toBe(bareSign);
+    const formattedBare = mod
+      .formatQuotedBlock([mod.excerptToQuotedHit({ filePath: 'contract.md', text: bareSign })])
+      .join('\n');
+    expect(formattedBare).toContain('§ Body text after bare sign END-MARKER');
+
+    // Shape 5: stale banner followed by long § paragraph without newline
+    const staleLong = `${mod.QUOTED_MATERIAL_STALE_NOTICE}\n${longClause}`;
+    const staleParsed = mod.splitExcerptHeader(staleLong);
+    expect(staleParsed.stale).toBe(true);
+    expect(staleParsed.section).toBe('');
+    expect(staleParsed.text).toBe(longClause);
+  });
 });
 
 describe('stored-note marking across search and recall tools', () => {
@@ -230,6 +284,36 @@ describe('stored-note marking across search and recall tools', () => {
     expectQuotedBlock(res.text, 'keep steady 42 psi');
     expect(res.text).toContain(docPath);
     expect(res.text).toContain('Second Brain document index');
+  });
+
+  it('preserves full text of a section-sign paragraph without a heading line in MCP and org search', async () => {
+    const clause = `§ 5 Termination. ${'Either party may cancel with thirty days notice. '.repeat(7)}END-MARKER`;
+    expect(clause.length).toBeGreaterThan(350);
+    expect(clause.length).toBeLessThan(400);
+    const contractPath = join(root, 'termination-clause.md');
+    writeFileSync(contractPath, `<!-- c -->\n${clause}\n`);
+    const ing = await ingestDocument(contractPath, 'shared', root);
+    expect(ing.error).toBeUndefined();
+
+    const tool = knowledgeTools.find((t) => t.name === 'knowledge_search')!;
+    const mcpRes = (await tool.handler(
+      {
+        query: 'Termination thirty days notice END-MARKER',
+        surfaces: ['chunks'],
+        store: 'project',
+      },
+      {} as never,
+    )) as MCPToolResult;
+    const payload = JSON.parse(String(mcpRes.content[0].text)) as {
+      results: Array<{ filePath?: string; text?: string }>;
+    };
+    const hit = payload.results.find((r) => r.filePath === contractPath);
+    expect(hit).toBeDefined();
+    expect(String(hit!.text)).toContain(clause);
+
+    const orgRes = await searchProjectKnowledge(root, 'Termination thirty days notice END-MARKER');
+    expect(orgRes.hits).toBeGreaterThan(0);
+    expect(orgRes.text).toContain(clause);
   });
 
   it('marks flat memory, graph facts, and rules returned by org_recall (recallOrgMemory)', async () => {
