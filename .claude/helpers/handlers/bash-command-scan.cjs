@@ -132,8 +132,8 @@ var GIT_EXECUTING_WORD = /^(?:-c|--exec(?:=.*)?|-x|--config-env(?:=.*)?|config|a
 
 var ASSIGNMENT_WORD = /^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=/;
 var SUBSTITUTION = /\$\(|`/;
-// An output redirect to anything but /dev/null or another fd.
-var WRITE_REDIRECT = /(?:^|[^>&])>>?\s*(?![&\s]|\/dev\/null(?![^\s;&|]))/;
+// An output redirect to anything but /dev/null or another fd (including &>, &>>, >& file).
+var WRITE_REDIRECT = /(?:^|[^>&])(?:&?(?:>>?|>\|)\s*(?!&|\/dev\/null(?![^\s;&|])|[\s;&|]|$)|>&\s*(?!(?:\d+-?|-)(?![^\s;&|])|\/dev\/null(?![^\s;&|])|[\s;&|]|$))/;
 
 /**
  * Walk the command once. Each segment keeps a masked and a plain (dequoted,
@@ -432,23 +432,29 @@ function segmentTargets(cmd, parsed, checkExecutors) {
 
 // ─── Network content piped into a shell ──────────────────────────────────────
 
-var NETWORK_FETCH = /(?:^|[\s/(`])(?:curl|wget|fetch|aria2c|https?|httpie|xh|nc|ncat|iwr|irm|invoke-webrequest|invoke-restmethod)(?=\s|$)/i;
+var NETWORK_FETCH = /(?:^|[\s/(`])(?:curl|wget|fetch|aria2c|https?|httpie|xh|nc|ncat|iwr|irm|invoke-webrequest|invoke-restmethod|gh\s+api)(?=\s|$)/i;
 var SHELL_SINK_START = /^(?:sudo\s+(?:-\S+\s+)*)?(?:\S*\/)?(?:sh|bash|zsh|dash|ksh|fish|source|eval|iex|invoke-expression|python[0-9.]*|node|perl|ruby|php|pwsh|powershell)(?=\s|$)/i;
-var SUBSTITUTED_FETCH = /(?:<\(|\$\(|`)\s*(?:curl|wget|fetch|https?|xh|nc|ncat|iwr|irm)\b/i;
+var SUBSTITUTED_FETCH = /(?:<\(|\$\(|`)\s*(?:curl|wget|fetch|https?|xh|nc|ncat|iwr|irm|gh\s+api)\b/i;
 
 /**
  * True when the command feeds downloaded content to an interpreter:
- * `curl … | sh`, `bash <(curl …)`, `sh -c "$(wget -O- …)"`, `eval "$(curl …)"`.
+ * `curl … | sh`, `curl … |& sh`, `bash <(curl …)`, `gh api … | sh`,
+ * `sh -c "$(wget -O- …)"`, `eval "$(curl …)"`.
  */
 function pipesNetworkIntoShell(cmd) {
   if (typeof cmd !== 'string' || !cmd) return false;
   if (SUBSTITUTED_FETCH.test(cmd)) return true;
-  var chains = cmd.replace(/\|\||&&/g, ';').split(/[;&\n]/);
-  for (var c = 0; c < chains.length; c++) {
-    var stages = chains[c].split('|');
+  var segs = parse(cmd).segs;
+  var byPipe = new Map();
+  for (var i = 0; i < segs.length; i++) {
+    var p = segs[i].pipeline;
+    if (!byPipe.has(p)) byPipe.set(p, []);
+    byPipe.get(p).push(segs[i].plain);
+  }
+  for (const stages of byPipe.values()) {
     for (var k = 1; k < stages.length; k++) {
       if (!SHELL_SINK_START.test(stages[k].trim())) continue;
-      for (var p = 0; p < k; p++) if (NETWORK_FETCH.test(stages[p])) return true;
+      for (var j = 0; j < k; j++) if (NETWORK_FETCH.test(stages[j])) return true;
     }
   }
   return false;
