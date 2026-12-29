@@ -346,7 +346,9 @@ describe('HTTP MCP transport knowledge_remove confirmation', () => {
     expect(rpcParsed.confirm).toBeUndefined();
 
     // Original 4096-char pending code still works after oversized requests
-    expect(gate.check({ path: 'a'.repeat(4096), purge: true, confirm: okParsed.confirm })).toBeNull();
+    expect(
+      gate.check({ path: 'a'.repeat(4096), purge: true, confirm: okParsed.confirm }),
+    ).toBeNull();
   });
 
   it('keeps at most 256 pending codes and separates bound tuple fields', () => {

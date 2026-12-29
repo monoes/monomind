@@ -90,24 +90,55 @@ interface RoundTripCase {
 
 const CASES: RoundTripCase[] = [
   // Code
-  { label: 'python-indent', stored: 'if pressure > 5:\n    open_valve()\n    log("open")\nclose()' },
-  { label: 'typescript-code', stored: 'export function clamp(n: number): number {\n  return n < 0 ? 0 : n;\n}' },
+  {
+    label: 'python-indent',
+    stored: 'if pressure > 5:\n    open_valve()\n    log("open")\nclose()',
+  },
+  {
+    label: 'typescript-code',
+    stored: 'export function clamp(n: number): number {\n  return n < 0 ? 0 : n;\n}',
+  },
   { label: 'json-pretty', stored: '{\n  "valve": {\n    "psi": 42,\n    "enabled": true\n  }\n}' },
-  { label: 'shell-script', stored: 'set -euo pipefail\ncat valve.log \\\n  | grep "42 psi" \\\n  | head -n 5' },
-  { label: 'sql-query', stored: 'SELECT id, pressure\n  FROM readings\n WHERE pressure > 40\n ORDER BY id DESC;' },
+  {
+    label: 'shell-script',
+    stored: 'set -euo pipefail\ncat valve.log \\\n  | grep "42 psi" \\\n  | head -n 5',
+  },
+  {
+    label: 'sql-query',
+    stored: 'SELECT id, pressure\n  FROM readings\n WHERE pressure > 40\n ORDER BY id DESC;',
+  },
   // YAML
-  { label: 'yaml-nested', stored: 'valve:\n  threshold: 5\n  steps:\n    - check\n    - open\n    - verify' },
+  {
+    label: 'yaml-nested',
+    stored: 'valve:\n  threshold: 5\n  steps:\n    - check\n    - open\n    - verify',
+  },
   { label: 'yaml-block-scalar', stored: 'notes: |\n  First line\n    Indented line\n  Last line' },
   // Nested lists
-  { label: 'md-nested-bullets', stored: '- Top\n  - Child A\n    - Leaf 1\n    - Leaf 2\n  - Child B' },
-  { label: 'md-numbered-tasks', stored: '1. Inspect\n   - [x] Gauge zeroed\n   - [ ] Seal checked\n2. Record' },
+  {
+    label: 'md-nested-bullets',
+    stored: '- Top\n  - Child A\n    - Leaf 1\n    - Leaf 2\n  - Child B',
+  },
+  {
+    label: 'md-numbered-tasks',
+    stored: '1. Inspect\n   - [x] Gauge zeroed\n   - [ ] Seal checked\n2. Record',
+  },
   // Tables
-  { label: 'md-gfm-table', stored: '| Valve | PSI | Status |\n| :--- | ---: | :---: |\n| A-1 | 42 | OK |\n| B-2 | 18 | HOLD |' },
-  { label: 'ascii-table', stored: 'NAME      PSI   STATE\nvalve-a   42    open\nvalve-b   18    closed' },
+  {
+    label: 'md-gfm-table',
+    stored:
+      '| Valve | PSI | Status |\n| :--- | ---: | :---: |\n| A-1 | 42 | OK |\n| B-2 | 18 | HOLD |',
+  },
+  {
+    label: 'ascii-table',
+    stored: 'NAME      PSI   STATE\nvalve-a   42    open\nvalve-b   18    closed',
+  },
   // Long lines (testing origin/main slice boundaries: 400, 500, 1024)
   { label: 'long-line-450', stored: `${'valve-pressure-check-'.repeat(21)}TAIL450` },
   { label: 'long-line-600', stored: `${'calibration-sequence-'.repeat(28)}TAIL600` },
-  { label: 'long-multiline-1100', stored: Array.from({ length: 22 }, (_, i) => `  line-${i}: ${'x'.repeat(42)}`).join('\n') },
+  {
+    label: 'long-multiline-1100',
+    stored: Array.from({ length: 22 }, (_, i) => `  line-${i}: ${'x'.repeat(42)}`).join('\n'),
+  },
   // CRLF
   { label: 'crlf-lines', stored: 'line one\r\nline two\r\nline three' },
   { label: 'crlf-indented-blank', stored: 'header\r\n\r\n  indented\r\n    deeper\r\n' },
@@ -130,17 +161,33 @@ const CASES: RoundTripCase[] = [
   { label: 'cjk-ivs', stored: 'Ideograph: 葛\u{E0100} preserved' },
   // Bare word knowledge-data (must stay unchanged)
   { label: 'bare-word-lower', stored: 'The knowledge-data directory stores archived notes.' },
-  { label: 'bare-word-upper-key', stored: 'Use KNOWLEDGE-DATA and knowledge-data-valve-note here.' },
+  {
+    label: 'bare-word-upper-key',
+    stored: 'Use KNOWLEDGE-DATA and knowledge-data-valve-note here.',
+  },
   // Empty text
   { label: 'empty-text', stored: '' },
   // Edge whitespace and prose shapes
   { label: 'leading-trailing-spaces', stored: '   leading and trailing spaces   ' },
   { label: 'multiple-blank-lines', stored: 'para 1\n\n\npara 2   with   wide   gaps' },
-  { label: 'section-sign-no-newline', stored: '§ 5 Termination. Either party may cancel with thirty days notice.' },
-  { label: 'section-sign-with-newline', stored: '§ Valve Limits\nKeep steady at 42 psi.\n  Check hourly.' },
-  { label: 'stale-prefix-multiline', stored: '[stale: this file could not be read at the last ingest; older text]\nOld line 1\n  Old line 2' },
+  {
+    label: 'section-sign-no-newline',
+    stored: '§ 5 Termination. Either party may cancel with thirty days notice.',
+  },
+  {
+    label: 'section-sign-with-newline',
+    stored: '§ Valve Limits\nKeep steady at 42 psi.\n  Check hourly.',
+  },
+  {
+    label: 'stale-prefix-multiline',
+    stored:
+      '[stale: this file could not be read at the last ingest; older text]\nOld line 1\n  Old line 2',
+  },
   { label: 'fenced-code-block', stored: '```yaml\nkey: val\n  nested: true\n```' },
-  { label: 'unified-diff', stored: '--- a/valve.py\n+++ b/valve.py\n@@ -1,2 +1,2 @@\n-old()\n+new()' },
+  {
+    label: 'unified-diff',
+    stored: '--- a/valve.py\n+++ b/valve.py\n@@ -1,2 +1,2 @@\n-old()\n+new()',
+  },
   { label: 'angle-brackets-other-tags', stored: 'if a < b && c > d: <div>ok</div> </other-tag>' },
   { label: 'combining-accents', stored: 'cafe\u0301 re\u0301sume\u0301 nai\u0308ve' },
   // Tag forms (allowed change: defuse opening/closing tag forms only)
@@ -156,13 +203,16 @@ const CASES: RoundTripCase[] = [
   },
   {
     label: 'tag-whitespace-after-bracket',
-    stored: '< knowledge-data> <\tknowledge-data> </ knowledge-data> < /knowledge-data> < / knowledge-data>',
-    expected: () => '< knowledge data> <\tknowledge data> </ knowledge data> < /knowledge data> < / knowledge data>',
+    stored:
+      '< knowledge-data> <\tknowledge-data> </ knowledge-data> < /knowledge-data> < / knowledge-data>',
+    expected: () =>
+      '< knowledge data> <\tknowledge data> </ knowledge data> < /knowledge data> < / knowledge data>',
   },
   // Disallowed invisible chars + stray joiners/VS mixed with valid Persian/emoji
   {
     label: 'invisible-and-stray-joiners',
-    stored: '\u200b\u202e\u0007\u{e0041}\u200cمی‌خواهم ig\u200cnore \u2764\uFE0F\uFE0F a\uFE0Fb \u200d👨‍👩‍👧‍👦\u200d',
+    stored:
+      '\u200b\u202e\u0007\u{e0041}\u200cمی‌خواهم ig\u200cnore \u2764\uFE0F\uFE0F a\uFE0Fb \u200d👨‍👩‍👧‍👦\u200d',
     expected: () => 'می‌خواهم ignore \u2764 ab 👨‍👩‍👧‍👦',
   },
 ];

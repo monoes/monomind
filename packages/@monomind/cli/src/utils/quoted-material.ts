@@ -14,7 +14,7 @@ const INLINE_HIDDEN_RE =
 const VS_RUN_RE = /\p{Variation_Selector}{2,}/gu;
 
 /** Variation selectors not immediately following a non-ASCII-letter visible character. */
-const STRAY_VS_RE = /(?:^|(?<=[\s\u200c\u200dA-Za-z]))\p{Variation_Selector}/gu;
+const STRAY_VS_RE = /(?:^|(?<=\s|\u200c|\u200d|[A-Za-z]))\p{Variation_Selector}/gu;
 
 /** Runs of two or more ZWNJ/ZWJ joiners. */
 const JOINER_RUN_RE = /[\u200c\u200d]{2,}/g;

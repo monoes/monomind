@@ -22,7 +22,11 @@ import { bridgeStoreEntry } from '../memory/memory-bridge.js';
 import type { OrgDaemon } from '../orgrt/daemon.js';
 import { recallOrgMemory, rememberOrgMemory, searchProjectKnowledge } from '../orgrt/org-memory.js';
 import type { OrgDef } from '../orgrt/types.js';
-import { cleanStoredString, markKnowledgeResults, QUOTED_MATERIAL_NOTICE } from '../utils/quoted-material.js';
+import {
+  cleanStoredString,
+  markKnowledgeResults,
+  QUOTED_MATERIAL_NOTICE,
+} from '../utils/quoted-material.js';
 
 const BLOCK_WRAPPER_RE =
   /^<knowledge-data id="([0-9a-f]{12})">\n([^\n]+)\n([\s\S]*)\n<\/knowledge-data id="\1">$/;
@@ -92,7 +96,11 @@ describe('quoted-material whitespace preservation', () => {
 
     const tool = knowledgeTools.find((t) => t.name === 'knowledge_search')!;
     const res = (await tool.handler(
-      { query: 'pressure open_valve close valve threshold steps', surfaces: ['chunks', 'memory'], store: 'project' },
+      {
+        query: 'pressure open_valve close valve threshold steps',
+        surfaces: ['chunks', 'memory'],
+        store: 'project',
+      },
       {} as never,
     )) as MCPToolResult;
     const payload = JSON.parse(String(res.content[0].text)) as {
@@ -205,7 +213,11 @@ describe('quoted-material whitespace preservation', () => {
     });
     const tool = knowledgeTools.find((t) => t.name === 'knowledge_search')!;
     const mcpRes = (await tool.handler(
-      { query: 'Valve calibration record knowledge-data lookup', surfaces: ['memory'], store: 'project' },
+      {
+        query: 'Valve calibration record knowledge-data lookup',
+        surfaces: ['memory'],
+        store: 'project',
+      },
       {} as never,
     )) as MCPToolResult;
     const payload = JSON.parse(String(mcpRes.content[0].text)) as {

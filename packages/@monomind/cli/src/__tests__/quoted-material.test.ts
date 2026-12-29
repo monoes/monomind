@@ -59,12 +59,14 @@ describe('quoted-material helper', () => {
     const body = '1. [docs/valve.md] (0.91)\nif pressure > 5:\n    open_valve()';
     const block1 = mod.wrapQuotedBlock(body);
     const block2 = mod.wrapQuotedBlock(body);
-    const m1 = /^<knowledge-data id="([0-9a-f]{12})">\n([^\n]+)\n([\s\S]*)\n<\/knowledge-data id="\1">$/.exec(
-      block1,
-    );
-    const m2 = /^<knowledge-data id="([0-9a-f]{12})">\n([^\n]+)\n([\s\S]*)\n<\/knowledge-data id="\1">$/.exec(
-      block2,
-    );
+    const m1 =
+      /^<knowledge-data id="([0-9a-f]{12})">\n([^\n]+)\n([\s\S]*)\n<\/knowledge-data id="\1">$/.exec(
+        block1,
+      );
+    const m2 =
+      /^<knowledge-data id="([0-9a-f]{12})">\n([^\n]+)\n([\s\S]*)\n<\/knowledge-data id="\1">$/.exec(
+        block2,
+      );
     expect(m1).not.toBeNull();
     expect(m2).not.toBeNull();
     expect(m1![1]).not.toBe(m2![1]);
