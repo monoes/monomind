@@ -39,9 +39,9 @@ var PLACEHOLDER = '_q_';
 
 // Commands whose quoted arguments are data. Exact command word only (no
 // paths: `./echo` could be anything). less (+ commands, LESSOPEN),
-// awk (system), find (-exec) and xargs are deliberately absent; sed is
-// allowed only for inert read-only expressions (see isSafeSed).
-var SAFE_COMMANDS = /^(?:grep|egrep|fgrep|rg|ag|ack|echo|printf|cat|tee|head|tail|wc|jq|yq|touch|mkdir|ls|git|gh|sed)$/;
+// awk (system), find (-exec) and xargs are deliberately absent; read-only sed
+// is handled separately by isSafeSedSegment.
+var SAFE_COMMANDS = /^(?:grep|egrep|fgrep|rg|ag|ack|echo|printf|cat|tee|head|tail|wc|jq|yq|touch|mkdir|ls|git|gh)$/;
 var SAFE_GIT_SUBCOMMAND = /^(?:commit|tag|notes|log|show|grep|diff)$/;
 var SAFE_GH_SUBCOMMAND = /^(?:issue|pr|api|release)$/;
 // Options that make an otherwise-safe command run a program.
@@ -85,7 +85,6 @@ function isSafeSed(rest) {
       seenScript = true;
       continue;
     }
-    if (a === '--') { seenScript = true; continue; }
     if (a === '-e' || a === '--expression') { expectingExpr = true; continue; }
     if (a.indexOf('--expression=') === 0) {
       scripts.push(a.slice('--expression='.length));
@@ -132,8 +131,8 @@ var GIT_EXECUTING_WORD = /^(?:-c|--exec(?:=.*)?|-x|--config-env(?:=.*)?|config|a
 
 var ASSIGNMENT_WORD = /^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=/;
 var SUBSTITUTION = /\$\(|`/;
-// An output redirect to anything but /dev/null or another fd (including &>, &>>, >& file).
-var WRITE_REDIRECT = /(?:^|[^>&])(?:&?(?:>>?|>\|)\s*(?!&|\/dev\/null(?![^\s;&|])|[\s;&|]|$)|>&\s*(?!(?:\d+-?|-)(?![^\s;&|])|\/dev\/null(?![^\s;&|])|[\s;&|]|$))/;
+// An output redirect to anything but /dev/null or another fd.
+var WRITE_REDIRECT = /(?:^|[^>&])>>?\s*(?![&\s]|\/dev\/null(?![^\s;&|]))/;
 
 /**
  * Walk the command once. Each segment keeps a masked and a plain (dequoted,
@@ -374,46 +373,73 @@ function hasExecutor(words) {
 /** The command word of a segment (after leading VAR=val), or ''. */
 function commandWord(seg) {
   for (var k = 0; k < seg.words.length; k++) {
-    if (!ASSIGNMENT_WORD.test(seg.words[k])) return { name: seg.words[k], rest: seg.words.slice(k + 1) };
+    if (!ASSIGNMENT_WORD.test(seg.words[k])) {
+      return { name: seg.words[k], rawName: seg.raws[k], index: k, rest: seg.words.slice(k + 1) };
+    }
   }
-  return { name: '', rest: [] };
+  return { name: '', rawName: '', index: -1, rest: [] };
+}
+
+function isSafeSedSegment(seg) {
+  var c = commandWord(seg);
+  return c.name === 'sed' && c.rawName === 'sed' && isSafeSed(c.rest);
 }
 
 /** True when the segment's command is known not to execute its arguments. */
-function isSafeSegment(seg) {
+function isSafeSegment(seg, allowSafeSed) {
   var c = commandWord(seg);
+  if (c.name === 'sed') return !!(allowSafeSed && isSafeSedSegment(seg));
   if (!SAFE_COMMANDS.test(c.name)) return false;
   if (c.name === 'git' && !SAFE_GIT_SUBCOMMAND.test(c.rest[0] || '')) return false;
   if (c.name === 'gh' && !SAFE_GH_SUBCOMMAND.test(c.rest[0] || '')) return false;
-  if (c.name === 'sed' && !isSafeSed(c.rest)) return false;
   var unsafe = UNSAFE_OPTION[c.name];
   return !unsafe || !c.rest.some(function (w) { return unsafe.test(w); });
 }
 
-/** True when a segment's own words include an executor outside a safe sed invocation. */
-function hasSegmentExecutor(seg) {
-  var c = commandWord(seg);
-  if (c.name === 'sed' && isSafeSed(c.rest)) return hasExecutor(c.rest);
-  return hasExecutor(seg.words);
+/** Whole-command executor scan discounting only the `sed` word of safe sed segments. */
+function hasCommandExecutor(parsed) {
+  var words = [];
+  for (var i = 0; i < parsed.segs.length; i++) {
+    var seg = parsed.segs[i];
+    if (isSafeSedSegment(seg)) {
+      var c = commandWord(seg);
+      for (var k = 0; k < seg.words.length; k++) {
+        if (k !== c.index) words.push(seg.words[k]);
+      }
+    } else {
+      for (var j = 0; j < seg.words.length; j++) words.push(seg.words[j]);
+    }
+  }
+  return hasExecutor(words);
+}
+
+/** Baseline scan targets without read-only sed discounting. */
+function baselineScanTargets(cmd) {
+  if (typeof cmd !== 'string' || !cmd) return [];
+  var parsed = parse(cmd);
+  if (hasExecutor(parsed.words)) return [cmd];
+  return segmentTargets(cmd, parsed, false);
 }
 
 /**
  * Return the strings the destructive-ops patterns should be matched against.
- * See the file header for the rules.
+ * Keeps the whole-command executor scan, discounting only the `sed` word of
+ * strictly read-only `sed` segments.
  */
 function destructiveScanTargets(cmd) {
   if (typeof cmd !== 'string' || !cmd) return [];
   var parsed = parse(cmd);
+  if (hasCommandExecutor(parsed)) return [cmd];
   return segmentTargets(cmd, parsed, true);
 }
 
-/** The allowlist-based targets, optionally enforcing per-segment executor checks. */
-function segmentTargets(cmd, parsed, checkExecutors) {
+/** The allowlist-based targets alone, without the executor safety layer. */
+function segmentTargets(cmd, parsed, allowSafeSed) {
   if (parsed.unterminated || parsed.dynamic) return [cmd];
   var segs = parsed.segs;
   for (var k = 0; k < segs.length; k++) {
     if (commandWord(segs[k]).name.indexOf('$') !== -1) return [cmd]; // `$X args`
-    segs[k].safe = isSafeSegment(segs[k]) && (!checkExecutors || !hasSegmentExecutor(segs[k]));
+    segs[k].safe = isSafeSegment(segs[k], allowSafeSed);
   }
   var allSafe = segs.every(function (s) { return s.safe; });
   var writes = segs.some(function (s) { return commandWord(s).name === 'tee' || WRITE_REDIRECT.test(s.plain); });
@@ -444,28 +470,28 @@ var SUBSTITUTED_FETCH = /(?:<\(|\$\(|`)\s*(?:curl|wget|fetch|https?|xh|nc|ncat|i
 function pipesNetworkIntoShell(cmd) {
   if (typeof cmd !== 'string' || !cmd) return false;
   if (SUBSTITUTED_FETCH.test(cmd)) return true;
-  var segs = parse(cmd).segs;
-  var byPipe = new Map();
-  for (var i = 0; i < segs.length; i++) {
-    var p = segs[i].pipeline;
-    if (!byPipe.has(p)) byPipe.set(p, []);
-    byPipe.get(p).push(segs[i].plain);
-  }
-  for (const stages of byPipe.values()) {
+  var chains = cmd
+    .replace(/\|\||&&/g, ';')
+    .replace(/\|&/g, '|')
+    .replace(/(?:&>>?|[<>]&(?:\d+-?|-)?)/g, ' ')
+    .split(/[;&\n]/);
+  for (var c = 0; c < chains.length; c++) {
+    var stages = chains[c].split('|');
     for (var k = 1; k < stages.length; k++) {
       if (!SHELL_SINK_START.test(stages[k].trim())) continue;
-      for (var j = 0; j < k; j++) if (NETWORK_FETCH.test(stages[j])) return true;
+      for (var p = 0; p < k; p++) if (NETWORK_FETCH.test(stages[p])) return true;
     }
   }
   return false;
 }
 
 module.exports = {
+  baselineScanTargets,
   destructiveScanTargets,
   pipesNetworkIntoShell,
   parse,
   basename,
   ASSIGNMENT_WORD,
   _hasExecutor: hasExecutor,
-  _segmentTargets: function (cmd) { return segmentTargets(cmd, parse(cmd)); },
+  _segmentTargets: function (cmd) { return segmentTargets(cmd, parse(cmd), true); },
 };

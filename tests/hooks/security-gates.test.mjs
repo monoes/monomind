@@ -265,19 +265,30 @@ describe('pre-bash destructive-ops gate', () => {
     const cmd = ['rm', '-r', 'build'].join(' ');
     const asked = runHook(
       'pre-bash',
-      { tool_name: 'Bash', tool_input: { command: cmd } },
+      { tool_name: 'Bash', tool_input: { command: cmd }, cwd: tmp },
       { env: CLAUDE_INTERACTIVE },
     );
     expectAsked(asked);
 
-    const otherHost = runHook(
+    const missingCwd = runHook(
       'pre-bash',
       { tool_name: 'Bash', tool_input: { command: cmd } },
+      { env: CLAUDE_INTERACTIVE },
+    );
+    expectBlocked(missingCwd);
+
+    const otherHost = runHook(
+      'pre-bash',
+      { tool_name: 'Bash', tool_input: { command: cmd }, cwd: tmp },
       { env: { MONOMIND_HOOK_HOST: 'codex', CLAUDE_CODE_ENTRYPOINT: 'cli' } },
     );
     expectBlocked(otherHost);
 
-    const unknownHost = runHook('pre-bash', { tool_name: 'Bash', tool_input: { command: cmd } });
+    const unknownHost = runHook('pre-bash', {
+      tool_name: 'Bash',
+      tool_input: { command: cmd },
+      cwd: tmp,
+    });
     expectBlocked(unknownHost);
   });
 
@@ -294,14 +305,18 @@ describe('pre-bash destructive-ops gate', () => {
       ['CI environment', { ...CLAUDE_INTERACTIVE, CI: 'true' }],
     ];
     for (const [label, env] of cases) {
-      const res = runHook('pre-bash', { tool_name: 'Bash', tool_input: { command: cmd } }, { env });
+      const res = runHook(
+        'pre-bash',
+        { tool_name: 'Bash', tool_input: { command: cmd }, cwd: tmp },
+        { env },
+      );
       expect([label, res.code, res.stdout]).toEqual([label, 2, '']);
       expectBlocked(res);
     }
 
     const dontAsk = runHook(
       'pre-bash',
-      { tool_name: 'Bash', tool_input: { command: cmd }, permission_mode: 'dontAsk' },
+      { tool_name: 'Bash', tool_input: { command: cmd }, cwd: tmp, permission_mode: 'dontAsk' },
       { env: CLAUDE_INTERACTIVE },
     );
     expectBlocked(dontAsk);
@@ -313,6 +328,7 @@ describe('pre-bash destructive-ops gate', () => {
       {
         tool_name: 'Bash',
         tool_input: { command: ['rm', '-r', 'build'].join(' ') },
+        cwd: tmp,
         permission_mode: 'bypassPermissions',
       },
       { env: CLAUDE_INTERACTIVE },
@@ -335,7 +351,7 @@ describe('pre-bash destructive-ops gate', () => {
     for (const command of highRisk) {
       const res = runHook(
         'pre-bash',
-        { tool_name: 'Bash', tool_input: { command } },
+        { tool_name: 'Bash', tool_input: { command }, cwd: tmp },
         { env: CLAUDE_INTERACTIVE },
       );
       expect([command, res.code]).toEqual([command, 2]);
@@ -352,12 +368,16 @@ describe('pre-bash destructive-ops gate', () => {
     ]) {
       const asked = runHook(
         'pre-bash',
-        { tool_name: 'Bash', tool_input: { command } },
+        { tool_name: 'Bash', tool_input: { command }, cwd: tmp },
         { env: CLAUDE_INTERACTIVE },
       );
       expectAsked(asked);
 
-      const blocked = runHook('pre-bash', { tool_name: 'Bash', tool_input: { command } });
+      const blocked = runHook('pre-bash', {
+        tool_name: 'Bash',
+        tool_input: { command },
+        cwd: tmp,
+      });
       expectBlocked(blocked);
     }
 
@@ -368,10 +388,22 @@ describe('pre-bash destructive-ops gate', () => {
     ]) {
       const res = runHook(
         'pre-bash',
-        { tool_name: 'Bash', tool_input: { command } },
+        { tool_name: 'Bash', tool_input: { command }, cwd: tmp },
         { env: CLAUDE_INTERACTIVE },
       );
       expect([command, res.code, res.stdout, res.stderr]).toEqual([command, 0, '', '']);
+    }
+
+    for (const command of [
+      'git push --force-with-lease -f origin feature',
+      'git push --force-with-lease --force origin feature',
+    ]) {
+      const res = runHook(
+        'pre-bash',
+        { tool_name: 'Bash', tool_input: { command }, cwd: tmp },
+        { env: CLAUDE_INTERACTIVE },
+      );
+      expectBlocked(res);
     }
   });
 
@@ -419,15 +451,28 @@ describe('pre-bash destructive-ops gate', () => {
     expectBlocked(res);
   });
 
-  it('emits one hookSpecificOutput JSON document when ask and search context coincide', () => {
-    const command = `grep -rn foo src && ${['rm', '-r', 'build'].join(' ')}`;
-    const res = runHook(
+  it('blocks compound search-and-delete and emits one ask JSON document for a plain ask command', () => {
+    const compound = `grep -rn foo src && ${['rm', '-r', 'build'].join(' ')}`;
+    const blocked = runHook(
       'pre-bash',
-      { tool_name: 'Bash', tool_input: { command }, session_id: 'single-doc-1' },
+      {
+        tool_name: 'Bash',
+        tool_input: { command: compound },
+        cwd: tmp,
+        session_id: 'single-doc-1',
+      },
       { env: CLAUDE_INTERACTIVE },
     );
-    expect(res.code).toBe(0);
-    const lines = res.stdout.trim().split('\n').filter(Boolean);
+    expectBlocked(blocked);
+
+    const single = ['rm', '-r', 'build'].join(' ');
+    const asked = runHook(
+      'pre-bash',
+      { tool_name: 'Bash', tool_input: { command: single }, cwd: tmp, session_id: 'single-doc-2' },
+      { env: CLAUDE_INTERACTIVE },
+    );
+    expect(asked.code).toBe(0);
+    const lines = asked.stdout.trim().split('\n').filter(Boolean);
     expect(lines).toHaveLength(1);
     const parsed = JSON.parse(lines[0]);
     expect(parsed.hookSpecificOutput.permissionDecision).toBe('ask');
