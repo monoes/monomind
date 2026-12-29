@@ -550,8 +550,7 @@ const knowledgeRemove: MCPTool = {
       },
       confirm: {
         type: 'string',
-        description:
-          'One-time confirmation code returned by a prior purge request over HTTP/WebSocket',
+        description: 'HTTP purge code',
       },
     },
     required: ['path'],
