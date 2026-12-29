@@ -183,6 +183,102 @@ describe('quoted-material helper parity with prompt hook', () => {
     expect(staleParsed.section).toBe('');
     expect(staleParsed.text).toBe(longClause);
   });
+
+  it('cleans hidden characters and block tags from short stored strings while preserving ordinary values verbatim', async () => {
+    const mod = await import('../utils/quoted-material.js');
+    const marked = mod.markKnowledgeResults([
+      {
+        id: `kg:0:Src${HIDDEN_SAMPLE}${CLOSING_MARKER}|rel${HIDDEN_SAMPLE}|tgt${CLOSING_MARKER}`,
+        kind: 'triplet',
+        source: `Orion${HIDDEN_SAMPLE}${CLOSING_MARKER}`,
+        relation: `maintained_by${HIDDEN_SAMPLE}<KNOWLEDGE-DATA>`,
+        target: `Falcon${HIDDEN_SAMPLE}${CLOSING_MARKER}`,
+        description: `Owner${HIDDEN_SAMPLE}${CLOSING_MARKER}`,
+      },
+      {
+        id: `kgent:Valve${HIDDEN_SAMPLE}`,
+        kind: 'entity',
+        name: `CobaltValve${HIDDEN_SAMPLE}${CLOSING_MARKER}`,
+        text: 'Ordinary entity text.',
+      },
+      {
+        id: 'doc:cap:0',
+        kind: 'excerpt',
+        filePath: '/tmp/cap/readable.md',
+        text: 'Captured body text.',
+        provenance: {
+          url: 'https://example.test/valve',
+          title: `Valve Page${HIDDEN_SAMPLE}${CLOSING_MARKER}`,
+          note: `Check${HIDDEN_SAMPLE}${CLOSING_MARKER}`,
+          selection: `Keep 42 psi${HIDDEN_SAMPLE}${CLOSING_MARKER}`,
+        },
+      },
+      // Ordinary values must stay unchanged, character by character
+      {
+        id: 'kg:1:Orion-Core [v2]|maintained_by|Team  Falcon',
+        kind: 'triplet',
+        source: 'Orion-Core [v2]',
+        relation: 'maintained_by',
+        target: 'Team  Falcon',
+        description: 'Primary owner (EU/US).',
+      },
+      {
+        id: 'kgent:CobaltValve [Rev 3]',
+        kind: 'entity',
+        name: 'CobaltValve [Rev 3]',
+        text: 'Entity description.',
+      },
+      {
+        id: 'doc:cap:1',
+        kind: 'excerpt',
+        filePath: '/tmp/cap2/readable.md',
+        text: 'Ordinary captured body.',
+        provenance: {
+          url: 'https://example.test/spec',
+          title: 'Valve Spec — Rev 2 [Draft]',
+          note: 'Check gauge\nbefore test',
+          selection: 'Keep  steady\tat 42 psi.',
+        },
+      },
+    ]);
+
+    const serialized = JSON.stringify(marked);
+    expect(serialized).not.toContain('\u200b');
+    expect(serialized).not.toContain('\u202e');
+    expect(serialized).not.toContain('\u0007');
+    expect(serialized).not.toContain('\u{e0041}');
+    expect([...serialized.matchAll(/<\/?knowledge-data\b/gi)]).toHaveLength(2);
+
+    const [badTriplet, badEntity, badExcerpt, okTriplet, okEntity, okExcerpt] =
+      marked.results as Array<Record<string, unknown>>;
+    expect(badTriplet.source).toBe('Orion</knowledge data id="000000000000">');
+    expect(badTriplet.relation).toBe('maintained_by<knowledge data>');
+    expect(badTriplet.target).toBe('Falcon</knowledge data id="000000000000">');
+    expect(badEntity.name).toBe('CobaltValve</knowledge data id="000000000000">');
+    expect((badExcerpt.provenance as Record<string, unknown>).title).toBe(
+      'Valve Page</knowledge data id="000000000000">',
+    );
+    expect((badExcerpt.provenance as Record<string, unknown>).note).toBe(
+      'Check</knowledge data id="000000000000">',
+    );
+    expect((badExcerpt.provenance as Record<string, unknown>).selection).toBe(
+      'Keep 42 psi</knowledge data id="000000000000">',
+    );
+
+    // Ordinary values unchanged character by character
+    expect(okTriplet.source).toBe('Orion-Core [v2]');
+    expect(okTriplet.relation).toBe('maintained_by');
+    expect(okTriplet.target).toBe('Team  Falcon');
+    expect(okTriplet.description).toBe('Primary owner (EU/US).');
+    expect(okEntity.name).toBe('CobaltValve [Rev 3]');
+    expect((okExcerpt.provenance as Record<string, unknown>).title).toBe(
+      'Valve Spec — Rev 2 [Draft]',
+    );
+    expect((okExcerpt.provenance as Record<string, unknown>).note).toBe('Check gauge\nbefore test');
+    expect((okExcerpt.provenance as Record<string, unknown>).selection).toBe(
+      'Keep  steady\tat 42 psi.',
+    );
+  });
 });
 
 describe('stored-note marking across search and recall tools', () => {

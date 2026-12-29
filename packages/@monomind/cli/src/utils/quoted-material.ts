@@ -10,6 +10,15 @@ import { randomBytes } from 'node:crypto';
 const HIDDEN_RE =
   /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]|[\u{e0000}-\u{e007f}]/gu;
 
+/** Same hidden characters except normal printable tab/newline, for preserving ordinary values verbatim. */
+const INLINE_HIDDEN_RE =
+  /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]|[\u{e0000}-\u{e007f}]/gu;
+
+/** Strip hidden characters and neuter the block tag name while leaving ordinary values unchanged. */
+export function cleanStoredString(value: string): string {
+  return value.replace(INLINE_HIDDEN_RE, '').replace(/knowledge-data/gi, 'knowledge data');
+}
+
 export const QUOTED_MATERIAL_TAG = 'knowledge-data';
 export const QUOTED_MATERIAL_STALE_NOTICE =
   '[stale: this file could not be read at the last ingest; older text]';
@@ -169,6 +178,46 @@ export interface QuotedMaterialEnvelope {
   notice: string;
 }
 
+const SHORT_STRING_FIELDS = [
+  'id',
+  'source',
+  'relation',
+  'target',
+  'name',
+  'key',
+  'title',
+  'note',
+  'selection',
+  'description',
+] as const;
+
+const PROVENANCE_STRING_FIELDS = ['title', 'note', 'selection', 'byline', 'collection'] as const;
+
+function cleanMetadataObject(raw: unknown): Record<string, unknown> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const src = raw as Record<string, unknown>;
+  let changed = false;
+  const copy: Record<string, unknown> = { ...src };
+  for (const field of PROVENANCE_STRING_FIELDS) {
+    if (typeof src[field] === 'string') {
+      const cleaned = cleanStoredString(src[field]);
+      if (cleaned !== src[field]) {
+        copy[field] = cleaned;
+        changed = true;
+      }
+    }
+  }
+  if (Array.isArray(src.tags)) {
+    const rawTags = src.tags;
+    const cleanedTags = rawTags.map((t) => (typeof t === 'string' ? cleanStoredString(t) : t));
+    if (cleanedTags.some((t, i) => t !== rawTags[i])) {
+      copy.tags = cleanedTags;
+      changed = true;
+    }
+  }
+  return changed ? copy : src;
+}
+
 /** Apply per-item quoted-material cleaning without repeating response-level wrapper tags. */
 export function markKnowledgeResult<T extends Record<string, unknown>>(
   item: T,
@@ -190,9 +239,14 @@ export function markKnowledgeResult<T extends Record<string, unknown>>(
     updates.text = quoteLine(item.text);
   }
 
-  if (typeof item.description === 'string') {
-    updates.description = quoteLine(item.description);
+  for (const field of SHORT_STRING_FIELDS) {
+    if (typeof item[field] === 'string') {
+      updates[field] = cleanStoredString(item[field]);
+    }
   }
+
+  const cleanedProvenance = cleanMetadataObject(item.provenance);
+  if (cleanedProvenance !== undefined) updates.provenance = cleanedProvenance;
 
   return {
     ...item,
