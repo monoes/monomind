@@ -38,9 +38,10 @@
 var PLACEHOLDER = '_q_';
 
 // Commands whose quoted arguments are data. Exact command word only (no
-// paths: `./echo` could be anything). less (+ commands, LESSOPEN), sed (`e`),
-// awk (system), find (-exec) and xargs are deliberately absent.
-var SAFE_COMMANDS = /^(?:grep|egrep|fgrep|rg|ag|ack|echo|printf|cat|tee|head|tail|wc|jq|yq|touch|mkdir|ls|git|gh)$/;
+// paths: `./echo` could be anything). less (+ commands, LESSOPEN),
+// awk (system), find (-exec) and xargs are deliberately absent; sed is
+// allowed only for inert read-only expressions (see isSafeSed).
+var SAFE_COMMANDS = /^(?:grep|egrep|fgrep|rg|ag|ack|echo|printf|cat|tee|head|tail|wc|jq|yq|touch|mkdir|ls|git|gh|sed)$/;
 var SAFE_GIT_SUBCOMMAND = /^(?:commit|tag|notes|log|show|grep|diff)$/;
 var SAFE_GH_SUBCOMMAND = /^(?:issue|pr|api|release)$/;
 // Options that make an otherwise-safe command run a program.
@@ -50,6 +51,60 @@ var UNSAFE_OPTION = {
   ack: /^--pager/,                                 // runs a pager
   git: /^(?:-O|--open-files-in-pager|--ext-diff|--textconv)/,
 };
+
+var SAFE_SED_ADDR = /^(?:[0-9]+|\$)(?:,(?:[0-9]+|\$))?!?([pd=])$/;
+var SAFE_SED_MATCH = /^\/(?:\\.|[^\/\\])*\/!?[pd=]$/;
+
+function isSafeSedScript(expr) {
+  if (!expr || /[\r\n]/.test(expr)) return false;
+  if (SAFE_SED_ADDR.test(expr) || SAFE_SED_MATCH.test(expr)) return true;
+  if (expr[0] === 's' && '/|#@,:'.indexOf(expr[1]) !== -1) {
+    var d = expr[1];
+    var parts = 0;
+    var k = 2;
+    while (k < expr.length && parts < 2) {
+      if (expr[k] === '\\') { k += 2; continue; }
+      if (expr[k] === d) parts++;
+      k++;
+    }
+    return parts === 2 && /^[gpIi0-9]*$/.test(expr.slice(k));
+  }
+  return false;
+}
+
+/** True when a sed invocation is strictly read-only with inert expressions. */
+function isSafeSed(rest) {
+  var scripts = [];
+  var expectingExpr = false;
+  var seenScript = false;
+  for (var k = 0; k < rest.length; k++) {
+    var a = rest[k];
+    if (expectingExpr) {
+      scripts.push(a);
+      expectingExpr = false;
+      seenScript = true;
+      continue;
+    }
+    if (a === '--') { seenScript = true; continue; }
+    if (a === '-e' || a === '--expression') { expectingExpr = true; continue; }
+    if (a.indexOf('--expression=') === 0) {
+      scripts.push(a.slice('--expression='.length));
+      seenScript = true;
+      continue;
+    }
+    if (/^-(?:[a-z]*[if]|-in-place|-file)/i.test(a)) return false;
+    if (/^-[nErsu]+$/.test(a) || /^--(?:quiet|silent|regexp-extended|posix|unbuffered)$/.test(a)) {
+      continue;
+    }
+    if (a[0] === '-') return false;
+    if (!seenScript) {
+      scripts.push(a);
+      seenScript = true;
+    }
+  }
+  if (expectingExpr || scripts.length === 0) return false;
+  return scripts.every(isSafeSedScript);
+}
 
 // Words that make a quoted argument executable; any one of them anywhere in
 // the command forces a raw scan. Matched against each word's basename.
@@ -330,8 +385,16 @@ function isSafeSegment(seg) {
   if (!SAFE_COMMANDS.test(c.name)) return false;
   if (c.name === 'git' && !SAFE_GIT_SUBCOMMAND.test(c.rest[0] || '')) return false;
   if (c.name === 'gh' && !SAFE_GH_SUBCOMMAND.test(c.rest[0] || '')) return false;
+  if (c.name === 'sed' && !isSafeSed(c.rest)) return false;
   var unsafe = UNSAFE_OPTION[c.name];
   return !unsafe || !c.rest.some(function (w) { return unsafe.test(w); });
+}
+
+/** True when a segment's own words include an executor outside a safe sed invocation. */
+function hasSegmentExecutor(seg) {
+  var c = commandWord(seg);
+  if (c.name === 'sed' && isSafeSed(c.rest)) return hasExecutor(c.rest);
+  return hasExecutor(seg.words);
 }
 
 /**
@@ -341,17 +404,16 @@ function isSafeSegment(seg) {
 function destructiveScanTargets(cmd) {
   if (typeof cmd !== 'string' || !cmd) return [];
   var parsed = parse(cmd);
-  if (hasExecutor(parsed.words)) return [cmd];
-  return segmentTargets(cmd, parsed);
+  return segmentTargets(cmd, parsed, true);
 }
 
-/** The allowlist-based targets alone, without the executor safety layer. */
-function segmentTargets(cmd, parsed) {
+/** The allowlist-based targets, optionally enforcing per-segment executor checks. */
+function segmentTargets(cmd, parsed, checkExecutors) {
   if (parsed.unterminated || parsed.dynamic) return [cmd];
   var segs = parsed.segs;
   for (var k = 0; k < segs.length; k++) {
     if (commandWord(segs[k]).name.indexOf('$') !== -1) return [cmd]; // `$X args`
-    segs[k].safe = isSafeSegment(segs[k]);
+    segs[k].safe = isSafeSegment(segs[k]) && (!checkExecutors || !hasSegmentExecutor(segs[k]));
   }
   var allSafe = segs.every(function (s) { return s.safe; });
   var writes = segs.some(function (s) { return commandWord(s).name === 'tee' || WRITE_REDIRECT.test(s.plain); });

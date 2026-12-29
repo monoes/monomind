@@ -65,6 +65,18 @@ function hookEnv(overrides) {
     ...overrides,
   };
   delete env.MONOMIND_HOOK_QUIET;
+  for (const key of [
+    'MONOMIND_HOOK_HOST',
+    'CLAUDE_CODE_ENTRYPOINT',
+    'MONOMIND_ORG_ROLE',
+    'MONOMIND_ORG_NAME',
+    'MONOMIND_ORG_RUN',
+    'MONOMIND_SDK_AGENT',
+    'MONOMIND_AGENT_EXEC',
+    'CI',
+  ]) {
+    if (!overrides || !Object.hasOwn(overrides, key)) delete env[key];
+  }
   return env;
 }
 
@@ -79,6 +91,7 @@ function runHook(command, hookInput, opts = {}) {
       // deliberately fail-open and not what is under test here.
       MONOMIND_MONOFENCE_GATE: 'off',
       MONOMIND_GRAPH_GATE: 'off',
+      ...opts.env,
     }),
     timeout: 20000,
   });
@@ -234,6 +247,190 @@ describe('pre-bash destructive-ops gate', () => {
     expect(res.code).toBe(0);
     expect(res.stdout).toBe('');
     expect(res.stderr).not.toMatch(/fatal:/);
+  });
+
+  const CLAUDE_INTERACTIVE = { MONOMIND_HOOK_HOST: 'claude', CLAUDE_CODE_ENTRYPOINT: 'cli' };
+
+  function expectAsked(res) {
+    expect(res.code).toBe(0);
+    expect(res.stderr).toBe('');
+    const parsed = JSON.parse(res.stdout.trim());
+    expect(parsed.hookSpecificOutput.hookEventName).toBe('PreToolUse');
+    expect(parsed.hookSpecificOutput.permissionDecision).toBe('ask');
+    expect(parsed.hookSpecificOutput.permissionDecisionReason).toBeTruthy();
+    return parsed.hookSpecificOutput;
+  }
+
+  it('asks on interactive Claude Code for relative recursive delete, blocks elsewhere', () => {
+    const cmd = ['rm', '-r', 'build'].join(' ');
+    const asked = runHook(
+      'pre-bash',
+      { tool_name: 'Bash', tool_input: { command: cmd } },
+      { env: CLAUDE_INTERACTIVE },
+    );
+    expectAsked(asked);
+
+    const otherHost = runHook(
+      'pre-bash',
+      { tool_name: 'Bash', tool_input: { command: cmd } },
+      { env: { MONOMIND_HOOK_HOST: 'codex', CLAUDE_CODE_ENTRYPOINT: 'cli' } },
+    );
+    expectBlocked(otherHost);
+
+    const unknownHost = runHook('pre-bash', { tool_name: 'Bash', tool_input: { command: cmd } });
+    expectBlocked(unknownHost);
+  });
+
+  it('keeps exit 2 block for non-interactive and indeterminate sessions', () => {
+    const cmd = ['rm', '-r', 'build'].join(' ');
+    const cases = [
+      ['indeterminate entrypoint', { MONOMIND_HOOK_HOST: 'claude' }],
+      ['headless -p run', { MONOMIND_HOOK_HOST: 'claude', CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' }],
+      ['sdk session', { MONOMIND_HOOK_HOST: 'claude', CLAUDE_CODE_ENTRYPOINT: 'sdk-ts' }],
+      ['org role', { ...CLAUDE_INTERACTIVE, MONOMIND_ORG_ROLE: 'builder' }],
+      ['org name', { ...CLAUDE_INTERACTIVE, MONOMIND_ORG_NAME: 'demo' }],
+      ['sdk agent', { ...CLAUDE_INTERACTIVE, MONOMIND_SDK_AGENT: '1' }],
+      ['agent exec', { ...CLAUDE_INTERACTIVE, MONOMIND_AGENT_EXEC: '1' }],
+      ['CI environment', { ...CLAUDE_INTERACTIVE, CI: 'true' }],
+    ];
+    for (const [label, env] of cases) {
+      const res = runHook('pre-bash', { tool_name: 'Bash', tool_input: { command: cmd } }, { env });
+      expect([label, res.code, res.stdout]).toEqual([label, 2, '']);
+      expectBlocked(res);
+    }
+
+    const dontAsk = runHook(
+      'pre-bash',
+      { tool_name: 'Bash', tool_input: { command: cmd }, permission_mode: 'dontAsk' },
+      { env: CLAUDE_INTERACTIVE },
+    );
+    expectBlocked(dontAsk);
+  });
+
+  it('still asks under bypassPermissions on interactive Claude Code', () => {
+    const res = runHook(
+      'pre-bash',
+      {
+        tool_name: 'Bash',
+        tool_input: { command: ['rm', '-r', 'build'].join(' ') },
+        permission_mode: 'bypassPermissions',
+      },
+      { env: CLAUDE_INTERACTIVE },
+    );
+    expectAsked(res);
+  });
+
+  it('keeps hard deny for high-risk recursive deletes even on interactive Claude Code', () => {
+    const highRisk = [
+      ['rm', '-rf', '/'].join(' '),
+      ['rm', '-rf', '~'].join(' '),
+      ['rm', '-rf', '$HOME'].join(' '),
+      ['rm', '-rf', '$X'].join(' '),
+      ['rm', '-rf', '.git'].join(' '),
+      ['rm', '-rf', 'sub/.git'].join(' '),
+      ['rm', '-rf', '/tmp/outside-target'].join(' '),
+      ['rm', '-rf', '../outside'].join(' '),
+      `${['rm', '-r', 'build'].join(' ')} && ${['rm', '-rf', '/'].join(' ')}`,
+    ];
+    for (const command of highRisk) {
+      const res = runHook(
+        'pre-bash',
+        { tool_name: 'Bash', tool_input: { command } },
+        { env: CLAUDE_INTERACTIVE },
+      );
+      expect([command, res.code]).toEqual([command, 2]);
+      const parsed = expectBlocked(res);
+      expect(parsed.reason).not.toMatch(/has no confirm-and-proceed path/i);
+    }
+  });
+
+  it('asks for recoverable git operations on interactive Claude Code and allows lease flags', () => {
+    for (const command of [
+      ['git', 'reset', '--hard', 'HEAD~1'].join(' '),
+      ['git', 'clean', '-fd'].join(' '),
+      ['git', 'push', '--force', 'origin', 'feature'].join(' '),
+    ]) {
+      const asked = runHook(
+        'pre-bash',
+        { tool_name: 'Bash', tool_input: { command } },
+        { env: CLAUDE_INTERACTIVE },
+      );
+      expectAsked(asked);
+
+      const blocked = runHook('pre-bash', { tool_name: 'Bash', tool_input: { command } });
+      expectBlocked(blocked);
+    }
+
+    for (const command of [
+      'git push --force-with-lease origin feature',
+      'git push --force-if-includes origin feature',
+      'git push --force-with-lease --force-if-includes origin feature',
+    ]) {
+      const res = runHook(
+        'pre-bash',
+        { tool_name: 'Bash', tool_input: { command } },
+        { env: CLAUDE_INTERACTIVE },
+      );
+      expect([command, res.code, res.stdout, res.stderr]).toEqual([command, 0, '', '']);
+    }
+  });
+
+  it('masks quoted grep, sed and echo arguments across compound commands', () => {
+    for (const command of [
+      `sed -n 1,5p a; grep -n "x\\|${['rm', '-r'].join(' ')}" b`,
+      `sed -n "/${['rm', '-r'].join(' ')}/p" a`,
+      `echo "${['rm', '-r', 'build'].join(' ')}" && sed -n 1,5p a`,
+    ]) {
+      const res = runHook(
+        'pre-bash',
+        { tool_name: 'Bash', tool_input: { command } },
+        { env: CLAUDE_INTERACTIVE },
+      );
+      expect([command, res.code, res.stdout]).toEqual([command, 0, '']);
+    }
+
+    for (const command of [
+      `sed '1e ${['rm', '-rf', '~'].join(' ')}' a`,
+      `sed 's/.*/${['rm', '-rf', '~'].join(' ')}/e' a`,
+    ]) {
+      const res = runHook(
+        'pre-bash',
+        { tool_name: 'Bash', tool_input: { command } },
+        { env: CLAUDE_INTERACTIVE },
+      );
+      expectBlocked(res);
+    }
+  });
+
+  it('keeps active-gates.json custom patterns as deny even on interactive Claude Code', () => {
+    const guidanceDir = path.join(tmp, '.monomind', 'guidance');
+    fs.mkdirSync(guidanceDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(guidanceDir, 'active-gates.json'),
+      JSON.stringify({
+        destructivePatterns: [{ source: '\\bcustom-nuke\\b', flags: 'i' }],
+      }),
+    );
+    const res = runHook(
+      'pre-bash',
+      { tool_name: 'Bash', tool_input: { command: 'custom-nuke build' } },
+      { env: CLAUDE_INTERACTIVE },
+    );
+    expectBlocked(res);
+  });
+
+  it('emits one hookSpecificOutput JSON document when ask and search context coincide', () => {
+    const command = `grep -rn foo src && ${['rm', '-r', 'build'].join(' ')}`;
+    const res = runHook(
+      'pre-bash',
+      { tool_name: 'Bash', tool_input: { command }, session_id: 'single-doc-1' },
+      { env: CLAUDE_INTERACTIVE },
+    );
+    expect(res.code).toBe(0);
+    const lines = res.stdout.trim().split('\n').filter(Boolean);
+    expect(lines).toHaveLength(1);
+    const parsed = JSON.parse(lines[0]);
+    expect(parsed.hookSpecificOutput.permissionDecision).toBe('ask');
   });
 });
 

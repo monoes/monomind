@@ -40,7 +40,7 @@ export const RESOLVE_PROJECT_DIR_ASSIGN =
  */
 export function hookCmd(script: string, subcommand = '', noNode = NO_NODE_QUIET): string {
   const args = subcommand ? ` ${subcommand}` : '';
-  return `sh -c '${RESOLVE_PROJECT_DIR_ASSIGN} ${RESOLVE_NODE_ASSIGN} ${noNode} exec "$n" "$p/${script}"${args}'`;
+  return `sh -c '${RESOLVE_PROJECT_DIR_ASSIGN} ${RESOLVE_NODE_ASSIGN} ${noNode} MONOMIND_HOOK_HOST=claude exec "$n" "$p/${script}"${args}'`;
 }
 
 /** The hook-handler subcommands that are safety gates: they fail closed. */

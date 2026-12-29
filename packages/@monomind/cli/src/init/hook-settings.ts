@@ -124,10 +124,11 @@ const NODE_E_STATUSLINE =
   `catch(e){r=process.cwd()}var s=p.join(r,'.claude/helpers/statusline.cjs');` +
   `process.argv.splice(1,0,s);require(s)"`;
 
+const HOST_ENV = '(?:MONOMIND_HOOK_HOST=claude )?';
 /** Exact whole-command forms monomind has generated across releases. */
 const GENERATED_HOOK_FORMS: readonly RegExp[] = [
   new RegExp(
-    String.raw`^sh -c '${STOP_GUARD}${SEARCH} ${NODE_RESOLVE} exec "\$n" "\$p\/\.claude\/helpers\/${SCRIPT_PATH}"${SUB_ARG}'$`,
+    String.raw`^sh -c '${STOP_GUARD}${SEARCH} ${NODE_RESOLVE} ${HOST_ENV}exec "\$n" "\$p\/\.claude\/helpers\/${SCRIPT_PATH}"${SUB_ARG}'$`,
   ),
   new RegExp(
     String.raw`^sh -c '${STOP_GUARD}(?:(?:${SEARCH}|${SHORT_PROJECT_DIR}) )?exec ${NODE_BIN} "(?:\$p|${ENV_DIR})\/\.claude\/helpers\/${SCRIPT_PATH}"${SUB_ARG}'$`,
