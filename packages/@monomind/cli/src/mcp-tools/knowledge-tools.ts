@@ -545,6 +545,11 @@ const knowledgeRemove: MCPTool = {
         type: 'boolean',
         description: 'Also compact the store',
       },
+      confirm: {
+        type: 'string',
+        description:
+          'One-time confirmation code returned by a prior purge request over HTTP/WebSocket',
+      },
     },
     required: ['path'],
   },
