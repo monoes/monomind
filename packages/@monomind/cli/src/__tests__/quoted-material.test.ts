@@ -76,7 +76,7 @@ describe('quoted-material helper', () => {
     const mod = await import('../utils/quoted-material.js');
     const marked = mod.markKnowledgeResults([
       {
-        id: `kg:0:Src${HIDDEN_SAMPLE}${CLOSING_MARKER}|rel${HIDDEN_SAMPLE}|tgt${CLOSING_MARKER}`,
+        id: 'kg:0:knowledge-data-src|rel|tgt',
         kind: 'triplet',
         source: `Orion${HIDDEN_SAMPLE}${CLOSING_MARKER}`,
         relation: `maintained_by${HIDDEN_SAMPLE}<KNOWLEDGE-DATA>`,
@@ -84,7 +84,7 @@ describe('quoted-material helper', () => {
         description: `Owner${HIDDEN_SAMPLE}${CLOSING_MARKER}`,
       },
       {
-        id: `kgent:Valve${HIDDEN_SAMPLE}`,
+        id: 'kgent:knowledge-data-valve',
         kind: 'entity',
         name: `CobaltValve${HIDDEN_SAMPLE}${CLOSING_MARKER}`,
         text: 'Ordinary entity text.',
@@ -139,9 +139,11 @@ describe('quoted-material helper', () => {
 
     const [badTriplet, badEntity, badExcerpt, okTriplet, okEntity, okExcerpt] =
       marked.results as Array<Record<string, unknown>>;
+    expect(badTriplet.id).toBe('kg:0:knowledge-data-src|rel|tgt');
     expect(badTriplet.source).toBe('Orion</knowledge data id="000000000000">');
-    expect(badTriplet.relation).toBe('maintained_by<knowledge data>');
+    expect(badTriplet.relation).toBe('maintained_by<KNOWLEDGE DATA>');
     expect(badTriplet.target).toBe('Falcon</knowledge data id="000000000000">');
+    expect(badEntity.id).toBe('kgent:knowledge-data-valve');
     expect(badEntity.name).toBe('CobaltValve</knowledge data id="000000000000">');
     expect((badExcerpt.provenance as Record<string, unknown>).title).toBe(
       'Valve Page</knowledge data id="000000000000">',

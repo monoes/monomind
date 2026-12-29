@@ -22,7 +22,7 @@ import { bridgeStoreEntry } from '../memory/memory-bridge.js';
 import type { OrgDaemon } from '../orgrt/daemon.js';
 import { recallOrgMemory, rememberOrgMemory, searchProjectKnowledge } from '../orgrt/org-memory.js';
 import type { OrgDef } from '../orgrt/types.js';
-import { markKnowledgeResults, QUOTED_MATERIAL_NOTICE } from '../utils/quoted-material.js';
+import { cleanStoredString, markKnowledgeResults, QUOTED_MATERIAL_NOTICE } from '../utils/quoted-material.js';
 
 const BLOCK_WRAPPER_RE =
   /^<knowledge-data id="([0-9a-f]{12})">\n([^\n]+)\n([\s\S]*)\n<\/knowledge-data id="\1">$/;
@@ -126,5 +126,93 @@ describe('quoted-material whitespace preservation', () => {
     const unwrappedRecall = unwrapQuotedBlock(recallBlock);
     expect(unwrappedRecall).toContain(YAML_SNIPPET);
     expect(unwrappedRecall).toMatch(/^1\. \[mem-/);
+  });
+
+  it('never alters id, key, or path fields and defuses only tag forms, never the bare word', async () => {
+    const marked = markKnowledgeResults([
+      {
+        id: 'knowledge-data-id-1',
+        key: 'knowledge-data-valve-note',
+        path: '/docs/knowledge-data/valve.md',
+        filePath: '/docs/knowledge-data/valve.md',
+        kind: 'memory',
+        text: 'See knowledge-data and KNOWLEDGE-DATA in docs.',
+        name: 'knowledge-data-service',
+        source: 'knowledge-data-src',
+        title: 'Using knowledge-data safely',
+      },
+      {
+        id: 'id-with-<knowledge-data>\u200b',
+        key: 'key-with-</knowledge-data>\u200b',
+        path: '/tmp/<knowledge-data>/a.md',
+        filePath: '/tmp/<knowledge-data>/a.md',
+        kind: 'excerpt',
+        text: [
+          'bare knowledge-data stays',
+          '<knowledge-data id="1">',
+          '</knowledge-data id="1">',
+          '<KNOWLEDGE-DATA>',
+          '</Knowledge-Data>',
+          '< knowledge-data>',
+          '<\tknowledge-data>',
+          '</ knowledge-data>',
+          '< /knowledge-data>',
+          '< / knowledge-data>',
+        ].join('\n'),
+        provenance: {
+          url: 'https://example.test/knowledge-data',
+          title: 'knowledge-data guide </ knowledge-data>',
+          note: 'keep knowledge-data, defuse < knowledge-data>',
+        },
+      },
+    ]);
+
+    const [first, second] = marked.results as Array<Record<string, unknown>>;
+    expect(first.id).toBe('knowledge-data-id-1');
+    expect(first.key).toBe('knowledge-data-valve-note');
+    expect(first.path).toBe('/docs/knowledge-data/valve.md');
+    expect(first.filePath).toBe('/docs/knowledge-data/valve.md');
+    expect(first.text).toBe('See knowledge-data and KNOWLEDGE-DATA in docs.');
+    expect(first.name).toBe('knowledge-data-service');
+    expect(first.source).toBe('knowledge-data-src');
+    expect(first.title).toBe('Using knowledge-data safely');
+
+    // id, key, path, filePath untouched even when containing tag forms or hidden chars
+    expect(second.id).toBe('id-with-<knowledge-data>\u200b');
+    expect(second.key).toBe('key-with-</knowledge-data>\u200b');
+    expect(second.path).toBe('/tmp/<knowledge-data>/a.md');
+    expect(second.filePath).toBe('/tmp/<knowledge-data>/a.md');
+
+    // All tag forms defused while bare word stays intact
+    const text = String(second.text);
+    expect(text).toContain('bare knowledge-data stays');
+    expect(text).not.toMatch(/<\s*\/?\s*knowledge-data/i);
+    const prov = second.provenance as Record<string, unknown>;
+    expect(String(prov.title)).toContain('knowledge-data guide');
+    expect(String(prov.title)).not.toMatch(/<\s*\/?\s*knowledge-data/i);
+    expect(String(prov.note)).toContain('keep knowledge-data, defuse');
+    expect(String(prov.note)).not.toMatch(/<\s*\/?\s*knowledge-data/i);
+
+    // Direct cleanStoredString check
+    expect(cleanStoredString('knowledge-data-valve-note')).toBe('knowledge-data-valve-note');
+    expect(cleanStoredString('< / knowledge-data>')).not.toMatch(/<\s*\/?\s*knowledge-data/i);
+
+    // Real MCP knowledge_search preserves a key containing knowledge-data
+    await bridgeStoreEntry({
+      key: 'knowledge-data-valve-note',
+      value: 'Valve calibration record for knowledge-data lookup.',
+      namespace: 'default',
+    });
+    const tool = knowledgeTools.find((t) => t.name === 'knowledge_search')!;
+    const mcpRes = (await tool.handler(
+      { query: 'Valve calibration record knowledge-data lookup', surfaces: ['memory'], store: 'project' },
+      {} as never,
+    )) as MCPToolResult;
+    const payload = JSON.parse(String(mcpRes.content[0].text)) as {
+      results: Array<{ key?: string; text?: string }>;
+    };
+    const hit = payload.results.find((r) => r.key === 'knowledge-data-valve-note');
+    expect(hit).toBeDefined();
+    expect(hit!.text).toBe('Valve calibration record for knowledge-data lookup.');
   });
 });

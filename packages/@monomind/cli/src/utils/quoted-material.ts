@@ -10,9 +10,12 @@ import { randomBytes } from 'node:crypto';
 const INLINE_HIDDEN_RE =
   /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]|[\u{e0000}-\u{e007f}]/gu;
 
-/** Strip hidden characters and neuter the block tag name while preserving whitespace verbatim. */
+/** Block opening and closing tag forms (any letter case, optional white space after `<` or `/`). */
+const BLOCK_TAG_RE = /<(\s*\/?\s*)(knowledge)-(data)/gi;
+
+/** Strip hidden characters and defuse block tag forms while preserving whitespace verbatim. */
 export function cleanStoredString(value: string): string {
-  return value.replace(INLINE_HIDDEN_RE, '').replace(/knowledge-data/gi, 'knowledge data');
+  return value.replace(INLINE_HIDDEN_RE, '').replace(BLOCK_TAG_RE, '<$1$2 $3');
 }
 
 export const QUOTED_MATERIAL_TAG = 'knowledge-data';
@@ -50,12 +53,10 @@ export interface QuotedMaterialEnvelope {
 }
 
 const SHORT_STRING_FIELDS = [
-  'id',
   'source',
   'relation',
   'target',
   'name',
-  'key',
   'title',
   'note',
   'selection',
