@@ -487,7 +487,8 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
             var sbSrc = (sbH.metadata && sbH.metadata.filePath) ? String(sbH.metadata.filePath).split('/').slice(-2).join('/') : sbH.key;
             // Chunks carry a leading "§ Title · A > B" line: the section path.
             var sbRaw = String(sbH.value || '');
-            var sbSecM = /^\s*§\s*([^\n]+)\n?/.exec(sbRaw);
+            // Without a line break within 160 characters it is text, not a title.
+            var sbSecM = /^\s*§(?=[^\n]{0,160}\n)[^\S\n]*(\S[^\n]*)\n/.exec(sbRaw);
             var sbSection = sbSecM ? sbSecM[1].trim() : '';
             var sbExcerpt = sbSecM ? sbRaw.slice(sbSecM[0].length) : sbRaw;
             return { source: sbSrc, global: sbH.global, stale: sbH.stale, kind: sbH.kind || 'project file', section: sbSection, text: sbExcerpt };

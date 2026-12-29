@@ -789,6 +789,16 @@ describe('route-handler second-brain gate', () => {
     expect(out).not.toContain('[SECOND_BRAIN]');
   });
 
+  it('keeps a text that starts with a section sign but has no title line', async () => {
+    prepareLive();
+    const law = `§ 12 of the contract ${'covers the notice period '.repeat(8)}and ends here`;
+    const out = await runCaptured(
+      serve([{ key: 's', content: law, score: 0.9, tags: ['src:/p/docs/contract.md'] }]),
+    );
+    expect(out).toContain('§ 12 of the contract covers the notice period');
+    expect(out).not.toContain('section: 12 of');
+  });
+
   it('says why the document store answered with keyword matching (#894)', async () => {
     writeControl(tmpDir, { url: 'http://127.0.0.1:4242', pid: process.pid });
     writeKnowledge(tmpDir, 'doc-metadata.jsonl');

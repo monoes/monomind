@@ -370,18 +370,23 @@ function segmentTargets(cmd, parsed) {
 
 // ─── Network content piped into a shell ──────────────────────────────────────
 
-var NETWORK_FETCH = /(?:^|[\s/(`])(?:curl|wget|fetch|aria2c|https?|httpie|xh|nc|ncat|iwr|irm|invoke-webrequest|invoke-restmethod)(?=\s|$)/i;
+var NETWORK_FETCH = /(?:^|[\s/(`])(?:curl|wget|fetch|aria2c|https?|httpie|xh|nc|ncat|iwr|irm|invoke-webrequest|invoke-restmethod|gh\s+api)(?=\s|$)/i;
 var SHELL_SINK_START = /^(?:sudo\s+(?:-\S+\s+)*)?(?:\S*\/)?(?:sh|bash|zsh|dash|ksh|fish|source|eval|iex|invoke-expression|python[0-9.]*|node|perl|ruby|php|pwsh|powershell)(?=\s|$)/i;
-var SUBSTITUTED_FETCH = /(?:<\(|\$\(|`)\s*(?:curl|wget|fetch|https?|xh|nc|ncat|iwr|irm)\b/i;
+var SUBSTITUTED_FETCH = /(?:<\(|\$\(|`)\s*(?:curl|wget|fetch|https?|xh|nc|ncat|iwr|irm|gh\s+api)\b/i;
 
 /**
  * True when the command feeds downloaded content to an interpreter:
- * `curl … | sh`, `bash <(curl …)`, `sh -c "$(wget -O- …)"`, `eval "$(curl …)"`.
+ * `curl … | sh`, `curl … |& sh`, `bash <(curl …)`, `gh api … | sh`,
+ * `sh -c "$(wget -O- …)"`, `eval "$(curl …)"`.
  */
 function pipesNetworkIntoShell(cmd) {
   if (typeof cmd !== 'string' || !cmd) return false;
   if (SUBSTITUTED_FETCH.test(cmd)) return true;
-  var chains = cmd.replace(/\|\||&&/g, ';').split(/[;&\n]/);
+  var chains = cmd
+    .replace(/\|\||&&/g, ';')
+    .replace(/\|&/g, '|')
+    .replace(/(?:&>>?|[<>]&(?:\d+-?|-)?)/g, ' ')
+    .split(/[;&\n]/);
   for (var c = 0; c < chains.length; c++) {
     var stages = chains[c].split('|');
     for (var k = 1; k < stages.length; k++) {

@@ -317,13 +317,12 @@ async function main() {
 // fail open: they carry no security signal and must never stop the user.
 var _securityGateCompleted = false;
 
-// pre-bash / pre-search [MONOGRAPH_HINT]/[MONOGRAPH_REMINDER] lines (#409).
-// Claude Code only hands PreToolUse stdout to the model as JSON
-// hookSpecificOutput.additionalContext, so they are collected here and
-// printed as ONE JSON document — never on a block (exit 2 reads stderr).
+// pre-bash / pre-search [MONOGRAPH_HINT]/[MONOGRAPH_REMINDER] lines (#409)
+// and PreToolUse permission decisions. Claude Code expects one JSON document on
+// stdout for hookSpecificOutput — never emitted on a block (exit 2 reads stderr).
 var _hookContext = [];
 function _emitHookContext() {
-  if (process.exitCode === 2) return;
+  if (process.exitCode === 2 || hCtx._decisionEmitted) return;
   hookOutput.emit('PreToolUse', _hookContext);
 }
 
@@ -397,6 +396,7 @@ var hCtx = {
   _autoIndexKnowledge: _autoIndexKnowledge,
   helpersDir: helpersDir,
   addContext: function(line) { _eventContext.push(line); },
+  _decisionEmitted: false,
   fs: fs,
   path: path,
 };
@@ -491,8 +491,9 @@ const handlers = {
     }
     await gates.handlePreBash(hCtx);
     _securityGateCompleted = true;
-    if (process.exitCode === 2) return; // blocked — skip enrichment entirely
+    if (process.exitCode === 2 || hCtx._decisionEmitted) return; // blocked or ask emitted — skip enrichment entirely
 
+    try {
     var cmd = (hCtx.toolInput && (hCtx.toolInput.command || hCtx.toolInput.cmd)) || '';
     var isGrep = /\b(?:grep|rg|ag)\b/.test(cmd);
     var isFind = /\b(?:find|fd)\b/.test(cmd) && !isGrep;
@@ -741,6 +742,8 @@ const handlers = {
       if (graphAssisted) _recordGraphTelemetry('graph_assist_search');
       else if (isGrep) _recordGraphTelemetry('bash_grep_call');
       else _recordGraphTelemetry('bash_find_call');
+    }
+    } finally {
       _emitHookContext();
     }
   },
@@ -976,7 +979,9 @@ if (command && handlers[command]) {
       }
     } finally {
       if (_event) hookOutput.emit(_event, _eventContext);
-      try { _recordHookLatency(command, Date.now() - _hookStart); } catch (_) {}
+      if (!hCtx._decisionEmitted) {
+        try { _recordHookLatency(command, Date.now() - _hookStart); } catch (_) {}
+      }
     }
   } else if (command) {
     // SubagentStart runs `status`: an acknowledgement only, silent under QUIET.
