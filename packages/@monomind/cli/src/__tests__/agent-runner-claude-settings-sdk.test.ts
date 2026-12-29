@@ -255,4 +255,35 @@ describe('ClaudeAgentRunner settingSources SDK options (#356)', () => {
       else process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = saved;
     }
   });
+
+  it('treats an empty inherited CLAUDE_CODE_DISABLE_AUTO_MEMORY as unset so the default applies', async () => {
+    const saved = process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY;
+    process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '';
+    try {
+      let directEnv: Record<string, string | undefined> | undefined;
+      const runner1 = new ClaudeAgentRunner(((args: any) => {
+        directEnv = args.options.env;
+        return scriptedStream([successResult]);
+      }) as any);
+      for await (const _ of runner1.run(baseArgs({ settingSources: [], env: {} }))) {
+        // drain
+      }
+      expect(directEnv?.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe('1');
+
+      let providerEnv: Record<string, string | undefined> | undefined;
+      const runner2 = new ClaudeAgentRunner(((args: any) => {
+        providerEnv = args.options.env;
+        return scriptedStream([successResult]);
+      }) as any);
+      for await (const _ of runner2.run(
+        baseArgs({ settingSources: [], env: resolveProviderEnv(undefined, process.env) }),
+      )) {
+        // drain
+      }
+      expect(providerEnv?.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe('1');
+    } finally {
+      if (saved === undefined) delete process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY;
+      else process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = saved;
+    }
+  });
 });
