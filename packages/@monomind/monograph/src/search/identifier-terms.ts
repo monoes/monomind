@@ -26,7 +26,7 @@ const isTerm = (t: string): boolean =>
 function termsOf(identifier: string): string[] {
   const parts = identifier
     .replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, '$1 $2')
-    .replace(/(\p{Lu}+)(\p{Lu}\p{Ll})/gu, '$1 $2')
+    .replace(/(?<!\p{Lu})(\p{Lu}+)(\p{Lu}\p{Ll})/gu, '$1 $2')
     .toLowerCase()
     .split(/[_$\s]+/)
     .filter(Boolean);

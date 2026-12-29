@@ -6,17 +6,17 @@ import { addField, extractBraceBlock } from './orm-helpers.js';
 // Split out of orm.ts (file-size sweep). Pure move: no behaviour change.
 
 /** Sequelize: class Foo extends Model (or extends Model.Model) */
-export const SEQUELIZE_CLASS_RE = /class\s+(\w+)\s+extends\s+(?:\w+\.)?Model\b/g;
+export const SEQUELIZE_CLASS_RE = /\bclass\s+(\w+)\s+extends\s+(?:\w+\.)?Model\b/g;
 
 /** Sequelize Model.init({ field: ... }, { sequelize }) — capture the first arg block */
-export const SEQUELIZE_INIT_RE = /(\w+)\.init\s*\(\s*\{/g;
+export const SEQUELIZE_INIT_RE = /\b(\w+)\.init\s*\(\s*\{/g;
 
 /** Sequelize sequelize.define('ModelName', { ... }) */
 export const SEQUELIZE_DEFINE_RE = /\.define\s*\(\s*['"](\w+)['"]\s*,\s*\{/g;
 
 /** Sequelize field inside init/define block: fieldName: DataTypes.X or fieldName: { type: DataTypes.X } */
 export const SEQUELIZE_FIELD_RE =
-  /(\w+)\s*:\s*(?:\{[^}]*type\s*:\s*(?:DataTypes\.)?(\w+)|(?:DataTypes\.)?(\w+))/g;
+  /\b(\w+)\s*:\s*(?:\{[^}]*type\s*:\s*(?:DataTypes\.)?(\w+)|(?:DataTypes\.)?(\w+))/g;
 
 export function detectSequelizeEntities(
   source: string,

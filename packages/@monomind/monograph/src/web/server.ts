@@ -9,6 +9,7 @@ import { getReactUiHtml } from './react-ui.js';
 export interface ServerOptions {
   port?: number;
   db: Database.Database;
+  repoRoot?: string;
 }
 
 export interface ServerHandle {
@@ -28,7 +29,7 @@ export function isServerRunning(): boolean {
 // ── startServer ───────────────────────────────────────────────────────────────
 
 export async function startServer(options: ServerOptions): Promise<ServerHandle> {
-  const { db, port = 7374 } = options;
+  const { db, port = 7374, repoRoot } = options;
 
   // Dynamically import express to keep it optional at module load time
   const { default: express } = await import('express');
@@ -47,7 +48,7 @@ export async function startServer(options: ServerOptions): Promise<ServerHandle>
   });
 
   // Mount API routes
-  setupApiRoutes(app, db);
+  setupApiRoutes(app, db, { repoRoot });
 
   // Serve React SPA
   const reactHtml = getReactUiHtml();

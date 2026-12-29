@@ -208,10 +208,7 @@ export function extractSymbols(
   // Only applicable for TypeScript/JavaScript files.
   const isModule = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'].includes(ext);
   if (isModule) {
-    const reExportPattern = /export\s+(?:\*|\{[^}]*\})\s+from\s+['"]([^'"]+)['"]/g;
-    let reMatch: RegExpExecArray | null;
-    while ((reMatch = reExportPattern.exec(source)) !== null) {
-      const targetPath = reMatch[1];
+    for (const targetPath of extractReExportSpecifiers(source)) {
       // Use same placeholder convention as handleImport so cross-file resolution applies
       const targetId = makeId('import', targetPath);
       edges.push({
@@ -227,6 +224,39 @@ export function extractSymbols(
 
   const module = isModule ? readModuleRecord(tree) : callRecord(tree, language);
   return { nodes, edges, parseErrors, module };
+}
+
+const EXPORT_HEAD_RE = /\bexport\s+/g;
+const RE_EXPORT_FROM_RE = /\s+from\s+['"]([^'"]+)['"]/y;
+
+/** Extract module specifiers from `export * from '...'` and `export { ... } from '...'` in linear time. */
+export function extractReExportSpecifiers(source: string): string[] {
+  const specifiers: string[] = [];
+  const headRe = new RegExp(EXPORT_HEAD_RE.source, 'g');
+  const fromRe = new RegExp(RE_EXPORT_FROM_RE.source, 'y');
+  let nextBrace = -2;
+  let m: RegExpExecArray | null;
+  while ((m = headRe.exec(source)) !== null) {
+    let pos = m.index + m[0].length;
+    const ch = source[pos];
+    if (ch === '*') {
+      pos++;
+    } else if (ch === '{') {
+      if (nextBrace === -1) continue;
+      if (nextBrace <= pos) nextBrace = source.indexOf('}', pos + 1);
+      if (nextBrace === -1) continue;
+      pos = nextBrace + 1;
+    } else {
+      continue;
+    }
+    fromRe.lastIndex = pos;
+    const fromMatch = fromRe.exec(source);
+    if (fromMatch) {
+      specifiers.push(fromMatch[1]!);
+      headRe.lastIndex = fromRe.lastIndex;
+    }
+  }
+  return specifiers;
 }
 
 /** Python, Go, Java, Rust, C# and C: a record of the file's calls alone (#916). */

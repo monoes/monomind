@@ -14,7 +14,7 @@ export interface PackageImport {
 }
 
 const GO_SINGLE_RE = /\bimport\s+(?:([\w.]+)\s+)?"([^"]+)"/g;
-const GO_GROUP_RE = /\bimport\s*\(([^)]*)\)/g;
+const GO_GROUP_START_RE = /\bimport\s*\(/g;
 const GO_SPEC_RE = /(?:^|\n)\s*(?:([\w.]+)\s+)?"([^"]+)"/g;
 const GO_PACKAGE_RE = /^\s*package\s+(\w+)/m;
 const JAVA_IMPORT_RE = /\bimport\s+(static\s+)?([\w.]+(?:\.\*)?)\s*;/g;
@@ -22,8 +22,36 @@ const RUST_USE_RE =
   /\buse\s+((?:crate|super|self)(?:::\w+)*)(?:::\{([^{}]*)\}|\s+as\s+(\w+))?\s*;/g;
 
 /** `use head::…;` of anything but this module tree, and the names its list ends in. */
-const RUST_FOREIGN_RE = /\buse\s+(?!(?:crate|super|self)\b)(?:::)?(\w+)::([^;]*);/g;
-const RUST_LEAF_RE = /(\w+)(?:\s+as\s+(\w+))?\s*(?=[,}]|$)/g;
+const RUST_FOREIGN_HEAD_RE = /\buse\s+(?!(?:crate|super|self)\b)(?:::)?(\w+)::/g;
+const RUST_LEAF_RE = /\b(\w+)(?:\s+as\s+(\w+))?\s*(?=[,}]|$)/g;
+
+function extractGoGroups(source: string): string[] {
+  const groups: string[] = [];
+  const re = new RegExp(GO_GROUP_START_RE.source, 'g');
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(source)) !== null) {
+    const start = m.index + m[0].length;
+    const end = source.indexOf(')', start);
+    if (end === -1) break;
+    groups.push(source.slice(start, end));
+    re.lastIndex = end + 1;
+  }
+  return groups;
+}
+
+function extractRustForeignUses(source: string): Array<[string, string]> {
+  const out: Array<[string, string]> = [];
+  const re = new RegExp(RUST_FOREIGN_HEAD_RE.source, 'g');
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(source)) !== null) {
+    const start = m.index + m[0].length;
+    const end = source.indexOf(';', start);
+    if (end === -1) break;
+    out.push([m[1]!, source.slice(start, end)]);
+    re.lastIndex = end + 1;
+  }
+  return out;
+}
 
 const parent = (path: string): string => path.slice(0, Math.max(path.lastIndexOf('/'), 0));
 const under = (dir: string, name: string): string => (dir ? `${dir}/${name}` : name);
@@ -89,8 +117,8 @@ function goImports(
 ): Map<string, PackageImport> {
   const specs: [string | undefined, string][] = [];
   for (const m of source.matchAll(GO_SINGLE_RE)) specs.push([m[1], m[2]!]);
-  for (const group of source.matchAll(GO_GROUP_RE)) {
-    for (const m of group[1]!.matchAll(GO_SPEC_RE)) specs.push([m[1], m[2]!]);
+  for (const group of extractGoGroups(source)) {
+    for (const m of group.matchAll(GO_SPEC_RE)) specs.push([m[1], m[2]!]);
   }
   const map = new Map<string, PackageImport>();
   for (const [alias, goPath] of specs) {
@@ -216,10 +244,10 @@ function rustImports(
     if (file && name !== 'self') map.set(alias ?? name, { file, name });
   };
   // A name taken from another crate is nothing of this repository's.
-  for (const [, head, tail] of source.matchAll(RUST_FOREIGN_RE)) {
+  for (const [head, tail] of extractRustForeignUses(source)) {
     if (resolveRustUse(`${head}::_`, filePath, knownFiles)) continue;
-    if (repoCrates(repoPath, knownFiles).has(head!)) continue;
-    for (const [, name, alias] of tail!.matchAll(RUST_LEAF_RE)) {
+    if (repoCrates(repoPath, knownFiles).has(head)) continue;
+    for (const [, name, alias] of tail.matchAll(RUST_LEAF_RE)) {
       if (name !== 'self') map.set(alias ?? name!, { name: name! });
     }
   }

@@ -169,7 +169,9 @@ export class PythonModules {
     const source = this.source(file);
     if (!source) return imports;
     const bind = (local: string, binding: BoundImport): void => {
-      imports.bindings.set(local, [...(imports.bindings.get(local) ?? []), binding]);
+      const list = imports.bindings.get(local);
+      if (list) list.push(binding);
+      else imports.bindings.set(local, [binding]);
     };
     const load = (target: string | undefined): void => {
       if (target && target !== file) imports.modules.set(target, 'static');

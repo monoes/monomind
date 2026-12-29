@@ -14,7 +14,7 @@ export const TYPEORM_COLUMN_DECORATOR_RE =
   /@(?:Primary(?:Generated)?Column|Column|CreateDateColumn|UpdateDateColumn|DeleteDateColumn|Property|PrimaryKey|ManyToOne|OneToMany|ManyToMany|OneToOne)\s*\([^)]*\)/g;
 
 /** Property declaration after a TypeORM column decorator */
-export const TYPEORM_PROP_RE = /(\w+)\s*[!?]?\s*:\s*(\w+)/;
+export const TYPEORM_PROP_RE = /\b(\w+)\s*[!?]?\s*:\s*(\w+)/;
 
 export function detectTypeOrmEntities(
   source: string,

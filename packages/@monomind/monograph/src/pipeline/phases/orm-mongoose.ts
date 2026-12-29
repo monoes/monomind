@@ -10,7 +10,7 @@ export const MONGOOSE_SCHEMA_RE =
   /(?:const|let|var)\s+(\w*[Ss]chema)\s*=\s*new\s+(?:\w+\.)?Schema\s*\(\s*\{/g;
 
 /** Mongoose field inside a Schema object: fieldName: { type: SomeType } or fieldName: SomeType */
-export const MONGOOSE_FIELD_RE = /(\w+)\s*:\s*(?:\{[^}]*type\s*:\s*(\w+)|(\w+))/g;
+export const MONGOOSE_FIELD_RE = /\b(\w+)\s*:\s*(?:\{[^}]*type\s*:\s*(\w+)|(\w+))/g;
 
 export function detectMongooseEntities(
   source: string,

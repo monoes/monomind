@@ -137,61 +137,65 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
         const ext = extname(filePath).toLowerCase();
         if (!isSupportedExt(ext)) continue;
 
-        let source: string | undefined = fileContents.get(filePath);
-        if (!source) {
-          try {
-            source = readFileSync(join(ctx.repoPath, filePath), 'utf-8');
-          } catch {
-            continue;
-          }
-        }
-
         const record = moduleRecords.get(filePath);
         const callSites = extractCallSites(filePath, fileNode.id, ext, record);
-        const lineOffsets = buildLineOffsets(source);
-        const enclosing = enclosingIndex.get(filePath);
         const imports = allImportMaps.get(fileNode.id) ?? NO_IMPORTS;
         const lexical = TS_JS_EXTS.has(ext) || CJS_MJS_EXTS.has(ext);
-        const caller = { filePath, imports, lexical };
+        const hasValues = Boolean(record && record.values.length > 0);
         const through = new Set<BoundImport>();
         const reached = new Set<string>();
 
-        for (const site of callSites) {
-          if (site.form === 'dynamic') {
-            skippedDynamic++;
-            continue;
-          }
-
-          const resolved = resolveTarget(site, caller, index);
-          if (!resolved) continue;
-
-          // Attribute the call to the function it sits in; fall back to the
-          // file node for genuine module-top-level calls.
-          const sourceId =
-            findEnclosingSymbolId(enclosing, lineOffsets, site.offset, site.within) ??
-            site.callerFileNodeId;
-
-          for (const target of [resolved, ...(resolved.also ?? [])]) {
-            const { targetId, how } = target;
-            // A guess traces nothing: the import stays open for impact to report.
-            if (how === 'name-only') ambiguous++;
-            else {
-              if (target.through) through.add(target.through);
-              const targetFile = fileOfId.get(targetId);
-              if (targetFile) reached.add(targetFile);
+        if (callSites.length > 0 || hasValues) {
+          let source: string | undefined = fileContents.get(filePath);
+          if (source === undefined) {
+            try {
+              source = readFileSync(join(ctx.repoPath, filePath), 'utf-8');
+            } catch {
+              continue;
             }
-            const result = edgeStmts
-              ? emitEdge(edgeStmts, sourceId, targetId, how, target.union)
-              : 'skipped';
-            if (result === 'inserted' || result === 'upgraded') resolvedEdges++;
           }
+
+          const lineOffsets = buildLineOffsets(source);
+          const enclosing = enclosingIndex.get(filePath);
+          const caller = { filePath, imports, lexical };
+
+          for (const site of callSites) {
+            if (site.form === 'dynamic') {
+              skippedDynamic++;
+              continue;
+            }
+
+            const resolved = resolveTarget(site, caller, index);
+            if (!resolved) continue;
+
+            // Attribute the call to the function it sits in; fall back to the
+            // file node for genuine module-top-level calls.
+            const sourceId =
+              findEnclosingSymbolId(enclosing, lineOffsets, site.offset, site.within) ??
+              site.callerFileNodeId;
+
+            for (const target of [resolved, ...(resolved.also ?? [])]) {
+              const { targetId, how } = target;
+              // A guess traces nothing: the import stays open for impact to report.
+              if (how === 'name-only') ambiguous++;
+              else {
+                if (target.through) through.add(target.through);
+                const targetFile = fileOfId.get(targetId);
+                if (targetFile) reached.add(targetFile);
+              }
+              const result = edgeStmts
+                ? emitEdge(edgeStmts, sourceId, targetId, how, target.union)
+                : 'skipped';
+              if (result === 'inserted' || result === 'upgraded') resolvedEdges++;
+            }
+          }
+          // After the file's calls, which a value reference does not repeat.
+          const from = { filePath, fileNodeId: fileNode.id, imports, lineOffsets };
+          if (record && hasValues) linkValues?.({ ...from, callables: enclosing }, record.values);
         }
         if (lexical) {
           untraced.collect(filePath, imports, through, reached, record);
         }
-        // After the file's calls, which a value reference does not repeat.
-        const from = { filePath, fileNodeId: fileNode.id, imports, lineOffsets };
-        if (record) linkValues?.({ ...from, callables: enclosing }, record.values);
       }
       if (ctx.db) untraced.write(ctx.db);
     });
@@ -211,12 +215,16 @@ export const scopeResolutionPhase: PipelinePhase<ScopeResolutionOutput> = {
         for (const [filePath, record] of moduleRecords) {
           const fileNode = fileNodesByPath.get(filePath);
           if (!fileNode) continue;
+          const topLevelImports = new Set<string>();
+          for (const imp of record.imports) {
+            if (!imp.range) topLevelImports.add(imp.local);
+          }
           for (const entry of record.exports) {
             // `export { a } from ..`, and a name imported and exported again.
             const passedOn =
               entry.specifier !== undefined
                 ? entry.imported !== '*'
-                : record.imports.some((i) => !i.range && i.local === entry.local);
+                : entry.local !== undefined && topLevelImports.has(entry.local);
             if (!passedOn) continue;
             const definition = links.exportOf(filePath, entry.name);
             if (!definition?.name) continue;
