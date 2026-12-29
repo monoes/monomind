@@ -344,7 +344,7 @@ describe('pre-bash destructive-ops gate', () => {
       ['rm', '-rf', '$X'].join(' '),
       ['rm', '-rf', '.git'].join(' '),
       ['rm', '-rf', 'sub/.git'].join(' '),
-      ['rm', '-rf', '/tmp/outside-target'].join(' '),
+      ['rm', '-rf', '/example/outside-target'].join(' '),
       ['rm', '-rf', '../outside'].join(' '),
       `${['rm', '-r', 'build'].join(' ')} && ${['rm', '-rf', '/'].join(' ')}`,
     ];
