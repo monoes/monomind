@@ -47,10 +47,18 @@ try {
   bashScan = require('./bash-command-scan.cjs');
 } catch {
   bashScan = {
-    baselineScanTargets: (cmd) => [cmd],
     destructiveScanTargets: (cmd) => [cmd],
     pipesNetworkIntoShell: () => true,
   };
+}
+
+// Optional decision helpers for lease force-push allow and interactive ask.
+// If absent or broken, the gate keeps blocking every built-in match.
+let gateAsk = null;
+try {
+  gateAsk = require('./gates-ask.cjs');
+} catch {
+  gateAsk = null;
 }
 
 // The writes a command makes (secrets, the node record). Both copies ship
@@ -270,22 +278,9 @@ const FALLBACK_DESTRUCTIVE_PATTERNS = [
   /\bALTER\s+TABLE\s+\w+\s+DROP\b/i,
 ];
 
-const INTERACTIVE_CLAUDE_ENTRYPOINTS = new Set(['cli', 'claude-vscode', 'claude-desktop']);
-
 function isInteractiveClaudeSession(env, hookInput) {
-  env = env || process.env;
-  if (String(env.MONOMIND_HOOK_HOST || '').trim().toLowerCase() !== 'claude') return false;
-  var ci = String(env.CI || '').trim().toLowerCase();
-  if (env.MONOMIND_ORG_ROLE || env.MONOMIND_ORG_NAME || env.MONOMIND_ORG_RUN ||
-      env.MONOMIND_SDK_AGENT || env.MONOMIND_AGENT_EXEC ||
-      (ci !== '' && ci !== '0' && ci !== 'false')) {
-    return false;
-  }
-  var entrypoint = String(env.CLAUDE_CODE_ENTRYPOINT || '').trim().toLowerCase();
-  if (!INTERACTIVE_CLAUDE_ENTRYPOINTS.has(entrypoint)) return false;
-  var mode = String((hookInput && (hookInput.permission_mode || hookInput.permissionMode)) || '');
-  if (mode === 'dontAsk') return false;
-  return true;
+  return !!(gateAsk && typeof gateAsk.isInteractiveClaudeSession === 'function' &&
+    gateAsk.isInteractiveClaudeSession(env, hookInput));
 }
 
 const FALLBACK_SECRET_PATTERNS = [
@@ -413,258 +408,14 @@ function askReason(matched) {
   return `Confirm destructive operation: "${matched}". Review the target and approve only if this operation is intended.`;
 }
 
-var SAFE_LEASE_FLAG = /--force-(?:with-lease(?:=[^\s"';&|]+)?|if-includes)(?=[\s"';&|]|$)/gi;
-var PLAIN_SHORT_FORCE = /(?:^|[\s"';&|])-[a-z0-9]*f[a-z0-9]*(?=[\s"';&|]|$)/;
-
-function isSafeLeaseForcePush(text) {
-  if (PLAIN_SHORT_FORCE.test(text)) return false;
-  var stripped = text.replace(SAFE_LEASE_FLAG, '');
-  return !GIT_PUSH_FORCE_PATTERN.test(stripped);
-}
-
-function matchBuiltInAfterExemptions(targets) {
-  for (var t = 0; t < targets.length; t++) {
-    var text = targets[t];
-    for (var i = 0; i < FALLBACK_DESTRUCTIVE_PATTERNS.length; i++) {
-      var pattern = FALLBACK_DESTRUCTIVE_PATTERNS[i];
-      pattern.lastIndex = 0;
-      var match = pattern.exec(text);
-      if (!match) continue;
-      if (pattern === GIT_PUSH_FORCE_PATTERN && isSafeLeaseForcePush(text)) continue;
-      return match[0];
-    }
-  }
-  return null;
-}
-
-// Single plain-command allowlist for interactive confirmation: no separators,
-// redirections, heredocs, substitutions, variables, globs, braces, backslashes,
-// comments, negation, or control characters.
-var PLAIN_CMD_FORBIDDEN = /[;&|\r\n<>`$\(\){}\\\x00-\x08\x0b-\x1f\x7f#!*?[\]]/;
-var SAFE_RM_LONG_FLAGS = new Set(['--recursive', '--force', '--interactive', '--verbose', '--dir']);
-var SAFE_GIT_PUSH_FLAGS = new Set([
-  '--force', '-u', '--set-upstream', '--tags', '--follow-tags',
-  '-q', '--quiet', '-v', '--verbose', '-n', '--dry-run',
-  '--prune', '--no-verify', '--atomic', '--porcelain',
-  '--progress', '--no-progress', '-4', '--ipv4', '-6', '--ipv6',
-]);
-
-function tokenizePlainCommand(cmd) {
-  if (typeof cmd !== 'string' || !cmd.trim()) return null;
-  if (PLAIN_CMD_FORBIDDEN.test(cmd)) return null;
-  var tokens = [];
-  var i = 0;
-  var n = cmd.length;
-  while (i < n) {
-    while (i < n && (cmd[i] === ' ' || cmd[i] === '\t')) i++;
-    if (i >= n) break;
-    var value = '';
-    var quoted = false;
-    while (i < n && cmd[i] !== ' ' && cmd[i] !== '\t') {
-      var ch = cmd[i];
-      if (ch === "'" || ch === '"') {
-        quoted = true;
-        var q = ch;
-        i++;
-        while (i < n && cmd[i] !== q) value += cmd[i++];
-        if (i >= n) return null;
-        i++;
-      } else {
-        value += ch;
-        i++;
-      }
-    }
-    tokens.push({ value: value, quoted: quoted });
-  }
-  return tokens.length > 0 ? tokens : null;
-}
-
-function isSameOrInside(root, target) {
-  var rel = path.relative(root, target);
-  return rel === '' || (rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel));
-}
-
-function isStrictlyInside(root, target) {
-  var rel = path.relative(root, target);
-  return !!(rel && rel !== '.' && rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel));
-}
-
-function hasGitSegment(p) {
-  return p.split(/[\\/]+/).some(function (seg) { return seg.toLowerCase() === '.git'; });
-}
-
-function resolveValidatedDirs(projectRoot, payloadCwd) {
-  if (!projectRoot || typeof projectRoot !== 'string') return null;
-  if (!payloadCwd || typeof payloadCwd !== 'string' || !path.isAbsolute(payloadCwd)) return null;
-  try {
-    var realRoot = fs.realpathSync(projectRoot);
-    var realCwd = fs.realpathSync(payloadCwd);
-    if (!fs.statSync(realRoot).isDirectory() || !fs.statSync(realCwd).isDirectory()) return null;
-    if (realRoot === path.parse(realRoot).root) return null;
-    if (!isSameOrInside(realRoot, realCwd)) return null;
-    if (hasGitSegment(path.relative(realRoot, realCwd))) return null;
-    return { realRoot: realRoot, realCwd: realCwd };
-  } catch (e) {
-    return null;
-  }
-}
-
-function isSafeRelativeProjectPath(arg, dirs) {
-  if (!arg || typeof arg !== 'string') return false;
-  if (arg[0] === '/' || /^[A-Za-z]:/.test(arg)) return false;
-  if (arg.indexOf('~') !== -1 || arg.indexOf('..') !== -1 || arg.indexOf('\\') !== -1) return false;
-  var rawSegs = arg.split('/');
-  for (var s = 1; s < rawSegs.length; s++) {
-    if (rawSegs[s] === '.') return false;
-  }
-  var cleanSegs = rawSegs.filter(function (seg) { return seg !== '' && seg !== '.'; });
-  if (cleanSegs.length === 0) return false;
-  for (var g = 0; g < cleanSegs.length; g++) {
-    if (cleanSegs[g].toLowerCase() === '.git') return false;
-  }
-
-  var cur = dirs.realCwd;
-  var hasTrailingSlash = arg.endsWith('/');
-  for (var i = 0; i < cleanSegs.length; i++) {
-    var next = path.join(cur, cleanSegs[i]);
-    var isParent = i < cleanSegs.length - 1 || hasTrailingSlash;
-    var st;
-    try {
-      st = fs.lstatSync(next);
-    } catch (e) {
-      if (e && e.code === 'ENOENT') {
-        for (var r = i; r < cleanSegs.length; r++) cur = path.join(cur, cleanSegs[r]);
-        break;
-      }
-      return false;
-    }
-    if (isParent || st.isSymbolicLink()) {
-      var realNext;
-      try {
-        realNext = fs.realpathSync(next);
-      } catch (e) {
-        return false;
-      }
-      if (!isSameOrInside(dirs.realRoot, realNext)) return false;
-      if (hasGitSegment(path.relative(dirs.realRoot, realNext))) return false;
-      cur = realNext;
-    } else {
-      cur = next;
-    }
-  }
-
-  if (!isStrictlyInside(dirs.realRoot, cur)) return false;
-  if (hasGitSegment(path.relative(dirs.realRoot, cur))) return false;
-  if (isSameOrInside(cur, dirs.realCwd)) return false;
-  return true;
-}
-
-function isAskEligibleCommand(cmd, projectRoot, payloadCwd) {
-  var tokens = tokenizePlainCommand(cmd);
-  if (!tokens) return false;
-  var dirs = resolveValidatedDirs(projectRoot, payloadCwd);
-  if (!dirs) return false;
-  if (tokens[0].quoted) return false;
-
-  var name = tokens[0].value;
-  if (name === 'rm') {
-    var hasRecursive = false;
-    var endOpts = false;
-    var operands = [];
-    for (var k = 1; k < tokens.length; k++) {
-      var tok = tokens[k];
-      if (!endOpts && operands.length === 0 && !tok.quoted && tok.value === '--') {
-        endOpts = true;
-        continue;
-      }
-      if (!endOpts && operands.length === 0 && tok.value.length > 1 && tok.value[0] === '-') {
-        if (tok.quoted) return false;
-        if (/^-[rRfiIvPd]+$/.test(tok.value)) {
-          if (/[rR]/.test(tok.value)) hasRecursive = true;
-          continue;
-        }
-        if (SAFE_RM_LONG_FLAGS.has(tok.value)) {
-          if (tok.value === '--recursive') hasRecursive = true;
-          continue;
-        }
-        return false;
-      }
-      if (!endOpts && tok.value.length > 1 && tok.value[0] === '-') return false;
-      operands.push(tok.value);
-    }
-    if (!hasRecursive || operands.length === 0) return false;
-    return operands.every(function (op) { return isSafeRelativeProjectPath(op, dirs); });
-  }
-
-  if (name === 'git') {
-    if (tokens.length < 3 || tokens[1].quoted) return false;
-    var sub = tokens[1].value;
-    if (sub === 'reset') {
-      var hasHard = false;
-      var resetPos = [];
-      for (var r = 2; r < tokens.length; r++) {
-        var rt = tokens[r];
-        if (!rt.quoted && rt.value === '--hard') { hasHard = true; continue; }
-        if (!rt.quoted && (rt.value === '-q' || rt.value === '--quiet')) continue;
-        if (rt.value[0] === '-' || !rt.value) return false;
-        resetPos.push(rt.value);
-      }
-      return hasHard && resetPos.length <= 1;
-    }
-    if (sub === 'clean') {
-      var hasCleanForce = false;
-      var cleanEnd = false;
-      var cleanPaths = [];
-      for (var c = 2; c < tokens.length; c++) {
-        var ct = tokens[c];
-        if (!cleanEnd && !ct.quoted && ct.value === '--') { cleanEnd = true; continue; }
-        if (!cleanEnd && ct.value[0] === '-') {
-          if (ct.quoted) return false;
-          if (/^-[fdxnXq]+$/.test(ct.value)) {
-            if (ct.value.indexOf('f') !== -1) hasCleanForce = true;
-            continue;
-          }
-          if (ct.value === '--force') { hasCleanForce = true; continue; }
-          if (ct.value === '--dry-run' || ct.value === '--quiet') continue;
-          return false;
-        }
-        cleanPaths.push(ct.value);
-      }
-      if (!hasCleanForce) return false;
-      return cleanPaths.every(function (p) { return isSafeRelativeProjectPath(p, dirs); });
-    }
-    if (sub === 'push') {
-      var hasPushForce = false;
-      var pushEnd = false;
-      var pushPos = [];
-      for (var p = 2; p < tokens.length; p++) {
-        var pt = tokens[p];
-        if (!pushEnd && !pt.quoted && pt.value === '--') { pushEnd = true; continue; }
-        if (!pushEnd && pt.value[0] === '-') {
-          if (pt.quoted) return false;
-          if (pt.value === '--force') { hasPushForce = true; continue; }
-          if (SAFE_GIT_PUSH_FLAGS.has(pt.value) || /^-[uvqn46]+$/.test(pt.value)) continue;
-          return false;
-        }
-        if (!pt.value || pt.value[0] === '-') return false;
-        pushPos.push(pt.value);
-      }
-      return hasPushForce && pushPos.length <= 2;
-    }
-  }
-  return false;
-}
-
 // Patterns are matched per command segment with non-executed quoted literals
 // and heredoc bodies masked (see bash-command-scan.cjs, issue #427).
 function checkDestructive(command, patterns, opts) {
   var custom = !!(opts && opts.custom) || (Array.isArray(patterns) && patterns !== FALLBACK_DESTRUCTIVE_PATTERNS);
-  var baseTargets = typeof bashScan.baselineScanTargets === 'function'
-    ? bashScan.baselineScanTargets(command)
-    : bashScan.destructiveScanTargets(command);
+  var targets = bashScan.destructiveScanTargets(command);
 
   if (custom) {
-    for (const target of baseTargets) {
+    for (const target of targets) {
       const found = matchFirst(target, patterns, 'deny');
       if (found) return found;
     }
@@ -673,35 +424,32 @@ function checkDestructive(command, patterns, opts) {
 
   // Baseline allow always stays allow with no confirmation prompt.
   var baselineHit = null;
-  for (const target of baseTargets) {
+  for (const target of targets) {
     baselineHit = matchFirst(target, FALLBACK_DESTRUCTIVE_PATTERNS, 'deny');
     if (baselineHit) break;
   }
   if (!baselineHit) return { triggered: false };
 
-  // Re-check with read-only sed discounting and safe lease force-push exemptions.
-  var targets = bashScan.destructiveScanTargets(command);
-  var remainingMatch = matchBuiltInAfterExemptions(targets);
-  if (!remainingMatch) return { triggered: false };
-
-  // Downgrade to ask only for a single plain recoverable command with a valid
-  // working directory inside the project.
-  var projectRoot = (opts && opts.projectRoot) || process.env.CLAUDE_PROJECT_DIR || process.cwd();
-  var payloadCwd = (opts && typeof opts.cwd === 'string') ? opts.cwd : '';
-  if (isAskEligibleCommand(command, projectRoot, payloadCwd)) {
-    return {
-      triggered: true,
-      action: 'ask',
-      matched: remainingMatch,
-      reason: askReason(remainingMatch),
-    };
+  // Without the optional ask/lease helper module, block every built-in match.
+  if (!gateAsk || typeof gateAsk.classifyBuiltInHit !== 'function') {
+    return baselineHit;
   }
 
+  var projectRoot = (opts && opts.projectRoot) || process.env.CLAUDE_PROJECT_DIR || process.cwd();
+  var payloadCwd = (opts && typeof opts.cwd === 'string') ? opts.cwd : '';
+  var decision = gateAsk.classifyBuiltInHit(
+    command,
+    targets,
+    FALLBACK_DESTRUCTIVE_PATTERNS,
+    GIT_PUSH_FORCE_PATTERN,
+    { projectRoot: projectRoot, cwd: payloadCwd, env: process.env }
+  );
+  if (!decision) return { triggered: false };
   return {
     triggered: true,
-    action: 'deny',
-    matched: remainingMatch,
-    reason: denyReason(remainingMatch),
+    action: decision.action,
+    matched: decision.matched,
+    reason: decision.action === 'ask' ? askReason(decision.matched) : denyReason(decision.matched),
   };
 }
 
@@ -813,21 +561,18 @@ function emitBlock(reason, meta) {
 }
 
 /**
- * Emit a PreToolUse ask decision on stdout (exit 0) for interactive Claude Code
- * sessions immediately so it cannot be delayed by post-gate work.
+ * Emit a PreToolUse ask decision directly to stdout (exit 0) for interactive
+ * Claude Code sessions, with no dependency on another helper file.
  */
 function emitAsk(reason, meta, hCtx) {
-  if (hCtx && typeof hCtx.emitPermissionDecision === 'function') {
-    hCtx.emitPermissionDecision('ask', reason);
-  } else {
-    process.stdout.write(JSON.stringify({
-      hookSpecificOutput: {
-        hookEventName: 'PreToolUse',
-        permissionDecision: 'ask',
-        permissionDecisionReason: reason,
-      },
-    }) + '\n');
-  }
+  process.stdout.write(JSON.stringify({
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse',
+      permissionDecision: 'ask',
+      permissionDecisionReason: reason,
+    },
+  }) + '\n');
+  if (hCtx) hCtx._decisionEmitted = true;
   meta = meta || {};
   appendAuditEvent({
     source: meta.source || 'gates',
@@ -931,7 +676,12 @@ async function handlePreBash(hCtx) {
     return;
   }
   if (result.triggered) {
-    if (result.action === 'ask' && isInteractiveClaudeSession(process.env, hCtx.hookInput)) {
+    // Require the caller to honour `_decisionEmitted` before emitting ask, so
+    // an older hook-handler cannot append extra output or stall on enrichment.
+    var callerHonoursDecision = !hCtx || hCtx._decisionEmitted === false ||
+      typeof hCtx.addContext !== 'function';
+    if (result.action === 'ask' && callerHonoursDecision &&
+        isInteractiveClaudeSession(process.env, hCtx.hookInput)) {
       emitAsk('[gates] ' + result.reason, { source: 'destructive-ops', tool: hCtx.toolName, cwd: hCtx.CWD }, hCtx);
       return;
     }
