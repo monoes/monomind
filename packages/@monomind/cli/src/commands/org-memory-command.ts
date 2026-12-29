@@ -107,24 +107,36 @@ export const memorySubcommand: Command = {
           }),
           kg.kgSearch({ query: q, dbPath, limit: 8, scope, includeHistory: wantsHistory(ctx) }),
         ]);
+        const { formatOrgGraphContext, lookupEntryAuthor } = await import(
+          '../orgrt/org-memory-format.js'
+        );
+        const memResults = await Promise.all(
+          (mem?.results ?? []).map(async (r) => {
+            const author = await lookupEntryAuthor(bridge, r.key, flatNs, dbPath);
+            return author ? { ...r, author } : r;
+          }),
+        );
+        const kgContext = formatOrgGraphContext(graph);
         if (ctx.flags.format === 'json') {
           const payload = {
             v: 1,
             org: v.name,
             query: q,
-            memories: mem?.results ?? [],
+            memories: memResults,
             triplets: graph.triplets,
-            kg_context: graph.context ?? null,
+            kg_context: kgContext || null,
           };
           process.stdout.write(`${JSON.stringify(payload)}\n`);
           return { success: true, data: payload };
         }
-        for (const r of mem?.results ?? [])
-          log(output.info(`[${r.score.toFixed(2)}] ${r.key}: ${r.content.slice(0, 160)}`));
-        if (graph.context) log(output.info(`\nKnowledge graph:\n${graph.context}`));
+        for (const r of memResults) {
+          const by = 'author' in r && r.author ? ` (by role: ${r.author})` : '';
+          log(output.info(`[${r.score.toFixed(2)}] ${r.key}${by}: ${r.content.slice(0, 160)}`));
+        }
+        if (kgContext) log(output.info(`\nKnowledge graph:\n${kgContext}`));
         return {
           success: true,
-          message: `${(mem?.results ?? []).length} memories, ${graph.triplets.length} triplets`,
+          message: `${memResults.length} memories, ${graph.triplets.length} triplets`,
         };
       }
       if (sub === 'rules') {

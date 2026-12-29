@@ -73,6 +73,8 @@ export async function kgIngestRules(options: {
   originRef: string;
   /** Owner of these rules. Omit for project-shared knowledge. */
   scope?: KgScope;
+  /** Role or writer asserting these rules, when recorded. */
+  author?: string;
   dbPath?: string;
   /** Similarity above which a stored rule is reported as a near match
    *  (default 0.78). */
@@ -166,6 +168,7 @@ export async function kgIngestRules(options: {
           options.scope,
           options.dbPath,
           failures,
+          options.author,
         );
         verdicts.push({
           rule,
@@ -186,7 +189,7 @@ export async function kgIngestRules(options: {
         upsert: true,
         tags: ['rule'],
         metadata: {
-          ...applyClaim({}, originRef, rule, Date.now()),
+          ...applyClaim({}, originRef, rule, Date.now(), 'asserted', false, [], options.author),
           id_version: KG_ID_VERSION,
           derived_from: originRef,
           // The text without the context block the stored value may carry.
@@ -199,6 +202,7 @@ export async function kgIngestRules(options: {
         nodes: [{ name: nodeName, type: 'Rule', description: rule, nodeSet: 'rules' }],
         originRef: options.originRef,
         scope: options.scope,
+        author: options.author,
         dbPath: options.dbPath,
       });
       const ruleFailed = failures.add(stored, `rule ${key}`);
@@ -252,6 +256,7 @@ async function reinforceRuleOrigin(
   scope: KgScope | undefined,
   dbPath: string | undefined,
   failures: FailureLog,
+  author?: string,
 ): Promise<boolean> {
   const ns = kgNamespaces(scope);
   const qualified = kgQualifyOrigin(originRef, scope);
@@ -296,7 +301,7 @@ async function reinforceRuleOrigin(
         // description of its own — passing one here (the truncated `rule` name,
         // as this did) made the newest claim disagree with the stored text and
         // flagged the rule as conflicted with a truncation of itself.
-        ...applyClaim(md, qualified, '', Date.now()),
+        ...applyClaim(md, qualified, '', Date.now(), 'asserted', false, [], author),
       },
     });
     if (failures.add(res, `rule ${entry.key}`)) ok = false;
@@ -308,6 +313,7 @@ async function reinforceRuleOrigin(
     nodes: [{ name: nodeName, type: 'Rule', description: '', nodeSet: 'rules' }],
     originRef,
     scope,
+    author,
     dbPath,
   });
   if (nodeRes.failures?.length) for (const m of nodeRes.failures) failures.note(m);
@@ -319,11 +325,16 @@ export async function kgListRules(options?: {
   dbPath?: string;
   limit?: number;
   scope?: KgScope;
-}): Promise<{ rule: string; key: string }[]> {
+}): Promise<{ rule: string; key: string; author?: string }[]> {
   const res = await bridgeListEntries({
     namespace: kgNamespaces(options?.scope).rules,
     limit: options?.limit ?? 50,
     dbPath: options?.dbPath,
   });
-  return (res?.entries ?? []).map((e) => ({ rule: e.content, key: e.key }));
+  return (res?.entries ?? []).map((e) => {
+    const md = (e.metadata ?? {}) as Record<string, unknown>;
+    const raw = typeof md.author === 'string' ? md.author : typeof md.by === 'string' ? md.by : '';
+    const author = raw.trim() || undefined;
+    return { rule: e.content, key: e.key, ...(author ? { author } : {}) };
+  });
 }

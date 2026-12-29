@@ -358,10 +358,16 @@ describe('stored-note marking across search and recall tools', () => {
     );
     expect(remembered).toContain('Remembered');
 
-    await learnOrgKnowledge(daemon, 'valve-org', 'run-1', {
-      nodes: [{ name: 'CobaltValve', type: 'Component', description: NOTE_BODY }],
-      rules: [{ rule: NOTE_BODY }],
-    });
+    await learnOrgKnowledge(
+      daemon,
+      'valve-org',
+      'run-1',
+      {
+        nodes: [{ name: 'CobaltValve', type: 'Component', description: NOTE_BODY }],
+        rules: [{ rule: NOTE_BODY }],
+      },
+      'analyst',
+    );
 
     const res = await recallOrgMemory(
       daemon,
@@ -372,6 +378,7 @@ describe('stored-note marking across search and recall tools', () => {
     );
     expect(res.hits).toBeGreaterThan(0);
     expectQuotedBlock(res.text, 'keep steady 42 psi');
+    expect(res.text).toMatch(/^Written by role: analyst\n<knowledge-data id="/);
     expect(res.text).toContain('Knowledge graph:');
     expect(res.text).toContain('Org rules:');
   });

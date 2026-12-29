@@ -16,6 +16,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 - The default Google model for direct API roles is `gemini-3.1-pro-preview`. (327cd6611)
 - The default models for direct API roles on Groq and DeepSeek are `openai/gpt-oss-120b` and `deepseek-flash`. The vendors retired the old ones. (2d6764ed4)
 - `monomind ui open` makes a login link only after the program on that port proves it is your dashboard. A dashboard still running from an older version may need a restart first. (657904aec)
+- Org memory and knowledge entries written by a role record that role and show it outside the quoted-material block on `org_recall` and org knowledge search; older entries without an author still read normally.
 
 ### Added
 

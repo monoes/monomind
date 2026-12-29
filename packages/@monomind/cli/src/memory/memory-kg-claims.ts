@@ -41,6 +41,8 @@ export interface KgClaim {
   contests?: boolean;
   /** Keys of the document chunks an asserted claim was read from (#907). */
   chunks?: string[];
+  /** Role or writer that asserted this claim, when recorded. */
+  author?: string;
 }
 
 /** The stored fields derived from a claim ledger. `description` is DERIVED, so
@@ -49,6 +51,8 @@ export interface KgClaim {
 export interface DerivedClaims {
   claims: KgClaim[];
   description: string;
+  /** Role or writer of the current claim, when recorded. */
+  author?: string;
   origin_refs: string[];
   provenance_complete: boolean;
   origins_dropped: number;
@@ -89,6 +93,7 @@ function claimsOf(md: Record<string, unknown>): KgClaim[] {
         ...(c.single === true ? { single: true } : {}),
         ...(c.contests === true ? { contests: true } : {}),
         ...(Array.isArray(c.chunks) && c.chunks.length ? { chunks: c.chunks } : {}),
+        ...(typeof c.author === 'string' && c.author.trim() ? { author: c.author.trim() } : {}),
       }));
   // Pre-ledger row (including every entry written before KG_ID_VERSION 2):
   // seed one contribution per recorded origin, all carrying the one description
@@ -99,7 +104,10 @@ function claimsOf(md: Record<string, unknown>): KgClaim[] {
   const origins = Array.isArray(md.origin_refs) ? (md.origin_refs as string[]) : [];
   const description = typeof md.description === 'string' ? md.description : '';
   const at = typeof md.valid_from === 'number' ? md.valid_from : 0;
-  return origins.map((origin) => ({ origin, description, at }));
+  const rawAuthor =
+    typeof md.author === 'string' ? md.author : typeof md.by === 'string' ? md.by : '';
+  const author = rawAuthor.trim();
+  return origins.map((origin) => ({ origin, description, at, ...(author ? { author } : {}) }));
 }
 
 /** `origin`'s own contribution to an element, if it makes one. */
@@ -132,6 +140,8 @@ export function applyClaim(
   single = false,
   /** Document chunk keys this assertion was read from; kept when asserted. */
   chunks: string[] = [],
+  /** Role or writer asserting this claim, when known. */
+  author?: string,
 ): DerivedClaims {
   const existing = claimsOf(md);
   const closures = closuresOf(md);
@@ -139,6 +149,7 @@ export function applyClaim(
   const prior = existing.find((c) => c.origin === origin);
   const asserted = method === 'asserted';
   const cited = asserted ? chunks : [];
+  const cleanAuthor = typeof author === 'string' && author.trim() ? author.trim() : undefined;
 
   // What an origin STATED is never replaced by what was inferred under the
   // same ref.
@@ -160,6 +171,7 @@ export function applyClaim(
   }
 
   const words = keepWords && prior ? prior.description : description;
+  const claimAuthor = keepWords && prior ? prior.author : cleanAuthor;
   // A source supports the words it was cited for.
   const sources = joinSources(words === prior?.description ? prior?.chunks : [], cited);
   const claims = existing.filter((c) => c.origin !== origin);
@@ -171,6 +183,7 @@ export function applyClaim(
     method,
     ...(asserted && (single || prior?.single) ? { single: true } : {}),
     ...(asserted && sources.length ? { chunks: sources } : {}),
+    ...(claimAuthor ? { author: claimAuthor } : {}),
   });
   return deriveClaims(claims, closures, droppedOf(md));
 }
@@ -225,9 +238,11 @@ function deriveClaims(
   }
   const log = closures.slice(-MAX_CLAIMS);
   const holding = log.filter((c) => closureHolds(c, claims)).sort((a, b) => a.at - b.at);
+  const current = currentClaim(claims);
   return {
     claims,
-    description: currentDescription(claims),
+    description: current?.description ?? '',
+    author: current?.author,
     // A closing origin is listed so that rolling it back finds its closure.
     origin_refs: [...new Set([...claims, ...log].map((c) => c.origin))],
     provenance_complete: dropped === 0,
@@ -242,19 +257,21 @@ function deriveClaims(
   };
 }
 
-/** The current summary: the most recent contribution that actually says
- *  something. LATEST wins, not longest — length measures verbosity, and
- *  "longest wins" is why re-ingesting a corrected "Now PostgreSQL" left the
- *  stale MySQL blurb in place. Inferred text (heuristic or consolidated) never
- *  displaces a stated or unrecorded one, however recent. */
-function currentDescription(claims: KgClaim[]): string {
+/** The current claim: the most recent contribution that actually says
+ *  something (or, when none carries a description, the most recent claim).
+ *  LATEST wins, not longest — length measures verbosity, and "longest wins" is
+ *  why re-ingesting a corrected "Now PostgreSQL" left the stale MySQL blurb in
+ *  place. Inferred text (heuristic or consolidated) never displaces a stated or
+ *  unrecorded one, however recent. */
+function currentClaim(claims: KgClaim[]): KgClaim | undefined {
   const said = claims.filter((c) => c.description.trim());
-  const stated = said.filter((c) => c.method === undefined || c.method === 'asserted');
+  const pool = said.length ? said : claims;
+  const stated = pool.filter((c) => c.method === undefined || c.method === 'asserted');
   let best: KgClaim | undefined;
-  for (const c of stated.length ? stated : said) {
+  for (const c of stated.length ? stated : pool) {
     if (!best || c.at >= best.at) best = c;
   }
-  return best?.description ?? '';
+  return best;
 }
 
 /** Withdraw every `heuristic` claim, whoever made it (#906 cleanup). Returns

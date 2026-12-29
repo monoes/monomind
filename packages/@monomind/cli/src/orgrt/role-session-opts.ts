@@ -334,7 +334,7 @@ export function buildRoleSessionOpts(
       r: string,
       payload: { nodes?: unknown[]; edges?: unknown[]; rules?: unknown[] },
     ) => {
-      const text = await daemon.learnOrgKnowledge(name, run, payload);
+      const text = await daemon.learnOrgKnowledge(name, run, payload, r);
       bus.emit({
         type: 'status',
         from: r,

@@ -7,6 +7,7 @@ import type { KgScope } from '../memory/memory-kg.js';
 import { cleanStoredString, wrapQuotedBlock } from '../utils/quoted-material.js';
 import { monomindDir } from '../utils/setup-dir.mjs';
 import type { OrgDaemon } from './daemon.js';
+import { formatOrgRecallBlocks, lookupEntryAuthor } from './org-memory-format.js';
 import type { RunSummary } from './reporting.js';
 import type { OrgDef } from './types.js';
 
@@ -123,29 +124,14 @@ export async function recallOrgMemory(
     // graph and its rules — issued together. The graph is a peer surface, not a
     // decoration on a non-empty flat result; rules do not seed it, so they are
     // read from their own namespace.
+    const sharedNs = orgMemoryNamespace(name, def);
+    const privNs = role ? agentMemoryNamespace(name, def, role) : undefined;
+    const rulesNs = kg.kgNamespaces(orgKgScope(name)).rules;
     const [shared, priv, graph, rules] = await Promise.all([
-      bridge.bridgeSearchEntries({
-        query,
-        namespace: orgMemoryNamespace(name, def),
-        limit: 5,
-        dbPath,
-      }),
-      role
-        ? bridge.bridgeSearchEntries({
-            query,
-            namespace: agentMemoryNamespace(name, def, role),
-            limit: 3,
-            dbPath,
-          })
-        : null,
+      bridge.bridgeSearchEntries({ query, namespace: sharedNs, limit: 5, dbPath }),
+      privNs ? bridge.bridgeSearchEntries({ query, namespace: privNs, limit: 3, dbPath }) : null,
       kg.kgSearch({ query, dbPath, limit: 5, scope: orgKgScope(name) }).catch(() => null),
-      bridge.bridgeSearchEntries({
-        query,
-        namespace: kg.kgNamespaces(orgKgScope(name)).rules,
-        limit: 3,
-        threshold: 0.35,
-        dbPath,
-      }),
+      bridge.bridgeSearchEntries({ query, namespace: rulesNs, limit: 3, threshold: 0.35, dbPath }),
     ]);
     const ruleHits = rules?.results ?? [];
     // How flat memory was actually searched, so a keyword answer is not read
@@ -159,8 +145,13 @@ export async function recallOrgMemory(
       ? `\n\nOrg memory search method: ${describeSearchMethod(ran)}`
       : '';
     const results = [
-      ...(shared?.results ?? []),
-      ...(priv?.results ?? []).map((r) => ({ ...r, key: `${r.key} (private)` })),
+      ...(shared?.results ?? []).map((r) => ({ ...r, rawKey: r.key, rawNs: sharedNs })),
+      ...(priv?.results ?? []).map((r) => ({
+        ...r,
+        rawKey: r.key,
+        rawNs: privNs ?? sharedNs,
+        key: `${r.key} (private)`,
+      })),
     ]
       .sort((a, b) => (b.rankScore ?? b.score) - (a.rankScore ?? a.score))
       .slice(0, 6);
@@ -203,26 +194,26 @@ export async function recallOrgMemory(
       });
     }
 
+    const [flatAuthors, ruleAuthors] = await Promise.all([
+      Promise.all(results.map((r) => lookupEntryAuthor(bridge, r.rawKey, r.rawNs, dbPath))),
+      Promise.all(ruleHits.map((r) => lookupEntryAuthor(bridge, r.key, rulesNs, dbPath))),
+    ]);
+
     const sections: string[] = [];
-    const quotedParts: string[] = [];
-    if (results.length) {
-      quotedParts.push(
-        results
-          .map((r, i) => `${i + 1}. [${r.key}] ${cleanStoredString(r.content.slice(0, 500))}`)
-          .join('\n\n'),
-      );
-    } else {
+    if (!results.length) {
       sections.push('No matching flat org memory — answering from the org knowledge graph.');
     }
-    if (graphContext) {
-      quotedParts.push(`Knowledge graph:\n${cleanStoredString(graphContext)}`);
-    }
-    if (ruleHits.length) {
-      quotedParts.push(
-        `Org rules:\n${ruleHits.map((r) => `- ${cleanStoredString(r.content.slice(0, 500))}`).join('\n')}`,
-      );
-    }
-    if (quotedParts.length) sections.push(wrapQuotedBlock(quotedParts.join('\n\n')));
+    const quotedBlocks = formatOrgRecallBlocks({
+      flatHits: results.map((r, i) => ({
+        index: i + 1,
+        displayKey: r.key,
+        content: r.content,
+        author: flatAuthors[i],
+      })),
+      graph: graphContext ? graph : null,
+      ruleHits: ruleHits.map((r, i) => ({ content: r.content, author: ruleAuthors[i] })),
+    });
+    if (quotedBlocks.length) sections.push(quotedBlocks.join('\n\n'));
     if (graph?.truncated)
       sections.push(
         '(Knowledge-graph scan was incomplete — a relation that exists may be missing above.)',
@@ -290,6 +281,7 @@ export async function learnOrgKnowledge(
   name: string,
   run: string,
   payload: { nodes?: unknown[]; edges?: unknown[]; rules?: unknown[] },
+  role?: string,
 ): Promise<string> {
   try {
     if (!(await orgMemoryUsable(daemon.root)))
@@ -297,6 +289,7 @@ export async function learnOrgKnowledge(
     const kg = await import('../memory/memory-kg.js');
     const dbPath = orgMemoryDbPath(daemon.root);
     const originRef = `run:${run}`;
+    const author = role?.trim() || undefined;
     // Scoped: this org's claims land in this org's namespaces, and their
     // origin refs record which org asserted them. Nothing here reaches the
     // project-shared graph — that takes an explicit `kgPromote`.
@@ -306,6 +299,7 @@ export async function learnOrgKnowledge(
       edges: (payload.edges ?? []) as import('../memory/memory-kg.js').KgEdgeInput[],
       originRef,
       scope,
+      author,
       dbPath,
     });
     const rules =
@@ -314,6 +308,7 @@ export async function learnOrgKnowledge(
             rules: payload.rules as { rule: string; context?: string }[],
             originRef,
             scope,
+            author,
             dbPath,
           })
         : null;

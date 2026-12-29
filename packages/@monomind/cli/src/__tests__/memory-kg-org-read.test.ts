@@ -68,6 +68,35 @@ describe('memory_kg_search: org (#904)', () => {
     expect(res.context).toContain('smoke test');
   });
 
+  it('reports role authorship on org entries written with an author in a real store', async () => {
+    writeFileSync(join(project, '.monomind', 'orgs', 'ops.json'), JSON.stringify({ name: 'ops' }));
+    const scope = orgKgScope('ops');
+    const dbPath = orgMemoryDbPath(project);
+    await kgIngest({
+      nodes: [
+        { name: 'DeployGate', description: 'DeployGate approves staging releases' },
+        { name: 'StagingEnv', description: 'StagingEnv hosts pre-release checks' },
+      ],
+      edges: [
+        {
+          source: 'DeployGate',
+          target: 'StagingEnv',
+          relation: 'targets',
+          description: 'DeployGate targets StagingEnv',
+        },
+      ],
+      originRef: 'run:r2',
+      scope,
+      author: 'researcher',
+      dbPath,
+    });
+    const res = await call(memoryKgSearch, { query: 'DeployGate StagingEnv', org: 'ops' });
+    expect(res.success).toBe(true);
+    expect(res.triplets[0]?.author).toBe('researcher');
+    expect(res.seeds[0]?.author).toBe('researcher');
+    expect(String(res.context)).toMatch(/^Written by role: researcher\n<knowledge-data id="/);
+  });
+
   it('keeps the default on the project graph', async () => {
     await seedOrg('growth');
     const res = await call(memoryKgSearch, {

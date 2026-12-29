@@ -67,10 +67,20 @@ export function isWebCapture(result: CaptureLike): boolean {
   );
 }
 
+export interface WrapQuotedBlockOptions {
+  /** Author label placed outside the `<knowledge-data>` block so stored text cannot forge it. */
+  author?: string;
+}
+
 /** Wrap pre-formatted stored content in one random-id `<knowledge-data>` block with the notice. */
-export function wrapQuotedBlock(body: string): string {
+export function wrapQuotedBlock(body: string, options?: WrapQuotedBlockOptions): string {
   const id = randomBytes(6).toString('hex');
-  return `<${QUOTED_MATERIAL_TAG} id="${id}">\n${QUOTED_MATERIAL_NOTICE}\n${body}\n</${QUOTED_MATERIAL_TAG} id="${id}">`;
+  const rawAuthor = typeof options?.author === 'string' ? options.author : '';
+  const author = cleanStoredString(rawAuthor)
+    .replace(/[\r\n<>"]/g, ' ')
+    .trim();
+  const block = `<${QUOTED_MATERIAL_TAG} id="${id}">\n${QUOTED_MATERIAL_NOTICE}\n${body}\n</${QUOTED_MATERIAL_TAG} id="${id}">`;
+  return author ? `Written by ${author}\n${block}` : block;
 }
 
 export interface QuotedMaterialEnvelope {

@@ -77,6 +77,8 @@ export async function kgIngest(options: {
    *  claim from one run and an asserted one from another. Only `asserted`
    *  claims supersede other facts (see memory-kg-supersede.ts). */
   method?: KgExtractionMethod;
+  /** Role or writer asserting these claims, when recorded. */
+  author?: string;
   dbPath?: string;
 }): Promise<KgIngestResult> {
   const { dbPath } = options;
@@ -157,6 +159,7 @@ export async function kgIngest(options: {
         chunks: cited.endpoint.get(memoKey(n.name, type)),
         originRef,
         method,
+        author: options.author,
         ns,
         dbPath,
         failures,
@@ -196,6 +199,7 @@ export async function kgIngest(options: {
         chunks: cited.endpoint.get(memo),
         originRef,
         method,
+        author: options.author,
         ns,
         dbPath,
         failures,
@@ -236,7 +240,16 @@ export async function kgIngest(options: {
         isNew = !(existing?.found && existing.entry);
         md = (existing?.entry?.metadata ?? {}) as Record<string, unknown>;
         const single = e.singleValued === true;
-        derived = applyClaim(md, originRef, desc, at, method, single, cited.edge.get(e));
+        derived = applyClaim(
+          md,
+          originRef,
+          desc,
+          at,
+          method,
+          single,
+          cited.edge.get(e),
+          options.author,
+        );
         const ver = existing?.entry?.version;
 
         return bridgeStoreEntry({
@@ -357,6 +370,7 @@ async function writeEntity(o: {
   chunks?: string[];
   originRef: string;
   method: KgExtractionMethod;
+  author?: string;
   ns: KgNamespaces;
   dbPath: string | undefined;
   failures: FailureLog;
@@ -373,7 +387,7 @@ async function writeEntity(o: {
     isNew = !(existing?.found && existing.entry);
     md = (existing?.entry?.metadata ?? {}) as Record<string, unknown>;
     const now = Date.now();
-    derived = applyClaim(md, o.originRef, o.description, now, o.method, false, o.chunks);
+    derived = applyClaim(md, o.originRef, o.description, now, o.method, false, o.chunks, o.author);
 
     // Keep the most specific type: a generic heuristic 'entity' never
     // overwrites an LLM-assigned one, and a specific one promotes an untyped

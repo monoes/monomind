@@ -131,7 +131,10 @@ describe('quoted-material whitespace preservation', () => {
     );
     expect(recallRes.hits).toBeGreaterThan(0);
     const [recallBlock] = recallRes.text.split('\n\nOrg memory search method:');
-    const unwrappedRecall = unwrapQuotedBlock(recallBlock);
+    expect(recallBlock.startsWith('Written by role: analyst\n')).toBe(true);
+    const unwrappedRecall = unwrapQuotedBlock(
+      recallBlock.slice('Written by role: analyst\n'.length),
+    );
     expect(unwrappedRecall).toContain(YAML_SNIPPET);
     expect(unwrappedRecall).toMatch(/^1\. \[mem-/);
   });

@@ -448,7 +448,8 @@ export const memoryKgSearch: MCPTool = {
         if (params.unverified === true)
           return { success: false, error: 'org and unverified cannot be combined' };
         const found = await kg.kgSearch({ ...search, dbPath: org.dbPath, scope: org.scope });
-        return { ...found, org: org.org };
+        const { formatOrgGraphContext } = await import('../orgrt/org-memory-format.js');
+        return { ...found, context: formatOrgGraphContext(found), org: org.org };
       }
       if (params.unverified !== true) return await kg.kgSearch(search);
       const distill = await import('../memory/memory-kg-distill.js');

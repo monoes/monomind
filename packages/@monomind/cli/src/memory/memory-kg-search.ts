@@ -49,8 +49,17 @@ export interface KgSearchResult {
     /** Keys of the document chunks the fact was read from, on an asserted,
      *  undisputed fact that holds (#907). */
     chunkIds?: string[];
+    /** Role or writer that asserted this fact, when recorded. */
+    author?: string;
   }[];
-  seeds: { name: string; type: string; description: string; score: number; id: string }[];
+  seeds: {
+    name: string;
+    type: string;
+    description: string;
+    score: number;
+    id: string;
+    author?: string;
+  }[];
   /** With `followSources`: facts one step beyond the triplets that cite a
    *  document chunk (#907). Not results of the search. */
   neighbours?: KgNeighbourFact[];
@@ -93,6 +102,30 @@ const CONFLICT_PENALTY = 0.1;
 /** From the stored tags, `['kg', <type>, <node set>?]`. */
 function isRuleNode(r: { tags?: string[] }): boolean {
   return r.tags?.[1] === 'rule' || Boolean(r.tags?.includes('rules'));
+}
+
+function metadataAuthor(md: Record<string, unknown> | undefined): string | undefined {
+  if (!md) return undefined;
+  const raw = typeof md.author === 'string' ? md.author : typeof md.by === 'string' ? md.by : '';
+  const trimmed = raw.trim();
+  return trimmed || undefined;
+}
+
+/** Render one KG triplet as a single line. */
+export function formatKgTripletLine(t: {
+  source: string;
+  relation: string;
+  target: string;
+  fact?: string;
+  qualifier?: string;
+  validTo?: number;
+}): string {
+  return `${t.source} —${t.relation}${t.qualifier ? `[${t.qualifier}]` : ''}→ ${t.target}${t.fact && t.fact !== `${t.source} ${t.relation} ${t.target}` ? ` (${t.fact})` : ''}${t.validTo === undefined ? '' : ` [closed ${new Date(t.validTo).toISOString()}]`}`;
+}
+
+/** Render one standalone KG seed entity as a single line. */
+export function formatKgSeedLine(s: { name: string; description: string }): string {
+  return `${s.name}: ${s.description}`;
 }
 
 /** Best first; at equal score a fact that holds precedes a closed one. */
@@ -207,6 +240,7 @@ export async function kgSearch(options: {
       // only meant the wordings differed.
       const conflict = isContested(md);
       const chunkIds = factChunkIds(md);
+      const author = metadataAuthor(md);
       const score = Math.max(
         0,
         relevance -
@@ -228,6 +262,7 @@ export async function kgSearch(options: {
         id: e.id,
         key: e.key,
         ...(chunkIds.length ? { chunkIds } : {}),
+        ...(author ? { author } : {}),
       });
     };
     // Scores are per-edge, so pruning to the running top-`limit` after every
@@ -285,9 +320,26 @@ export async function kgSearch(options: {
     if (!covered) truncated = true;
     triplets.sort(byRank);
 
-    const seeds = seedResults.slice(0, limit).map((s) => {
+    const topSeeds = seedResults.slice(0, limit);
+    const seedAuthors = await Promise.all(
+      topSeeds.map(async (s) => {
+        try {
+          if (typeof bridgeGetEntry !== 'function') return undefined;
+          const entry = await bridgeGetEntry({
+            key: s.key,
+            namespace: ns.nodes,
+            dbPath: options.dbPath,
+          });
+          return metadataAuthor(entry?.entry?.metadata);
+        } catch {
+          return undefined;
+        }
+      }),
+    );
+    const seeds = topSeeds.map((s, idx) => {
       // metadata is not in search results; parse from rendered content "name — description"
       const dash = s.content.indexOf(' — ');
+      const author = seedAuthors[idx];
       return {
         name: dash > 0 ? s.content.slice(0, dash) : s.key,
         // Tags carry the stored type (`['kg', <type>, …]`). The key never did:
@@ -297,15 +349,13 @@ export async function kgSearch(options: {
         description: dash > 0 ? s.content.slice(dash + 3) : s.content,
         score: s.score,
         id: s.id,
+        ...(author ? { author } : {}),
       };
     });
 
     const context = [
-      ...triplets.map(
-        (t) =>
-          `${t.source} —${t.relation}${t.qualifier ? `[${t.qualifier}]` : ''}→ ${t.target}${t.fact && t.fact !== `${t.source} ${t.relation} ${t.target}` ? ` (${t.fact})` : ''}${t.validTo === undefined ? '' : ` [closed ${new Date(t.validTo).toISOString()}]`}`,
-      ),
-      ...(triplets.length ? [] : seeds.map((s) => `${s.name}: ${s.description}`)),
+      ...triplets.map((t) => formatKgTripletLine(t)),
+      ...(triplets.length ? [] : seeds.map((s) => formatKgSeedLine(s))),
     ].join('\n');
 
     const neighbours = await around?.beyond(
