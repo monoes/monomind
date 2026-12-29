@@ -10,7 +10,7 @@
  * and valid it replaces the built-in tables.
  *
  * Gates enforced at runtime:
- *   pre-bash  → destructive-ops  (hard block; no confirm-and-proceed path exists)
+ *   pre-bash  → destructive-ops  (deny high-risk; ask on interactive Claude Code for recoverable ops)
  *   pre-bash  → secrets          (block; only what the command writes to a file)
  *   pre-bash  → node record      (block writing ~/.monomind/node-path)
  *   pre-write → secrets          (block)
@@ -252,13 +252,12 @@ function monofenceWorstThreat(result, content) {
 }
 
 // ─── Fallback patterns (used only if the compiled config file is missing/unreadable) ──
-const FALLBACK_DESTRUCTIVE_PATTERNS = [
-  /\brm\s+(?:-[a-z]*f[a-z]*r|-[a-z]*r[a-z]*f|--recursive.*--force|--force.*--recursive|-rf?)\b/i,
+const RM_RECURSIVE_PATTERN =
+  /\brm\s+(?:-[a-z]*f[a-z]*r|-[a-z]*r[a-z]*f|--recursive.*--force|--force.*--recursive|-rf?)\b/i;
+
+const DESTRUCTIVE_DENY_PATTERNS = [
   /\bdrop\s+(database|table|schema|index)\b/i,
   /\btruncate\s+table\b/i,
-  /\bgit\s+push\s+.*--force\b/i,
-  /\bgit\s+reset\s+--hard\b/i,
-  /\bgit\s+clean\s+.*-f/i,
   /\bformat\s+[a-z]:/i,
   /\bdel\s+\/[sf]\b/i,
   /\b(?:kubectl|helm)\s+delete\s+(?:--all|namespace)\b/i,
@@ -266,6 +265,36 @@ const FALLBACK_DESTRUCTIVE_PATTERNS = [
   /\bDELETE\s+FROM\s+\w+/i,
   /\bALTER\s+TABLE\s+\w+\s+DROP\b/i,
 ];
+
+const DESTRUCTIVE_ASK_PATTERNS = [
+  /\bgit\s+push\s+.*--force(?!(?:-with-lease|-if-includes)\b)\b/i,
+  /\bgit\s+reset\s+--hard\b/i,
+  /\bgit\s+clean\s+.*-f/i,
+];
+
+const FALLBACK_DESTRUCTIVE_PATTERNS = [
+  RM_RECURSIVE_PATTERN,
+  ...DESTRUCTIVE_DENY_PATTERNS,
+  ...DESTRUCTIVE_ASK_PATTERNS,
+];
+
+const INTERACTIVE_CLAUDE_ENTRYPOINTS = new Set(['cli', 'claude-vscode', 'claude-desktop']);
+
+function isInteractiveClaudeSession(env, hookInput) {
+  env = env || process.env;
+  if (String(env.MONOMIND_HOOK_HOST || '').trim().toLowerCase() !== 'claude') return false;
+  var ci = String(env.CI || '').trim().toLowerCase();
+  if (env.MONOMIND_ORG_ROLE || env.MONOMIND_ORG_NAME || env.MONOMIND_ORG_RUN ||
+      env.MONOMIND_SDK_AGENT || env.MONOMIND_AGENT_EXEC ||
+      (ci !== '' && ci !== '0' && ci !== 'false')) {
+    return false;
+  }
+  var entrypoint = String(env.CLAUDE_CODE_ENTRYPOINT || '').trim().toLowerCase();
+  if (!INTERACTIVE_CLAUDE_ENTRYPOINTS.has(entrypoint)) return false;
+  var mode = String((hookInput && (hookInput.permission_mode || hookInput.permissionMode)) || '');
+  if (mode === 'dontAsk') return false;
+  return true;
+}
 
 const FALLBACK_SECRET_PATTERNS = [
   /-----BEGIN (?:RSA |EC |DSA )?PRIVATE KEY-----/g,
@@ -365,11 +394,13 @@ function loadCompiledConfig(cwd) {
     return {
       destructivePatterns: raw.destructiveOps === false ? [] : destructivePatterns,
       secretPatterns: raw.secrets === false ? [] : secretPatterns,
+      customDestructive: true,
     };
   } catch (e) {
     return {
       destructivePatterns: FALLBACK_DESTRUCTIVE_PATTERNS,
       secretPatterns: FALLBACK_SECRET_PATTERNS,
+      customDestructive: false,
     };
   }
 }
@@ -382,26 +413,112 @@ function redact(match) {
     : '*'.repeat(match.length);
 }
 
-// Patterns are matched per command segment with non-executed quoted literals
-// and heredoc bodies masked (see bash-command-scan.cjs, issue #427).
-function checkDestructive(command, patterns) {
-  var list = patterns || FALLBACK_DESTRUCTIVE_PATTERNS;
-  for (const target of bashScan.destructiveScanTargets(command)) {
-    const found = matchFirst(target, list);
-    if (found) return found;
-  }
-  return { triggered: false };
+function denyReason(matched) {
+  return `Destructive operation blocked: "${matched}". This command cannot be confirmed through the hook; if it is genuinely intended, run it manually from a terminal or use a narrower, non-destructive alternative.`;
 }
 
-function matchFirst(text, list) {
+function askReason(matched) {
+  return `Confirm destructive operation: "${matched}". Review the target and approve only if this operation is intended.`;
+}
+
+function hasGitSegment(p) {
+  return p.split(/[\\/]+/).some(function (seg) { return seg.toLowerCase() === '.git'; });
+}
+
+var RM_REDIRECT = /^(?:\d*|&)(?:>>?\|?|<>?|>&|<&)(.*)$/;
+
+function classifyRmAction(segmentText, cwd) {
+  if (!cwd || typeof bashScan.parse !== 'function') return 'deny';
+  var parsed = bashScan.parse(segmentText);
+  if (parsed.unterminated || parsed.dynamic || parsed.segs.length !== 1) return 'deny';
+  var words = parsed.segs[0].words;
+  var idx = 0;
+  var assignRe = bashScan.ASSIGNMENT_WORD || /^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=/;
+  while (idx < words.length && assignRe.test(words[idx])) idx++;
+  if (idx >= words.length) return 'deny';
+  var cmdWord = typeof bashScan.basename === 'function' ? bashScan.basename(words[idx]) : words[idx];
+  if (cmdWord !== 'rm') return 'deny';
+
+  var operands = [];
+  var endOpts = false;
+  for (var k = idx + 1; k < words.length; k++) {
+    var w = words[k];
+    var redir = RM_REDIRECT.exec(w);
+    if (redir) {
+      if (!redir[1]) k++;
+      continue;
+    }
+    if (!endOpts && w === '--') { endOpts = true; continue; }
+    if (!endOpts && w[0] === '-' && w.length > 1) continue;
+    operands.push(w);
+  }
+  if (operands.length === 0) return 'deny';
+
+  var base = path.resolve(cwd);
+  for (var j = 0; j < operands.length; j++) {
+    var arg = operands[j];
+    if (!arg || arg.indexOf('$') !== -1 || arg.indexOf('`') !== -1) return 'deny';
+    if (arg[0] === '~') return 'deny';
+    if (/^\/+$/.test(arg) || /^[A-Za-z]:[\\/]*$/.test(arg)) return 'deny';
+    if (hasGitSegment(arg)) return 'deny';
+    var resolved = path.resolve(base, arg);
+    if (resolved === path.parse(resolved).root || hasGitSegment(resolved)) return 'deny';
+    var rel = path.relative(base, resolved);
+    if (!rel || rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) {
+      return 'deny';
+    }
+  }
+  return 'ask';
+}
+
+// Patterns are matched per command segment with non-executed quoted literals
+// and heredoc bodies masked (see bash-command-scan.cjs, issue #427).
+function checkDestructive(command, patterns, opts) {
+  var custom = !!(opts && opts.custom) || (Array.isArray(patterns) && patterns !== FALLBACK_DESTRUCTIVE_PATTERNS);
+  var cwd = (opts && opts.cwd) || process.env.CLAUDE_PROJECT_DIR || process.cwd();
+  var targets = bashScan.destructiveScanTargets(command);
+
+  if (custom) {
+    for (const target of targets) {
+      const found = matchFirst(target, patterns, 'deny');
+      if (found) return found;
+    }
+    return { triggered: false };
+  }
+
+  var pendingAsk = null;
+  for (const target of targets) {
+    RM_RECURSIVE_PATTERN.lastIndex = 0;
+    var rmMatch = RM_RECURSIVE_PATTERN.exec(target);
+    if (rmMatch) {
+      var rmAction = classifyRmAction(target, cwd);
+      if (rmAction === 'deny') {
+        return { triggered: true, action: 'deny', matched: rmMatch[0], reason: denyReason(rmMatch[0]) };
+      }
+      if (!pendingAsk) {
+        pendingAsk = { triggered: true, action: 'ask', matched: rmMatch[0], reason: askReason(rmMatch[0]) };
+      }
+    }
+    var denyHit = matchFirst(target, DESTRUCTIVE_DENY_PATTERNS, 'deny');
+    if (denyHit) return denyHit;
+    if (!pendingAsk) {
+      var askHit = matchFirst(target, DESTRUCTIVE_ASK_PATTERNS, 'ask');
+      if (askHit) pendingAsk = askHit;
+    }
+  }
+  return pendingAsk || { triggered: false };
+}
+
+function matchFirst(text, list, action) {
   for (const pattern of list) {
     pattern.lastIndex = 0;
     const match = pattern.exec(text);
     if (match) {
       return {
         triggered: true,
+        action: action || 'deny',
         matched: match[0],
-        reason: `Destructive operation blocked: "${match[0]}". This hook always blocks (Claude Code's PreToolUse protocol has no confirm-and-proceed path) — there is no way to run this exact command after confirming. If it's genuinely intended, use a non-destructive equivalent instead (e.g. move the target aside, or scope the operation more narrowly).`,
+        reason: action === 'ask' ? askReason(match[0]) : denyReason(match[0]),
       };
     }
   }
@@ -500,6 +617,33 @@ function emitBlock(reason, meta) {
 }
 
 /**
+ * Emit a PreToolUse ask decision on stdout (exit 0) for interactive Claude Code
+ * sessions. Routes through hook-handler.cjs's single-document path when available
+ * so permissionDecision and any additionalContext share one JSON object.
+ */
+function emitAsk(reason, meta, hCtx) {
+  if (hCtx && typeof hCtx.setPermissionDecision === 'function') {
+    hCtx.setPermissionDecision('ask', reason);
+  } else {
+    process.stdout.write(JSON.stringify({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'ask',
+        permissionDecisionReason: reason,
+      },
+    }) + '\n');
+  }
+  meta = meta || {};
+  appendAuditEvent({
+    source: meta.source || 'gates',
+    decision: 'ask',
+    tool: meta.tool,
+    reason: reason,
+    path: meta.path,
+  }, meta.cwd);
+}
+
+/**
  * Fail-closed policy (deliberate — see task note (a)):
  *
  *   The deterministic regex gates (destructive-ops, secrets) FAIL CLOSED. If
@@ -536,23 +680,36 @@ function failClosed(gateName, err, meta) {
 /**
  * pre-bash: check for destructive shell commands, then (additionally)
  * run monofence-ai's threat detector on the raw command string.
- * Outputs Claude Code block decision to stdout when triggered.
+ * Emits a block decision on stderr (exit 2) or an ask decision on stdout
+ * (exit 0, interactive Claude Code only) when triggered.
  */
 async function handlePreBash(hCtx) {
   var cmd = (hCtx.toolInput && (hCtx.toolInput.command || hCtx.toolInput.cmd)) || '';
   if (!cmd) return;
 
   var result;
+  var config;
+  var pendingAsk = null;
   try {
-    var config = loadCompiledConfig(hCtx.CWD);
-    result = checkDestructive(cmd, config.destructivePatterns);
+    config = loadCompiledConfig(hCtx.CWD);
+    result = checkDestructive(cmd, config.customDestructive ? config.destructivePatterns : null, {
+      cwd: hCtx.CWD,
+      custom: config.customDestructive,
+    });
   } catch (e) {
     failClosed('destructive-ops', e, { tool: hCtx.toolName, cwd: hCtx.CWD });
     return;
   }
   if (result.triggered) {
-    emitBlock('[gates] ' + result.reason, { source: 'destructive-ops', tool: hCtx.toolName, cwd: hCtx.CWD });
-    return;
+    if (result.action === 'ask' && isInteractiveClaudeSession(process.env, hCtx.hookInput)) {
+      pendingAsk = result.reason;
+    } else {
+      var blockReason = result.action === 'ask'
+        ? `Destructive operation blocked: "${result.matched}". Interactive confirmation is unavailable in this session; run it manually from an interactive terminal or use a narrower, non-destructive alternative.`
+        : result.reason;
+      emitBlock('[gates] ' + blockReason, { source: 'destructive-ops', tool: hCtx.toolName, cwd: hCtx.CWD });
+      return;
+    }
   }
 
   // `~/.monomind/node-path` names the program these hooks run.
@@ -588,15 +745,19 @@ async function handlePreBash(hCtx) {
   // pipes downloaded content into a shell.
   var mf = await monofenceScan(cmd);
   var worst = monofenceWorstThreat(mf, cmd);
-  if (!worst) return;
-  var summary = worst.type + ' (confidence ' + Math.round(worst.confidence * 100) + '%): ' + worst.description;
-  if (bashScan.pipesNetworkIntoShell(cmd)) {
-    emitBlock('[monofence] Threat detected in command that pipes network content into a shell — ' + summary,
-      { source: 'monofence-command', tool: hCtx.toolName, cwd: hCtx.CWD });
-    return;
+  if (worst) {
+    var summary = worst.type + ' (confidence ' + Math.round(worst.confidence * 100) + '%): ' + worst.description;
+    if (bashScan.pipesNetworkIntoShell(cmd)) {
+      emitBlock('[monofence] Threat detected in command that pipes network content into a shell — ' + summary,
+        { source: 'monofence-command', tool: hCtx.toolName, cwd: hCtx.CWD });
+      return;
+    }
+    process.stderr.write('[monofence] warning (not blocked): possible threat in command — ' + summary + '\n');
+    appendAuditEvent({ source: 'monofence-command', decision: 'warn', tool: hCtx.toolName, reason: summary }, hCtx.CWD);
   }
-  process.stderr.write('[monofence] warning (not blocked): possible threat in command — ' + summary + '\n');
-  appendAuditEvent({ source: 'monofence-command', decision: 'warn', tool: hCtx.toolName, reason: summary }, hCtx.CWD);
+  if (pendingAsk) {
+    emitAsk('[gates] ' + pendingAsk, { source: 'destructive-ops', tool: hCtx.toolName, cwd: hCtx.CWD }, hCtx);
+  }
 }
 
 /**
@@ -670,9 +831,11 @@ module.exports = {
   handlePreWrite,
   extractWriteContent,
   emitBlock,
+  emitAsk,
   failClosed,
   checkDestructive,
   checkSecrets,
+  isInteractiveClaudeSession,
   loadCompiledConfig,
   monofenceScan,
   monofenceWorstThreat,
