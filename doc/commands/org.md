@@ -77,7 +77,7 @@ monomind org run <name> [--task "..."] [--resume] [--no-cross-process] [--dry-ru
 
 The first run of an org with a Claude role downloads the pinned Claude Agent SDK (about 300 MB, from npm, into `~/.monomind/deps`) once, after one notice line on stderr; an OpenCode role does the same for `@opencode-ai/sdk` (about 1 MB). Set `MONOMIND_NO_AUTO_INSTALL=1` to refuse the download: the run then stops with the command to install it by hand (`monomind deps install` or `monomind deps install opencode`).
 
-A definition with a `sections` block starts like any other org. Each section runs as its own sub-org with its own roles, budget and lifecycle, and the only channel between sections is the shared document store. An org that still sets `run_config.experimental: "eval"` keeps the old behavior: `org run` and `org serve` refuse it and only the eval harness starts it. The `sections` schema is described in [Org Runtime](../concepts/org-runtime.md).
+A definition with a `sections` block starts like any other org. Each section runs with its own roles, budget and lifecycle; direct `org_send` between sections is refused so work passes between sections through the shared document store (roles of the same org still share the workspace and readable per-run logs, so sections do not make messages confidential). An org that still sets `run_config.experimental: "eval"` keeps the old behavior: `org run` and `org serve` refuse it and only the eval harness starts it. The `sections` schema is described in [Org Runtime](../concepts/org-runtime.md).
 
 The org's definition must carry a valid operator signature (see [`sign`](#sign)). An org that has
 never been signed gets a one-time review-and-sign prompt on a TTY; otherwise `run` exits 1 with the
