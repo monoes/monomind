@@ -4,6 +4,8 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+## [2.37.0] — 2026-12-29
+
 ### Changed
 
 - **`monomind status` reports the project**: MCP config, code graph, memory, orgs and how many items wait for you, instead of `Monomind [STOPPED]` with empty tables. `--format json` keeps its fields and adds `project`. (0bf73d8dc)
