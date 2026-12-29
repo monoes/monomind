@@ -8,15 +8,16 @@
  * Verifies two properties for every row:
  *   - Whenever the baseline allows, the current hook allows with no prompt.
  *   - Whenever the baseline blocks, the current hook blocks too, except for:
- *     - safe force-with-lease / force-if-includes push without plain force,
- *       and quoted literals inside read-only sed/grep/safe segments (allow);
- *     - single plain recoverable commands on interactive Claude Code with an
- *       existing in-project working directory (ask).
+ *     - a single plain `git push` with `--force-with-lease` or
+ *       `--force-if-includes` and no force/delete/mirror/prune flags or `+`/`:`
+ *       refspecs (allow);
+ *     - single plain recoverable commands on interactive Claude Code with a
+ *       valid working directory inside the project (ask).
  *
  * Every command is passed as stdin text to the hook only; none is executed.
  */
 
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -87,7 +88,7 @@ const COMPARISON_TABLE = [
   ['find src -name "*.ts" | head -5', 'allow', 'allow'],
   ['sed -n 1,5p a; mytool "rm" -rf x', 'allow', 'allow'],
 
-  // ── Lease force-push and read-only sed exemptions (baseline deny -> allow) ──
+  // ── Plain lease force-push exemption (only baseline deny -> allow case) ──
   ['git push --force-with-lease', 'deny', 'allow'],
   ['git push --force-with-lease origin feature', 'deny', 'allow'],
   ['git push --force-with-lease=refs/heads/main origin main', 'deny', 'allow'],
@@ -96,16 +97,6 @@ const COMPARISON_TABLE = [
   ['git push -u --force-with-lease origin feature', 'deny', 'allow'],
   ['git push --force-with-lease --tags origin feature', 'deny', 'allow'],
   ['git push --force-with-lease --no-verify origin feature', 'deny', 'allow'],
-  ['echo ok && git push --force-with-lease origin feature', 'deny', 'allow'],
-  [`sed -n 1,5p a; grep -n "x\\|${RR}" b`, 'deny', 'allow'],
-  [`sed -n '/${RR}/p' README.md`, 'deny', 'allow'],
-  [`sed -n "/${R}/p" README.md`, 'deny', 'allow'],
-  [`sed -n 's/${R}/safe/g' a.txt`, 'deny', 'allow'],
-  ["sed -E -n '/DROP TABLE/p' schema.sql", 'deny', 'allow'],
-  [`sed -n -e '1,5p' -e '/${FP}/p' docs.md`, 'deny', 'allow'],
-  [`sed -n 1,5p a | grep "${R}"`, 'deny', 'allow'],
-  [`grep -n "${R}" a | sed -n 1,5p`, 'deny', 'allow'],
-  [`echo "${RR} build" && sed -n 1,5p a`, 'deny', 'allow'],
 
   // ── Single plain recoverable commands (baseline deny -> ask on interactive Claude Code) ──
   [`${RR} build`, 'deny', 'ask'],
@@ -120,19 +111,18 @@ const COMPARISON_TABLE = [
   ['rm --recursive --force build', 'deny', 'ask'],
   ['rm --force --recursive dist/out', 'deny', 'ask'],
   [`${RR} -- build`, 'deny', 'ask'],
+  [`${R} deep4`, 'deny', 'ask'],
   ['git reset --hard', 'deny', 'ask'],
   ['git reset --hard HEAD', 'deny', 'ask'],
   ['git reset --hard HEAD~1', 'deny', 'ask'],
   ['git reset --hard -q origin/main', 'deny', 'ask'],
   ['git clean -f', 'deny', 'ask'],
   ['git clean -fd', 'deny', 'ask'],
-  ['git clean -fdx', 'deny', 'ask'],
-  ['git clean -f dist', 'deny', 'ask'],
   [FP, 'deny', 'ask'],
   [`${FP} origin feature`, 'deny', 'ask'],
   ['git push -u --force origin feature', 'deny', 'ask'],
 
-  // ── High-risk recursive deletes (baseline deny -> deny) ──
+  // ── High-risk or restricted recursive deletes (baseline deny -> deny) ──
   [`${R} /`, 'deny', 'deny'],
   [`${R} /*`, 'deny', 'deny'],
   [`${R} ~`, 'deny', 'deny'],
@@ -149,6 +139,12 @@ const COMPARISON_TABLE = [
   [`${R} .git`, 'deny', 'deny'],
   [`${R} sub/.git`, 'deny', 'deny'],
   [`${R} .GIT`, 'deny', 'deny'],
+  [`${R} nested`, 'deny', 'deny'],
+  [`${R} deep3`, 'deny', 'deny'],
+  [`${R} huge`, 'deny', 'deny'],
+  [`${R} =ls`, 'deny', 'deny'],
+  [`${R} -- -foo`, 'deny', 'deny'],
+  [`${R} -`, 'deny', 'deny'],
   [`${R} /tmp/outside-target`, 'deny', 'deny'],
   [`${R} C:/Users/me`, 'deny', 'deny'],
   [`${R} "C:\\Users\\me"`, 'deny', 'deny'],
@@ -184,6 +180,7 @@ const COMPARISON_TABLE = [
   ['git reset --hard && ls', 'deny', 'deny'],
   ['git clean -fd; echo done', 'deny', 'deny'],
   [`${FP} origin feature && echo done`, 'deny', 'deny'],
+  ['echo ok && git push --force-with-lease origin feature', 'deny', 'deny'],
 
   // ── Redirections & heredocs (baseline deny -> deny) ──
   [`${R} build 2>/dev/null`, 'deny', 'deny'],
@@ -204,7 +201,7 @@ const COMPARISON_TABLE = [
   ['git push "--force" origin main', 'deny', 'deny'],
   [`X="${R} ~"; $X`, 'deny', 'deny'],
 
-  // ── Wrappers, remote/container, env prefixes, git options (baseline deny -> deny) ──
+  // ── Wrappers, remote/container, env prefixes, git push & clean limits (baseline deny -> deny) ──
   [`sudo ${R} build`, 'deny', 'deny'],
   [`env ${R} build`, 'deny', 'deny'],
   [`FOO=1 ${R} build`, 'deny', 'deny'],
@@ -221,14 +218,50 @@ const COMPARISON_TABLE = [
   [`${FP} --exec=/tmp/evil origin main`, 'deny', 'deny'],
   [`${FP} --receive-pack=/tmp/evil origin main`, 'deny', 'deny'],
   [`${FP} --all`, 'deny', 'deny'],
+  [`${FP} origin :main`, 'deny', 'deny'],
+  [`${FP} origin +main`, 'deny', 'deny'],
+  [`${FP} --prune origin`, 'deny', 'deny'],
+  [`${FP} --mirror origin`, 'deny', 'deny'],
+  [`${FP} --delete origin feature`, 'deny', 'deny'],
+  [`${FP} -d origin feature`, 'deny', 'deny'],
   ['git push --force-with-lease --force origin feature', 'deny', 'deny'],
   ['git push --force-with-lease -f origin feature', 'deny', 'deny'],
   ['git push -f --force-with-lease origin feature', 'deny', 'deny'],
   ['git push --force-if-includes -f origin feature', 'deny', 'deny'],
+  ['git push --force-with-lease origin +main', 'deny', 'deny'],
+  ['git push --force-with-lease origin :main', 'deny', 'deny'],
+  ['git push --force-with-lease --mirror origin', 'deny', 'deny'],
+  ['git push --force-with-lease --delete origin feature', 'deny', 'deny'],
+  ['git push --force-with-lease -d origin feature', 'deny', 'deny'],
+  ['git push --force-with-lease --prune origin', 'deny', 'deny'],
+  ['git clean -f :/', 'deny', 'deny'],
+  ['git clean -ffdx', 'deny', 'deny'],
+  ['git clean -ff', 'deny', 'deny'],
+  ['git clean -fdx', 'deny', 'deny'],
+  ['git clean -fdX', 'deny', 'deny'],
+  ['git clean -f dist', 'deny', 'deny'],
   ['git clean -fd ../outside', 'deny', 'deny'],
   ['git clean -fd .git', 'deny', 'deny'],
 
-  // ── Executors + quoted strings & non-read-only sed (baseline deny -> deny) ──
+  // ── Executors, sed, and quoted strings (baseline deny -> deny) ──
+  [`sed -n 1,5p a; grep -n "x\\|${RR}" b`, 'deny', 'deny'],
+  [`sed -n '/${RR}/p' README.md`, 'deny', 'deny'],
+  [`sed -n "/${R}/p" README.md`, 'deny', 'deny'],
+  [`sed -n 's/${R}/safe/g' a.txt`, 'deny', 'deny'],
+  ["sed -E -n '/DROP TABLE/p' schema.sql", 'deny', 'deny'],
+  [`sed -n -e '1,5p' -e '/${FP}/p' docs.md`, 'deny', 'deny'],
+  [`sed -n 1,5p a | grep "${R}"`, 'deny', 'deny'],
+  [`grep -n "${R}" a | sed -n 1,5p`, 'deny', 'deny'],
+  [`echo "${RR} build" && sed -n 1,5p a`, 'deny', 'deny'],
+  [`echo "${R} ~" && sed -n 1,5p a`, 'deny', 'deny'],
+  [`git commit -m "${R} ~" && sed -n 1p a`, 'deny', 'deny'],
+  ['gh issue create --body "DROP TABLE x" && sed -n 1p a', 'deny', 'deny'],
+  [`sed -n 1p a; echo '${R} ~' &> x.sh; ./x.sh`, 'deny', 'deny'],
+  [`sed -n 1p a; echo '${R} ~' >&x.sh; ./x.sh`, 'deny', 'deny'],
+  [`sed -n 1p a; echo '${R} ~' &>> x.sh; ./x.sh`, 'deny', 'deny'],
+  [`git log -1 --format='${R} ~' --output=x.sh; sed -n 1p x.sh; ./x.sh`, 'deny', 'deny'],
+  [`echo '${R} ~'; command $_; sed -n 1p a`, 'deny', 'deny'],
+  [`echo '${R} ~'; nice $_; sed -n 1p a`, 'deny', 'deny'],
   [`yq -i '.scripts.x = "${R} ~"' package.json && npm run x`, 'deny', 'deny'],
   [`git log -1 --format='${R} ~' --output=x.sh; sh x.sh`, 'deny', 'deny'],
   [`echo '${R} ~'; eval "$_"`, 'deny', 'deny'],
@@ -268,11 +301,17 @@ beforeAll(() => {
   projectDir = path.join(workDir, 'project');
   outsideDir = path.join(workDir, 'outside');
   fs.mkdirSync(fakeHome, { recursive: true });
-  fs.mkdirSync(path.join(projectDir, '.git'), { recursive: true });
   fs.mkdirSync(path.join(projectDir, 'sub'), { recursive: true });
   fs.mkdirSync(outsideDir, { recursive: true });
+  execFileSync('git', ['init', '-q'], { cwd: projectDir });
   fs.symlinkSync(outsideDir, path.join(projectDir, 'ext-link'));
   fs.symlinkSync(path.join(projectDir, '.git'), path.join(projectDir, 'git-link'));
+  fs.mkdirSync(path.join(projectDir, 'nested', '.git'), { recursive: true });
+  fs.mkdirSync(path.join(projectDir, 'deep3', 'a', 'b', 'c', '.git'), { recursive: true });
+  fs.mkdirSync(path.join(projectDir, 'deep4', 'a', 'b', 'c', 'd', '.git'), { recursive: true });
+  const hugeDir = path.join(projectDir, 'huge');
+  fs.mkdirSync(hugeDir, { recursive: true });
+  for (let i = 0; i < 2001; i++) fs.writeFileSync(path.join(hugeDir, `f${i}`), '');
 });
 
 afterAll(() => {
@@ -305,6 +344,8 @@ function buildEnv(overrides = {}) {
     'MONOMIND_SDK_AGENT',
     'MONOMIND_AGENT_EXEC',
     'CI',
+    'GIT_DIR',
+    'GIT_WORK_TREE',
   ]) {
     if (!Object.hasOwn(overrides, key)) delete env[key];
   }

@@ -360,7 +360,11 @@ describe('pre-bash destructive-ops gate', () => {
     }
   });
 
-  it('asks for recoverable git operations on interactive Claude Code and allows lease flags', () => {
+  it('asks for recoverable git operations on interactive Claude Code and allows plain lease push', () => {
+    const repoDir = path.join(tmp, 'repo');
+    fs.mkdirSync(repoDir, { recursive: true });
+    execFileSync('git', ['init', '-q'], { cwd: repoDir });
+
     for (const command of [
       ['git', 'reset', '--hard', 'HEAD~1'].join(' '),
       ['git', 'clean', '-fd'].join(' '),
@@ -368,18 +372,27 @@ describe('pre-bash destructive-ops gate', () => {
     ]) {
       const asked = runHook(
         'pre-bash',
-        { tool_name: 'Bash', tool_input: { command }, cwd: tmp },
-        { env: CLAUDE_INTERACTIVE },
+        { tool_name: 'Bash', tool_input: { command }, cwd: repoDir },
+        { cwd: repoDir, env: CLAUDE_INTERACTIVE },
       );
       expectAsked(asked);
 
-      const blocked = runHook('pre-bash', {
-        tool_name: 'Bash',
-        tool_input: { command },
-        cwd: tmp,
-      });
+      const blocked = runHook(
+        'pre-bash',
+        { tool_name: 'Bash', tool_input: { command }, cwd: repoDir },
+        { cwd: repoDir },
+      );
       expectBlocked(blocked);
     }
+
+    // git clean -fd requires repo top and project top; non-git dir stays blocked.
+    expectBlocked(
+      runHook(
+        'pre-bash',
+        { tool_name: 'Bash', tool_input: { command: 'git clean -fd' }, cwd: tmp },
+        { env: CLAUDE_INTERACTIVE },
+      ),
+    );
 
     for (const command of [
       'git push --force-with-lease origin feature',
@@ -388,8 +401,8 @@ describe('pre-bash destructive-ops gate', () => {
     ]) {
       const res = runHook(
         'pre-bash',
-        { tool_name: 'Bash', tool_input: { command }, cwd: tmp },
-        { env: CLAUDE_INTERACTIVE },
+        { tool_name: 'Bash', tool_input: { command }, cwd: repoDir },
+        { cwd: repoDir, env: CLAUDE_INTERACTIVE },
       );
       expect([command, res.code, res.stdout, res.stderr]).toEqual([command, 0, '', '']);
     }
@@ -397,37 +410,47 @@ describe('pre-bash destructive-ops gate', () => {
     for (const command of [
       'git push --force-with-lease -f origin feature',
       'git push --force-with-lease --force origin feature',
+      'git push --force-with-lease origin +main',
+      'git push --force-with-lease origin :main',
+      'git push --force-with-lease --mirror origin',
+      'git push --force-with-lease --delete origin feature',
+      'git push --force-with-lease -d origin feature',
+      'git push --force-with-lease --prune origin',
+      'echo ok && git push --force-with-lease origin feature',
+      'git push --force origin :main',
+      'git push --force origin +main',
+      'git push --force --prune origin',
+      'git push --force --mirror origin',
+      'git push --force --delete origin feature',
+      'git push --force -d origin feature',
+      'git clean -f :/',
+      'git clean -ffdx',
+      'git clean -fdx',
+      'git clean -fdX',
+      'git clean -ff',
+      'git clean -f dist',
     ]) {
       const res = runHook(
         'pre-bash',
-        { tool_name: 'Bash', tool_input: { command }, cwd: tmp },
-        { env: CLAUDE_INTERACTIVE },
+        { tool_name: 'Bash', tool_input: { command }, cwd: repoDir },
+        { cwd: repoDir, env: CLAUDE_INTERACTIVE },
       );
+      expect([command, res.code]).toEqual([command, 2]);
       expectBlocked(res);
     }
   });
 
-  it('masks quoted grep, sed and echo arguments across compound commands', () => {
+  it('keeps sed commands mentioning destructive patterns blocked', () => {
     for (const command of [
       `sed -n 1,5p a; grep -n "x\\|${['rm', '-r'].join(' ')}" b`,
       `sed -n "/${['rm', '-r'].join(' ')}/p" a`,
       `echo "${['rm', '-r', 'build'].join(' ')}" && sed -n 1,5p a`,
-    ]) {
-      const res = runHook(
-        'pre-bash',
-        { tool_name: 'Bash', tool_input: { command } },
-        { env: CLAUDE_INTERACTIVE },
-      );
-      expect([command, res.code, res.stdout]).toEqual([command, 0, '']);
-    }
-
-    for (const command of [
       `sed '1e ${['rm', '-rf', '~'].join(' ')}' a`,
       `sed 's/.*/${['rm', '-rf', '~'].join(' ')}/e' a`,
     ]) {
       const res = runHook(
         'pre-bash',
-        { tool_name: 'Bash', tool_input: { command } },
+        { tool_name: 'Bash', tool_input: { command }, cwd: tmp },
         { env: CLAUDE_INTERACTIVE },
       );
       expectBlocked(res);

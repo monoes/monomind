@@ -321,9 +321,8 @@ var _securityGateCompleted = false;
 // and PreToolUse permission decisions. Claude Code expects one JSON document on
 // stdout for hookSpecificOutput — never emitted on a block (exit 2 reads stderr).
 var _hookContext = [];
-var _decisionEmitted = false;
 function _emitHookContext() {
-  if (process.exitCode === 2 || _decisionEmitted) return;
+  if (process.exitCode === 2 || hCtx._decisionEmitted) return;
   hookOutput.emit('PreToolUse', _hookContext);
 }
 
@@ -397,14 +396,7 @@ var hCtx = {
   _autoIndexKnowledge: _autoIndexKnowledge,
   helpersDir: helpersDir,
   addContext: function(line) { _eventContext.push(line); },
-  emitPermissionDecision: function(decision, reason) {
-    if (process.exitCode === 2 || _decisionEmitted) return;
-    _decisionEmitted = true;
-    hookOutput.emit('PreToolUse', [], {
-      permissionDecision: decision,
-      permissionDecisionReason: reason,
-    });
-  },
+  _decisionEmitted: false,
   fs: fs,
   path: path,
 };
@@ -499,7 +491,7 @@ const handlers = {
     }
     await gates.handlePreBash(hCtx);
     _securityGateCompleted = true;
-    if (process.exitCode === 2 || _decisionEmitted) return; // blocked or ask emitted — skip enrichment entirely
+    if (process.exitCode === 2 || hCtx._decisionEmitted) return; // blocked or ask emitted — skip enrichment entirely
 
     try {
     var cmd = (hCtx.toolInput && (hCtx.toolInput.command || hCtx.toolInput.cmd)) || '';
@@ -987,7 +979,7 @@ if (command && handlers[command]) {
       }
     } finally {
       if (_event) hookOutput.emit(_event, _eventContext);
-      if (!_decisionEmitted) {
+      if (!hCtx._decisionEmitted) {
         try { _recordHookLatency(command, Date.now() - _hookStart); } catch (_) {}
       }
     }

@@ -16,7 +16,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { findSourceHelpersDir } from '../init/shared.js';
+import { DEFAULT_INIT_OPTIONS, detectPlatform, type InitResult } from '../init/types.js';
 import { executeUpgrade } from '../init/upgrade.js';
+import { writeHelpers } from '../init/write-claude.js';
 
 const TMP: string[] = [];
 function scratch(prefix: string): string {
@@ -49,7 +51,32 @@ describe('init upgrade restores non-force-synced top-level helpers (#225)', () =
     await executeUpgrade(target);
 
     expect(existsSync(join(helpers, 'audit-log-writer.cjs'))).toBe(true);
+    expect(existsSync(join(helpers, 'handlers', 'gates-ask.cjs'))).toBe(true);
   }, 120_000);
+
+  it('init installs handlers/gates-ask.cjs alongside handlers/gates-handler.cjs', async () => {
+    const target = scratch('mm-init-helpers-');
+    const result: InitResult = {
+      success: true,
+      platform: detectPlatform(),
+      created: { directories: [], files: [] },
+      skipped: [],
+      updated: [],
+      removed: [],
+      errors: [],
+      summary: {
+        skillsCount: 0,
+        commandsCount: 0,
+        agentsCount: 0,
+        hooksEnabled: 0,
+      },
+    };
+    await writeHelpers(target, { ...DEFAULT_INIT_OPTIONS }, result);
+    expect(existsSync(join(target, '.claude', 'helpers', 'handlers', 'gates-handler.cjs'))).toBe(
+      true,
+    );
+    expect(existsSync(join(target, '.claude', 'helpers', 'handlers', 'gates-ask.cjs'))).toBe(true);
+  });
 
   it('never overwrites a top-level helper the project already has', async () => {
     const target = scratch('mm-upgrade-keep-');
@@ -90,5 +117,27 @@ describe('gates-handler survives a missing audit-log-writer.cjs (#225)', () => {
       { encoding: 'utf8' },
     );
     expect(out.trim()).toBe('loaded');
+  });
+
+  it('blocks built-in destructive matches when handlers/gates-ask.cjs is absent', () => {
+    const source = findSourceHelpersDir();
+    expect(source).toBeTruthy();
+    const dir = scratch('mm-gates-no-ask-');
+    mkdirSync(join(dir, 'handlers'), { recursive: true });
+    copyFileSync(
+      join(source as string, 'handlers', 'gates-handler.cjs'),
+      join(dir, 'handlers', 'gates-handler.cjs'),
+    );
+    const out = execFileSync(
+      process.execPath,
+      [
+        '-e',
+        `const g = require(${JSON.stringify(join(dir, 'handlers', 'gates-handler.cjs'))});
+         const r = g.checkDestructive(['rm', '-r', 'build'].join(' '), null, { projectRoot: ${JSON.stringify(dir)}, cwd: ${JSON.stringify(dir)} });
+         console.log(JSON.stringify({ triggered: r.triggered, action: r.action }));`,
+      ],
+      { encoding: 'utf8' },
+    );
+    expect(JSON.parse(out.trim())).toEqual({ triggered: true, action: 'deny' });
   });
 });
