@@ -78,6 +78,14 @@ describe('linear-time source scanning on long lines and tokens', () => {
       }),
     ).toBeLessThan(1000);
 
+    const carriageReturns = '\r'.repeat(100_000);
+    const importer = `import "pkg"\n`;
+    expect(
+      timeMs(() => {
+        packageImports('/repo', 'main.go', importer, known, () => carriageReturns);
+      }),
+    ).toBeLessThan(1000);
+
     const goValid = 'import (\n\n\t"pkg"\n)\n';
     const goMap = packageImports('/repo', 'main.go', goValid, known, () => '\n\n  package helper\n');
     expect(goMap.get('helper')?.file).toBe('pkg/helper.go');

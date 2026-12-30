@@ -203,15 +203,11 @@ describe('GET /api/file repository containment', () => {
     );
     expect(absSkillRes.status).toBe(200);
 
-    const indexedFileLink = await fetch(
-      `${baseUrl}/api/file?path=${encodeURIComponent('src/outside-link.ts')}`,
-    );
-    expect(indexedFileLink.status).toBe(200);
+  });
 
-    const indexedDirLinkFile = await fetch(
-      `${baseUrl}/api/file?path=${encodeURIComponent('src/ext-dir/sibling.txt')}`,
-    );
-    expect(indexedDirLinkFile.status).toBe(200);
+  it('does not follow an indexed source file that became a symlink to outside', async () => {
+    const res = await fetch(`${baseUrl}/api/file?path=src/outside-link.ts`);
+    expect(res.status).toBe(403);
   });
 
   it('rejects symlinked external paths that contain parent traversal segments', async () => {

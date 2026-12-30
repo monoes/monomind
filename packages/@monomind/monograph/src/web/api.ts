@@ -109,8 +109,13 @@ function lexicalRepoRelative(
   return relative(realRoot, resolved);
 }
 
-function isTrackedInGraph(db: Database.Database, candidates: Iterable<string>): boolean {
-  const stmt = db.prepare('SELECT 1 FROM nodes WHERE file_path = ? LIMIT 1');
+function isTrackedInGraph(
+  db: Database.Database,
+  candidates: Iterable<string>,
+  toolAssetsOnly = false,
+): boolean {
+  const only = toolAssetsOnly ? " AND label IN ('Skill', 'Agent')" : '';
+  const stmt = db.prepare(`SELECT 1 FROM nodes WHERE file_path = ?${only} LIMIT 1`);
   for (const candidate of candidates) {
     if (stmt.get(candidate)) return true;
   }
@@ -234,7 +239,8 @@ export function setupApiRoutes(
             resolve(resolvedRoot, lexicalRel),
             filePath,
           ]);
-          trackedByLexicalPath = isTrackedInGraph(db, lexicalCandidates);
+          // Only the skill and agent scan follows symlinks; the file scan skips them.
+          trackedByLexicalPath = isTrackedInGraph(db, lexicalCandidates, true);
         }
         if (!trackedByLexicalPath) {
           res.status(403).json({ error: 'Path is outside repository' });
