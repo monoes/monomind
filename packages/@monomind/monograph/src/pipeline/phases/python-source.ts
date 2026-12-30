@@ -153,7 +153,7 @@ function parametersOf(text: string): string[] {
     .join('')
     .split(')')[0]!
     .split(',')
-    .flatMap((part) => /^\s*\**\s*(\w+)/.exec(part)?.[1] ?? []);
+    .flatMap((part) => /^\s*(?:\*+\s*)?(\w+)/.exec(part)?.[1] ?? []);
 }
 
 const TARGET_CHARS_RE = /^[\w\s,*]+$/;
@@ -172,7 +172,7 @@ function assignmentTarget(text: string): string | undefined {
   const forHead = /^(?:async\s+)?for\s+/.exec(text);
   if (forHead) {
     const rest = text.slice(forHead[0].length);
-    const inMatch = /\s+in\b/.exec(rest);
+    const inMatch = /(?<!\s)\s+in\b/.exec(rest);
     if (inMatch) {
       let raw = rest.slice(0, inMatch.index);
       if (raw.startsWith('(')) raw = raw.slice(1);

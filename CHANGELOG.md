@@ -35,7 +35,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 - The release lock, the `org serve` lock and an org's registration are no longer taken from a live owner because its heartbeat looks old, and two `org serve` started at once can no longer both run. (e5bb9bcfd, eb38d99a9, d78e1c068)
 - `org validate` reports a forbidden key such as `__proto__`. (0d813c78c)
 - A first look that finds no unexpected Claude configuration prints nothing. (d2babf530)
-- Monograph `/api/file` resolves paths against the graphed repository root and only serves regular files inside it after following symlinks and `..`, and indexing stays linear on source files with very long lines, identifiers, or unclosed delimiters.
+- Monograph `/api/file` resolves paths against the working tree's repository root (including linked worktrees), serves indexed files inside the repository as written without `..` (including symlinked skill and agent folders) while keeping containment checks for all other paths, and keeps source scanning linear on long lines, blank-line blocks, identifiers, and unclosed delimiters.
 
 ## [2.36.0] — 2026-12-26
 

@@ -235,6 +235,7 @@ export function extractReExportSpecifiers(source: string): string[] {
   const headRe = new RegExp(EXPORT_HEAD_RE.source, 'g');
   const fromRe = new RegExp(RE_EXPORT_FROM_RE.source, 'y');
   let nextBrace = -2;
+  let nextBraceFailed = false;
   let m: RegExpExecArray | null;
   while ((m = headRe.exec(source)) !== null) {
     let pos = m.index + m[0].length;
@@ -243,8 +244,11 @@ export function extractReExportSpecifiers(source: string): string[] {
       pos++;
     } else if (ch === '{') {
       if (nextBrace === -1) continue;
-      if (nextBrace <= pos) nextBrace = source.indexOf('}', pos + 1);
-      if (nextBrace === -1) continue;
+      if (nextBrace <= pos) {
+        nextBrace = source.indexOf('}', pos + 1);
+        nextBraceFailed = false;
+      }
+      if (nextBrace === -1 || nextBraceFailed) continue;
       pos = nextBrace + 1;
     } else {
       continue;
@@ -254,6 +258,8 @@ export function extractReExportSpecifiers(source: string): string[] {
     if (fromMatch) {
       specifiers.push(fromMatch[1]!);
       headRe.lastIndex = fromRe.lastIndex;
+    } else if (ch === '{') {
+      nextBraceFailed = true;
     }
   }
   return specifiers;

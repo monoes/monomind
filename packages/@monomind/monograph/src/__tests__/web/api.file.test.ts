@@ -50,6 +50,8 @@ describe('GET /api/file repository containment', () => {
   let baseDir: string;
   let repoDir: string;
   let siblingDir: string;
+  let outsideSkillsDir: string;
+  let outsideAgentsDir: string;
   let outsideFile: string;
   let siblingFile: string;
   let db: ReturnType<typeof openDb>;
@@ -60,9 +62,15 @@ describe('GET /api/file repository containment', () => {
     baseDir = mkdtempSync(join(tmpdir(), 'api-file-route-'));
     repoDir = join(baseDir, 'repo');
     siblingDir = join(baseDir, 'repo-sibling');
+    outsideSkillsDir = join(baseDir, 'external-skills', 'shared');
+    outsideAgentsDir = join(baseDir, 'external-agents');
     mkdirSync(join(repoDir, 'src', 'sub'), { recursive: true });
+    mkdirSync(join(repoDir, '.claude', 'skills'), { recursive: true });
+    mkdirSync(join(repoDir, '.claude', 'agents'), { recursive: true });
     mkdirSync(join(repoDir, '.monomind'), { recursive: true });
     mkdirSync(siblingDir, { recursive: true });
+    mkdirSync(outsideSkillsDir, { recursive: true });
+    mkdirSync(outsideAgentsDir, { recursive: true });
 
     writeFileSync(join(repoDir, 'src', 'sample.ts'), 'export const a = 1;\nexport const b = 2;\n');
     writeFileSync(join(repoDir, 'src', 'unindexed.ts'), 'export const hidden = true;\n');
@@ -71,13 +79,20 @@ describe('GET /api/file repository containment', () => {
     writeFileSync(outsideFile, 'outside content\n');
     siblingFile = join(siblingDir, 'sibling.txt');
     writeFileSync(siblingFile, 'sibling content\n');
+    writeFileSync(join(siblingDir, 'unindexed-sibling.txt'), 'unindexed sibling\n');
+    writeFileSync(join(outsideSkillsDir, 'SKILL.md'), '---\nname: shared\n---\nshared skill\n');
+    writeFileSync(join(outsideSkillsDir, 'UNINDEXED.md'), 'not indexed skill file\n');
+    writeFileSync(join(outsideAgentsDir, 'helper.md'), '---\nname: helper\n---\nshared agent\n');
 
     symlinkSync(join(repoDir, 'src', 'sample.ts'), join(repoDir, 'src', 'internal-link.ts'));
     symlinkSync(outsideFile, join(repoDir, 'src', 'outside-link.ts'));
+    symlinkSync(outsideFile, join(repoDir, 'src', 'unindexed-outside-link.ts'));
     symlinkSync(siblingDir, join(repoDir, 'src', 'ext-dir'));
+    symlinkSync(outsideSkillsDir, join(repoDir, '.claude', 'skills', 'shared'));
+    symlinkSync(outsideAgentsDir, join(repoDir, '.claude', 'agents', 'ext'));
 
     db = openDb(join(repoDir, '.monomind', 'monograph.db'));
-    const entries: Array<[string, string, 'File' | 'Folder']> = [
+    const entries: Array<[string, string, 'File' | 'Folder' | 'Skill' | 'Agent']> = [
       ['f1', 'src/sample.ts', 'File'],
       ['f2', '..dotfile.ts', 'File'],
       ['f3', 'src/internal-link.ts', 'File'],
@@ -88,6 +103,9 @@ describe('GET /api/file repository containment', () => {
       ['f8', '../repo-sibling/sibling.txt', 'File'],
       ['f9', 'src/deleted.ts', 'File'],
       ['d1', 'src', 'Folder'],
+      ['d2', 'src/ext-dir', 'Folder'],
+      ['sk1', '.claude/skills/shared/SKILL.md', 'Skill'],
+      ['ag1', '.claude/agents/ext/helper.md', 'Agent'],
     ];
     for (const [id, filePath, label] of entries) {
       insertNode(db, {
@@ -161,18 +179,78 @@ describe('GET /api/file repository containment', () => {
     expect(res.status).toBe(403);
   });
 
-  it('rejects symlinks inside the repo pointing outside the repo', async () => {
-    const res = await fetch(
+  it('serves indexed symlinked skill and agent files when path has no parent traversal', async () => {
+    const skillRes = await fetch(
+      `${baseUrl}/api/file?path=${encodeURIComponent('.claude/skills/shared/SKILL.md')}`,
+    );
+    expect(skillRes.status).toBe(200);
+    const skillBody = (await skillRes.json()) as {
+      lines: Array<{ number: number; content: string }>;
+    };
+    expect(skillBody.lines.some((l) => l.content === 'shared skill')).toBe(true);
+
+    const agentRes = await fetch(
+      `${baseUrl}/api/file?path=${encodeURIComponent('.claude/agents/ext/helper.md')}`,
+    );
+    expect(agentRes.status).toBe(200);
+    const agentBody = (await agentRes.json()) as {
+      lines: Array<{ number: number; content: string }>;
+    };
+    expect(agentBody.lines.some((l) => l.content === 'shared agent')).toBe(true);
+
+    const absSkillRes = await fetch(
+      `${baseUrl}/api/file?path=${encodeURIComponent(join(repoDir, '.claude', 'skills', 'shared', 'SKILL.md'))}`,
+    );
+    expect(absSkillRes.status).toBe(200);
+
+    const indexedFileLink = await fetch(
       `${baseUrl}/api/file?path=${encodeURIComponent('src/outside-link.ts')}`,
     );
-    expect(res.status).toBe(403);
-  });
+    expect(indexedFileLink.status).toBe(200);
 
-  it('rejects files reached through a directory symlink pointing outside the repo', async () => {
-    const res = await fetch(
+    const indexedDirLinkFile = await fetch(
       `${baseUrl}/api/file?path=${encodeURIComponent('src/ext-dir/sibling.txt')}`,
     );
-    expect(res.status).toBe(403);
+    expect(indexedDirLinkFile.status).toBe(200);
+  });
+
+  it('rejects symlinked external paths that contain parent traversal segments', async () => {
+    const viaParent = await fetch(
+      `${baseUrl}/api/file?path=${encodeURIComponent('src/sub/../outside-link.ts')}`,
+    );
+    expect(viaParent.status).toBe(403);
+
+    const viaSkillParent = await fetch(
+      `${baseUrl}/api/file?path=${encodeURIComponent('.claude/skills/shared/../shared/SKILL.md')}`,
+    );
+    expect(viaSkillParent.status).toBe(403);
+
+    const viaDirLinkParent = await fetch(
+      `${baseUrl}/api/file?path=${encodeURIComponent('src/sub/../ext-dir/sibling.txt')}`,
+    );
+    expect(viaDirLinkParent.status).toBe(403);
+  });
+
+  it('rejects unindexed symlinks pointing outside the repo even if target is indexed or directory is symlinked', async () => {
+    const unindexedLink = await fetch(
+      `${baseUrl}/api/file?path=${encodeURIComponent('src/unindexed-outside-link.ts')}`,
+    );
+    expect(unindexedLink.status).toBe(403);
+
+    const unindexedInExtDir = await fetch(
+      `${baseUrl}/api/file?path=${encodeURIComponent('src/ext-dir/unindexed-sibling.txt')}`,
+    );
+    expect(unindexedInExtDir.status).toBe(403);
+
+    const unindexedSkillFile = await fetch(
+      `${baseUrl}/api/file?path=${encodeURIComponent('.claude/skills/shared/UNINDEXED.md')}`,
+    );
+    expect(unindexedSkillFile.status).toBe(403);
+
+    const symlinkedDir = await fetch(
+      `${baseUrl}/api/file?path=${encodeURIComponent('src/ext-dir')}`,
+    );
+    expect(symlinkedDir.status).toBe(403);
   });
 
   it('rejects unindexed files inside the repo', async () => {

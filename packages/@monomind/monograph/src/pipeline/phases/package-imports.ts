@@ -15,8 +15,8 @@ export interface PackageImport {
 
 const GO_SINGLE_RE = /\bimport\s+(?:([\w.]+)\s+)?"([^"]+)"/g;
 const GO_GROUP_START_RE = /\bimport\s*\(/g;
-const GO_SPEC_RE = /(?:^|\n)\s*(?:([\w.]+)\s+)?"([^"]+)"/g;
-const GO_PACKAGE_RE = /^\s*package\s+(\w+)/m;
+const GO_SPEC_RE = /(?:^|\n)[^\S\n]*(?:([\w.]+)\s+)?"([^"]+)"/g;
+const GO_PACKAGE_RE = /^[^\S\n]*package\s+(\w+)/m;
 const JAVA_IMPORT_RE = /\bimport\s+(static\s+)?([\w.]+(?:\.\*)?)\s*;/g;
 const RUST_USE_RE =
   /\buse\s+((?:crate|super|self)(?:::\w+)*)(?:::\{([^{}]*)\}|\s+as\s+(\w+))?\s*;/g;
@@ -84,7 +84,7 @@ function goModuleAt(repoPath: string, dir: string, knownFiles: Set<string>): str
   if (module === undefined) {
     const path = join(repoPath, dir, 'go.mod');
     const text = existsSync(path) ? readFileSync(path, 'utf-8') : '';
-    module = /^\s*module\s+(\S+)/m.exec(text)?.[1] ?? null;
+    module = /^[^\S\n]*module\s+(\S+)/m.exec(text)?.[1] ?? null;
     found.set(dir, module);
   }
   return module;
@@ -223,7 +223,7 @@ function repoCrates(repoPath: string, knownFiles: Set<string>): Set<string> {
       seen.add(dir);
       const path = join(repoPath, dir, 'Cargo.toml');
       const text = existsSync(path) ? readFileSync(path, 'utf-8') : '';
-      for (const [, name] of text.matchAll(/^\s*name\s*=\s*"([\w-]+)"/gm)) {
+      for (const [, name] of text.matchAll(/^[^\S\n]*name\s*=\s*"([\w-]+)"/gm)) {
         crates.add(name!.replace(/-/g, '_'));
       }
     }

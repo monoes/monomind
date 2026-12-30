@@ -2,6 +2,7 @@ import { join, resolve, sep } from 'node:path';
 import { monomindDir } from '../../utils/setup-dir.mjs';
 import type { MCPTool } from '../types.js';
 import { getProjectCwd } from '../types.js';
+import { sourceRootOf } from './index-location.js';
 import { getDbPath, text } from './shared.js';
 
 type MonographModule = typeof import('@monoes/monograph');
@@ -497,6 +498,7 @@ export const monographServeTool: MCPTool = {
       port: (input.port as number | undefined) ?? 7374,
       open: (input.open as boolean | undefined) ?? false,
       db,
+      repoRoot: sourceRootOf(getProjectCwd()),
     });
     return text(
       `Monograph web UI ${result.status === 'already_running' ? 'already running' : 'started'} at ${result.url}`,

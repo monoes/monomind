@@ -77,14 +77,34 @@ describe('linear-time source scanning on long lines and tokens', () => {
         packageImports('/repo', 'main.go', goUnclosed, known, () => undefined);
       }),
     ).toBeLessThan(1000);
+
+    const goValid = 'import (\n\n\t"pkg"\n)\n';
+    const goMap = packageImports('/repo', 'main.go', goValid, known, () => '\n\n  package helper\n');
+    expect(goMap.get('helper')?.file).toBe('pkg/helper.go');
+
+    const goBlankLines = `import (${'\n'.repeat(100_000)})`;
+    expect(
+      timeMs(() => {
+        packageImports('/repo', 'main.go', goBlankLines, known, () => undefined);
+      }),
+    ).toBeLessThan(1000);
+
+    const goPackageBlankLines = '\n'.repeat(100_000);
+    expect(
+      timeMs(() => {
+        packageImports('/repo', 'main.go', 'import "pkg"', known, () => goPackageBlankLines);
+      }),
+    ).toBeLessThan(1000);
   });
 
-  it('readPythonSource stays linear on long dot, space, and nested bracket runs', () => {
+  it('readPythonSource stays linear on long dot, space, for-line, and nested bracket runs', () => {
     const valid = [
       'from ..pkg.mod import alpha as a, beta',
-      'def run(x: dict[str, list[int]], y=(1, 2)):',
+      'def run(x: dict[str, list[int]], y=(1, 2), *args, **kwargs):',
       '    local_val: int = 1',
       '    for item in items:',
+      '        pass',
+      '    async for k, v in pairs:',
       '        pass',
     ].join('\n');
     const parsed = readPythonSource(valid);
@@ -94,8 +114,12 @@ describe('linear-time source scanning on long lines and tokens', () => {
     ]);
     expect(parsed.functions[0]?.names.has('x')).toBe(true);
     expect(parsed.functions[0]?.names.has('y')).toBe(true);
+    expect(parsed.functions[0]?.names.has('args')).toBe(true);
+    expect(parsed.functions[0]?.names.has('kwargs')).toBe(true);
     expect(parsed.functions[0]?.names.has('local_val')).toBe(true);
     expect(parsed.functions[0]?.names.has('item')).toBe(true);
+    expect(parsed.functions[0]?.names.has('k')).toBe(true);
+    expect(parsed.functions[0]?.names.has('v')).toBe(true);
 
     expect(
       timeMs(() => {
@@ -106,6 +130,18 @@ describe('linear-time source scanning on long lines and tokens', () => {
     expect(
       timeMs(() => {
         readPythonSource(`a${' '.repeat(3_000_000)}!\n`);
+      }),
+    ).toBeLessThan(1000);
+
+    expect(
+      timeMs(() => {
+        readPythonSource(`for a${' '.repeat(200_000)}x\n`);
+      }),
+    ).toBeLessThan(1000);
+
+    expect(
+      timeMs(() => {
+        readPythonSource(`def f(${' '.repeat(200_000)}!):\n  pass\n`);
       }),
     ).toBeLessThan(1000);
 
@@ -131,9 +167,14 @@ describe('linear-time source scanning on long lines and tokens', () => {
     expect(timeMs(() => extractLeadingComment(manyComments, manyComments.length))).toBeLessThan(500);
   });
 
-  it('re-export scanning stays linear on 3 MB unclosed export blocks and preserves valid re-exports', () => {
-    const valid = `export { foo, bar } from './a.js';\nexport * from './b.js';\n`;
-    expect(extractReExportSpecifiers(valid)).toEqual(['./a.js', './b.js']);
+  it('re-export scanning stays linear on unclosed blocks and shared closing braces', () => {
+    const valid = [
+      `export { foo, bar } from './a.js';`,
+      `export { localOnly };`,
+      `export { baz } from './c.js';`,
+      `export * from './b.js';`,
+    ].join('\n');
+    expect(extractReExportSpecifiers(valid)).toEqual(['./a.js', './c.js', './b.js']);
 
     const unclosed = `${'export { '.repeat(333_333)}\nexport * from './tail.js';\n`;
     let found: string[] = [];
@@ -142,6 +183,14 @@ describe('linear-time source scanning on long lines and tokens', () => {
     });
     expect(found).toEqual(['./tail.js']);
     expect(ms).toBeLessThan(1000);
+
+    const sharedBrace = `${'export {'.repeat(25_000)}}${' '.repeat(200_000)}\nexport { ok } from './after.js';\n`;
+    let afterFound: string[] = [];
+    const sharedMs = timeMs(() => {
+      afterFound = extractReExportSpecifiers(sharedBrace);
+    });
+    expect(afterFound).toEqual(['./after.js']);
+    expect(sharedMs).toBeLessThan(1000);
   });
 
   it('buildAsync completes quickly on 3 MB crafted TypeScript and Markdown files', async () => {

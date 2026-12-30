@@ -88,6 +88,27 @@ function isInsideRoot(root: string, target: string): boolean {
   return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
+function hasParentSegment(filePath: string): boolean {
+  return filePath.split(/[\\/]/).includes('..');
+}
+
+function lexicalRepoRelative(
+  filePath: string,
+  resolvedRoot: string,
+  realRoot: string,
+): string | null {
+  if (hasParentSegment(filePath)) return null;
+  if (isAbsolute(filePath)) {
+    const resolved = resolve(filePath);
+    if (isInsideRoot(realRoot, resolved)) return relative(realRoot, resolved);
+    if (isInsideRoot(resolvedRoot, resolved)) return relative(resolvedRoot, resolved);
+    return null;
+  }
+  const resolved = resolve(realRoot, filePath);
+  if (!isInsideRoot(realRoot, resolved)) return null;
+  return relative(realRoot, resolved);
+}
+
 function isTrackedInGraph(db: Database.Database, candidates: Iterable<string>): boolean {
   const stmt = db.prepare('SELECT 1 FROM nodes WHERE file_path = ? LIMIT 1');
   for (const candidate of candidates) {
@@ -170,10 +191,12 @@ export function setupApiRoutes(
         res.status(400).json({ error: 'Invalid file path' });
         return;
       }
+      const resolvedRoot = resolve(repoRoot);
       const realRoot = safeRealpath(repoRoot);
       const candidatePath = isAbsolute(filePath)
         ? resolve(filePath)
         : resolve(realRoot, filePath);
+      const lexicalRel = lexicalRepoRelative(filePath, resolvedRoot, realRoot);
 
       let realTarget: string;
       try {
@@ -181,7 +204,7 @@ export function setupApiRoutes(
       } catch {
         const insideLexical =
           isInsideRoot(realRoot, candidatePath) ||
-          isInsideRoot(resolve(repoRoot), candidatePath);
+          isInsideRoot(resolvedRoot, candidatePath);
         if (!insideLexical) {
           res.status(403).json({ error: 'Path is outside repository' });
           return;
@@ -200,31 +223,47 @@ export function setupApiRoutes(
         return;
       }
 
-      if (!isInsideRoot(realRoot, realTarget)) {
-        res.status(403).json({ error: 'Path is outside repository' });
-        return;
+      const insideRealRoot = isInsideRoot(realRoot, realTarget);
+      let trackedByLexicalPath = false;
+      if (!insideRealRoot) {
+        if (lexicalRel !== null) {
+          const lexicalCandidates = new Set<string>([
+            lexicalRel,
+            lexicalRel.split(sep).join('/'),
+            resolve(realRoot, lexicalRel),
+            resolve(resolvedRoot, lexicalRel),
+            filePath,
+          ]);
+          trackedByLexicalPath = isTrackedInGraph(db, lexicalCandidates);
+        }
+        if (!trackedByLexicalPath) {
+          res.status(403).json({ error: 'Path is outside repository' });
+          return;
+        }
       }
       if (!statSync(realTarget).isFile()) {
         res.status(403).json({ error: 'Path is not a regular file' });
         return;
       }
 
-      const relNative = relative(realRoot, realTarget);
-      const lookupCandidates = new Set<string>([
-        relNative.split(sep).join('/'),
-        relNative,
-        realTarget,
-        candidatePath,
-        filePath,
-      ]);
-      if (isInsideRoot(realRoot, candidatePath)) {
-        const candRel = relative(realRoot, candidatePath);
-        lookupCandidates.add(candRel);
-        lookupCandidates.add(candRel.split(sep).join('/'));
-      }
-      if (!isTrackedInGraph(db, lookupCandidates)) {
-        res.status(403).json({ error: 'File not indexed in graph' });
-        return;
+      if (!trackedByLexicalPath) {
+        const relNative = relative(realRoot, realTarget);
+        const lookupCandidates = new Set<string>([
+          relNative.split(sep).join('/'),
+          relNative,
+          realTarget,
+          candidatePath,
+          filePath,
+        ]);
+        if (isInsideRoot(realRoot, candidatePath)) {
+          const candRel = relative(realRoot, candidatePath);
+          lookupCandidates.add(candRel);
+          lookupCandidates.add(candRel.split(sep).join('/'));
+        }
+        if (!isTrackedInGraph(db, lookupCandidates)) {
+          res.status(403).json({ error: 'File not indexed in graph' });
+          return;
+        }
       }
 
       const startLine = req.query.start ? parseInt(req.query.start as string, 10) : undefined;
