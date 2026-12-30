@@ -87,13 +87,13 @@ describe('task brief at dispatch', () => {
     expect(drain(boxes.dev)).toEqual([`[task:${t.id}] fix the retry`]);
   });
 
-  it('keeps the brief for a task dispatched later, when its deps complete', () => {
+  it('keeps the brief for a task dispatched later, when its deps complete', async () => {
     const { daemon, boxes, drain } = setup();
     const a = JSON.parse(dagCreateTask(daemon, 'o', 'boss', 'first', 'dev', []));
     const b = JSON.parse(dagCreateTask(daemon, 'o', 'boss', 'second', 'dev', [a.id], undefined, BRIEF));
     vi.advanceTimersByTime(DISPATCH_COALESCE_MS + 1);
     expect(drain(boxes.dev).join('\n')).not.toContain(BRIEF);
-    dagCompleteTask(daemon, 'o', 'dev', a.id, 'ok');
+    await dagCompleteTask(daemon, 'o', 'dev', a.id, 'ok');
     vi.advanceTimersByTime(DISPATCH_COALESCE_MS + 1);
     const got = drain(boxes.dev).join('\n');
     expect(got).toContain(`[task:${b.id}] second`);

@@ -125,7 +125,7 @@ describe('context-limit fresh-session assignment recovery and loop guard', () =>
     );
     await daemon.deliver('alpha', 'boss', 'worker', 'early-note', 'finished early message');
     await vi.waitFor(() => expect(workerTurn).toBe(1), { timeout: 5_000 });
-    dagCompleteTask(daemon, 'alpha', 'worker', t1.id, 'done');
+    await dagCompleteTask(daemon, 'alpha', 'worker', t1.id, 'done');
 
     // 2. Open assignment: task-2 ("build module X" + brief)
     dagCreateTask(

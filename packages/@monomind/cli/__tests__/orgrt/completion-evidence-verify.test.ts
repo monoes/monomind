@@ -39,7 +39,7 @@ describe('run_config.completion_evidence_verify schema', () => {
 });
 
 describe('verifyTaskEvidenceCommands', () => {
-  it('passes when daemon re-run exit codes match reported and expected exit codes', () => {
+  it('passes when daemon re-run exit codes match reported and expected exit codes', async () => {
     const runner = vi.fn<EvidenceCommandRunner>((cmd) => {
       if (cmd === 'test -f ok.txt') return { exitCode: 0, output: '' };
       if (cmd === 'grep -q forbidden file.txt') return { exitCode: 1, output: '' };
@@ -60,7 +60,7 @@ describe('verifyTaskEvidenceCommands', () => {
       ],
     };
 
-    const res = verifyTaskEvidenceCommands(evidence, '/fake/role-wt', { runner });
+    const res = await verifyTaskEvidenceCommands(evidence, '/fake/role-wt', { runner });
     expect(res.ok).toBe(true);
     expect(res.refusal).toBeNull();
     expect(runner).toHaveBeenCalledTimes(2);
@@ -71,7 +71,7 @@ describe('verifyTaskEvidenceCommands', () => {
     );
   });
 
-  it('refuses when daemon re-run exit code disagrees with role-reported exitCode', () => {
+  it('refuses when daemon re-run exit code disagrees with role-reported exitCode', async () => {
     const runner = vi.fn<EvidenceCommandRunner>(() => ({
       exitCode: 1,
       output: 'FAIL: assertion failed',
@@ -82,7 +82,7 @@ describe('verifyTaskEvidenceCommands', () => {
       checks: [{ command: 'npm run check-one', exitCode: 0, output: 'all good' }],
     };
 
-    const res = verifyTaskEvidenceCommands(evidence, '/fake/role-wt', { runner });
+    const res = await verifyTaskEvidenceCommands(evidence, '/fake/role-wt', { runner });
     expect(res.ok).toBe(false);
     expect(res.refusal).toContain('completion_evidence_verify');
     expect(res.refusal).toContain('claimed exit 0');
@@ -90,7 +90,7 @@ describe('verifyTaskEvidenceCommands', () => {
     expect(res.refusal).toContain('FAIL: assertion failed');
   });
 
-  it('refuses when a verification command times out', () => {
+  it('refuses when a verification command times out', async () => {
     const runner = vi.fn<EvidenceCommandRunner>(() => ({
       exitCode: 124,
       output: '',
@@ -102,7 +102,7 @@ describe('verifyTaskEvidenceCommands', () => {
       checks: [{ command: 'sleep 99', exitCode: 0, output: '' }],
     };
 
-    const res = verifyTaskEvidenceCommands(evidence, '/fake/role-wt', {
+    const res = await verifyTaskEvidenceCommands(evidence, '/fake/role-wt', {
       runner,
       timeoutMs: 250,
     });
@@ -117,8 +117,8 @@ describe('evidence re-run containment', () => {
     checks: [{ command, exitCode: 0, output: '' }],
   });
 
-  it('fails closed, running nothing, when there is no authority mask', () => {
-    const res = verifyTaskEvidenceCommands(checks('true'), tmpdir());
+  it('fails closed, running nothing, when there is no authority mask', async () => {
+    const res = await verifyTaskEvidenceCommands(checks('true'), tmpdir());
     expect(res.ok).toBe(false);
     expect(res.refusal).toContain('no authority mask');
     expect(res.results).toHaveLength(0);
@@ -166,16 +166,16 @@ describe('evidence re-run containment', () => {
       expect(outsideRedirect(c, wt), c).toBeUndefined();
   });
 
-  it('refuses a redirect outside the worktree without running the command', () => {
+  it('refuses a redirect outside the worktree without running the command', async () => {
     const runner = vi.fn<EvidenceCommandRunner>(() => ({ exitCode: 0, output: '' }));
-    const res = verifyTaskEvidenceCommands(checks('echo a > /etc/x'), tmpdir(), { runner });
+    const res = await verifyTaskEvidenceCommands(checks('echo a > /etc/x'), tmpdir(), { runner });
     expect(res.ok).toBe(false);
     expect(res.refusal).toContain('outside the role worktree');
     expect(runner).not.toHaveBeenCalled();
   });
 
-  it('redacts secrets in the output it quotes back', () => {
-    const res = verifyTaskEvidenceCommands(checks('x'), tmpdir(), {
+  it('redacts secrets in the output it quotes back', async () => {
+    const res = await verifyTaskEvidenceCommands(checks('x'), tmpdir(), {
       runner: () => ({ exitCode: 1, output: `saw ${'ghp_'}${'a'.repeat(26)}` }),
     });
     expect(res.refusal).not.toContain('ghp_abc');
@@ -238,12 +238,12 @@ describe('dagCompleteTask integration with completion_evidence_verify', () => {
   }
 
   // reason: the re-run only happens under the authority mask (bwrap or sandbox-exec), absent on this host
-  it.skipIf(!masked)('refuses fabricated exitCode 0 when completion_evidence_verify is true', () => {
+  it.skipIf(!masked)('refuses fabricated exitCode 0 when completion_evidence_verify is true', async () => {
     const { repo, head } = makeGitRepo();
     const { daemon, task } = makeDaemon(repo, true);
 
     const out = JSON.parse(
-      dagCompleteTask(daemon, 'demo', 'dev', task.id, 'all done', {
+      await dagCompleteTask(daemon, 'demo', 'dev', task.id, 'all done', {
         headSha: head,
         checks: [{ command: 'test -f does-not-exist.txt', exitCode: 0, output: '' }],
       }),
@@ -253,12 +253,12 @@ describe('dagCompleteTask integration with completion_evidence_verify', () => {
   });
 
   // reason: the re-run only happens under the authority mask (bwrap or sandbox-exec), absent on this host
-  it.skipIf(!masked)('accepts truthful exitCode 0 when daemon re-run confirms it in the role worktree', () => {
+  it.skipIf(!masked)('accepts truthful exitCode 0 when daemon re-run confirms it in the role worktree', async () => {
     const { repo, head } = makeGitRepo();
     const { daemon, task } = makeDaemon(repo, true);
 
     const out = JSON.parse(
-      dagCompleteTask(daemon, 'demo', 'dev', task.id, 'all done', {
+      await dagCompleteTask(daemon, 'demo', 'dev', task.id, 'all done', {
         headSha: head,
         checks: [{ command: 'test -f README.md', exitCode: 0, output: '' }],
       }),
@@ -266,12 +266,12 @@ describe('dagCompleteTask integration with completion_evidence_verify', () => {
     expect(out.done).toBe(task.id);
   });
 
-  it('does not re-run commands when completion_evidence_verify is false (opt-in)', () => {
+  it('does not re-run commands when completion_evidence_verify is false (opt-in)', async () => {
     const { repo, head } = makeGitRepo();
     const { daemon, task } = makeDaemon(repo, false);
 
     const out = JSON.parse(
-      dagCompleteTask(daemon, 'demo', 'dev', task.id, 'all done', {
+      await dagCompleteTask(daemon, 'demo', 'dev', task.id, 'all done', {
         headSha: head,
         checks: [{ command: 'test -f does-not-exist.txt', exitCode: 0, output: '' }],
       }),
@@ -280,7 +280,7 @@ describe('dagCompleteTask integration with completion_evidence_verify', () => {
   });
 
   // reason: the re-run only happens under the authority mask (bwrap or sandbox-exec), absent on this host
-  it.skipIf(!masked)('times out for real, even with a child still running', () => {
+  it.skipIf(!masked)('times out for real, even with a child still running', async () => {
     const { repo } = makeGitRepo();
     const { daemon } = makeDaemon(repo, true);
     const running = (daemon as unknown as { orgs: Map<string, never> }).orgs.get('demo') as never;
@@ -292,7 +292,7 @@ describe('dagCompleteTask integration with completion_evidence_verify', () => {
       cwd: repo,
     });
     const started = Date.now();
-    const res = verifyTaskEvidenceCommands(
+    const res = await verifyTaskEvidenceCommands(
       { headSha: 'abcdef1', checks: [{ command: 'sleep 20; true', exitCode: 0, output: '' }] },
       repo,
       { ...options, timeoutMs: 1_000 },
@@ -301,28 +301,28 @@ describe('dagCompleteTask integration with completion_evidence_verify', () => {
     expect(Date.now() - started).toBeLessThan(10_000);
   });
 
-  const close = (command: string, extra?: Record<string, unknown>) => {
+  const close = async (command: string, extra?: Record<string, unknown>) => {
     const { repo, head } = makeGitRepo();
     const { daemon, task } = makeDaemon(repo, true, extra);
     return JSON.parse(
-      dagCompleteTask(daemon, 'demo', 'dev', task.id, 'all done', {
+      await dagCompleteTask(daemon, 'demo', 'dev', task.id, 'all done', {
         headSha: head,
         checks: [{ command, exitCode: 0, output: '' }],
       }),
     );
   };
 
-  it('fails closed when the org switched the mask off', () => {
-    const out = close('true', { host_isolation: 'off' });
+  it('fails closed when the org switched the mask off', async () => {
+    const out = await close('true', { host_isolation: 'off' });
     expect(out.error).toContain('no authority mask');
   });
 
   // reason: the re-run only happens under the authority mask (bwrap or sandbox-exec), absent on this host
-  it.skipIf(!masked)('does not hand daemon tokens to the re-run command', () => {
+  it.skipIf(!masked)('does not hand daemon tokens to the re-run command', async () => {
     vi.stubEnv('GH_TOKEN', 'fake-token');
     vi.stubEnv('SOME_API_KEY', 'fake-key');
     try {
-      const out = close('test -z "$GH_TOKEN$SOME_API_KEY"');
+      const out = await close('test -z "$GH_TOKEN$SOME_API_KEY"');
       expect(out.done).toBeDefined();
     } finally {
       vi.unstubAllEnvs();

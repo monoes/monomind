@@ -244,7 +244,12 @@ export interface SessionOpts {
    *  machine-checkable proof — acceptance commands with their real exit
    *  codes, pinned to a commit sha. Only demanded when the org sets
    *  run_config.completion_evidence (see `requireTaskEvidence`). */
-  completeTask?: (role: string, taskId: string, result?: string, evidence?: TaskEvidence) => string;
+  completeTask?: (
+    role: string,
+    taskId: string,
+    result?: string,
+    evidence?: TaskEvidence,
+  ) => string | Promise<string>;
   /** run_config.completion_evidence: when true, org_task_done advertises the
    *  evidence argument as required. Off by default, so a role in an org that
    *  has not opted in sees a byte-identical tool description (D7: the tool

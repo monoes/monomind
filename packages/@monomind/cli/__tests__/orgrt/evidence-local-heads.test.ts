@@ -69,7 +69,7 @@ describe('localHeads', () => {
 });
 
 describe('dagCompleteTask refusal wording', () => {
-  function close(workdir: string, headSha: string, worktree?: string) {
+  async function close(workdir: string, headSha: string, worktree?: string) {
     const def = OrgDefSchema.parse({
       name: 'o',
       goal: 'g',
@@ -91,21 +91,21 @@ describe('dagCompleteTask refusal wording', () => {
     } as any;
     const daemon = { orgs: new Map([['o', running]]), root: workdir } as any;
     const ev = { headSha, ...(worktree ? { worktree } : {}), checks: [{ command: 'true', exitCode: 0 }] };
-    return JSON.parse(dagCompleteTask(daemon, 'o', 'dev', task.id, 'r', ev)).error as string;
+    return JSON.parse(await dagCompleteTask(daemon, 'o', 'dev', task.id, 'r', ev)).error as string;
   }
 
-  it('says "unknown commit (typo?)" for a sha git does not have, and "tree moved" for a real old one', () => {
+  it('says "unknown commit (typo?)" for a sha git does not have, and "tree moved" for a real old one', async () => {
     const r = repo();
     const old = git(r.wt, 'rev-parse', 'HEAD~1');
     const typo = `${r.wtSha.slice(0, 39)}${r.wtSha[39] === '0' ? '1' : '0'}`;
-    expect(close(r.main, typo, r.wt)).toMatch(/unknown commit \(typo\?\)/);
-    expect(close(r.main, typo)).toMatch(/unknown commit \(typo\?\)/);
-    expect(close(r.main, old, r.wt)).toMatch(/tree moved/);
+    expect(await close(r.main, typo, r.wt)).toMatch(/unknown commit \(typo\?\)/);
+    expect(await close(r.main, typo)).toMatch(/unknown commit \(typo\?\)/);
+    expect(await close(r.main, old, r.wt)).toMatch(/tree moved/);
   });
 
-  it('names a literal placeholder worktree path', () => {
+  it('names a literal placeholder worktree path', async () => {
     const r = repo();
-    expect(close(r.main, r.wtSha, join(r.main, '..', 'SRC'))).toMatch(/placeholder/);
+    expect(await close(r.main, r.wtSha, join(r.main, '..', 'SRC'))).toMatch(/placeholder/);
   });
 });
 
@@ -131,7 +131,7 @@ describe('a relative worktree names the repository worktree it means', () => {
     return { root, main, src, mainSha: git(main, 'rev-parse', 'HEAD'), srcSha: git(src, 'rev-parse', 'HEAD') };
   }
 
-  function close(orgRoot: string, headSha: string, worktree: string) {
+  async function close(orgRoot: string, headSha: string, worktree: string) {
     const def = OrgDefSchema.parse({
       name: 'o',
       goal: 'g',
@@ -152,36 +152,36 @@ describe('a relative worktree names the repository worktree it means', () => {
     } as any;
     const daemon = { orgs: new Map([['o', running]]), root: orgRoot } as any;
     const ev = { headSha, worktree, checks: [{ command: 'true', exitCode: 0 }] };
-    return JSON.parse(dagCompleteTask(daemon, 'o', 'dev', task.id, 'r', ev));
+    return JSON.parse(await dagCompleteTask(daemon, 'o', 'dev', task.id, 'r', ev));
   }
 
-  it('accepts the bare label, a partial path, and the path relative to ORG_ROOT', () => {
+  it('accepts the bare label, a partial path, and the path relative to ORG_ROOT', async () => {
     const r = layout();
     for (const label of ['src', 'work/src', './work/src/', '.monomind/orgs/release/work/src'])
-      expect(close(r.main, r.srcSha, label), label).toMatchObject({ done: 'task-1' });
+      expect(await close(r.main, r.srcSha, label), label).toMatchObject({ done: 'task-1' });
   });
 
-  it("pins the check to that worktree's HEAD, not to any head of the repository", () => {
+  it("pins the check to that worktree's HEAD, not to any head of the repository", async () => {
     const r = layout();
-    const out = close(r.main, r.mainSha, 'src');
+    const out = await close(r.main, r.mainSha, 'src');
     expect(out.error).toMatch(/STALE/);
     expect(out.error).toContain(`current head of ${r.src} is ${r.srcSha}`);
   });
 
-  it('refuses a label that fits more than one worktree, naming each', () => {
+  it('refuses a label that fits more than one worktree, naming each', async () => {
     const r = layout();
     const other = join(r.root, 'elsewhere', 'src');
     git(r.main, 'worktree', 'add', '-q', '-b', 'other', other);
-    const out = close(r.main, r.srcSha, 'src');
+    const out = await close(r.main, r.srcSha, 'src');
     expect(out.error).toMatch(/ambiguous/i);
     expect(out.error).toContain(r.src);
     expect(out.error).toContain(other);
-    expect(close(r.main, r.srcSha, 'work/src')).toMatchObject({ done: 'task-1' });
+    expect(await close(r.main, r.srcSha, 'work/src')).toMatchObject({ done: 'task-1' });
   });
 
-  it('still refuses a label that fits no worktree, and does not match a partial segment', () => {
+  it('still refuses a label that fits no worktree, and does not match a partial segment', async () => {
     const r = layout();
-    expect(close(r.main, r.srcSha, 'rc').error).toMatch(/is not a worktree of this repository/);
-    expect(close(r.main, r.srcSha, 'docs').error).toMatch(/is not a worktree of this repository/);
+    expect((await close(r.main, r.srcSha, 'rc')).error).toMatch(/is not a worktree of this repository/);
+    expect((await close(r.main, r.srcSha, 'docs')).error).toMatch(/is not a worktree of this repository/);
   });
 });

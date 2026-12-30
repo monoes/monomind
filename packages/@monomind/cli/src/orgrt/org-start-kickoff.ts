@@ -7,9 +7,9 @@ import type { RunningOrg } from './daemon-types.js';
 import { openTasksOf } from './idle-deadline.js';
 import {
   formatMergedMessages,
-  isRecoverableCloseReason,
   parseMergedMessages,
   type QueuedOrigin,
+  shouldReopenOnResume,
 } from './mailbox.js';
 import { readHistory } from './reporting.js';
 import type { TaskDag } from './task-dag.js';
@@ -160,7 +160,7 @@ export function prepareBossRestartRole(
   if (roleId !== bossRoleId) {
     if (
       roleState.status === 'crashed' ||
-      (roleState.mailboxClosed && !isRecoverableCloseReason(roleState.mailboxCloseReason))
+      (roleState.mailboxClosed && !shouldReopenOnResume(roleState.mailboxCloseReason))
     ) {
       return {
         roleState: {

@@ -450,7 +450,7 @@ describe('dagCompleteTask: evidence gate (run_config.completion_evidence)', () =
   it('refuses a close with no evidence, requeues the task, and re-dispatches with the reason', async () => {
     const { daemon, taskDag, task, dev, events } = setup(true);
     const out = JSON.parse(
-      dagCompleteTask(daemon, 'alpha', 'dev', task.id, 'all done, looks good'),
+      await dagCompleteTask(daemon, 'alpha', 'dev', task.id, 'all done, looks good'),
     );
 
     expect(out.error).toMatch(/evidence/i);
@@ -467,10 +467,10 @@ describe('dagCompleteTask: evidence gate (run_config.completion_evidence)', () =
     daemon.orgs.delete('alpha');
   });
 
-  it('accepts evidence pinned to the current head, and records the commands on the task', () => {
+  it('accepts evidence pinned to the current head, and records the commands on the task', async () => {
     const { daemon, sha, taskDag, task } = setup(true);
     const out = JSON.parse(
-      dagCompleteTask(daemon, 'alpha', 'dev', task.id, 'green', {
+      await dagCompleteTask(daemon, 'alpha', 'dev', task.id, 'green', {
         headSha: sha,
         checks: [{ command: 'pnpm vitest run thing.test.ts', exitCode: 0, output: '3 passed' }],
       }),
@@ -484,10 +484,10 @@ describe('dagCompleteTask: evidence gate (run_config.completion_evidence)', () =
     daemon.orgs.delete('alpha');
   });
 
-  it('accepts a check whose declared expectExit matched, and records the expectation on the task', () => {
+  it('accepts a check whose declared expectExit matched, and records the expectation on the task', async () => {
     const { daemon, sha, taskDag, task, events } = setup(true);
     const out = JSON.parse(
-      dagCompleteTask(daemon, 'alpha', 'dev', task.id, 'unset key stays unset', {
+      await dagCompleteTask(daemon, 'alpha', 'dev', task.id, 'unset key stays unset', {
         headSha: sha,
         checks: [
           {
@@ -516,10 +516,10 @@ describe('dagCompleteTask: evidence gate (run_config.completion_evidence)', () =
     daemon.orgs.delete('alpha');
   });
 
-  it('refuses expectExit on a whole test suite — the misuse that shipped in 2.15.6', () => {
+  it('refuses expectExit on a whole test suite — the misuse that shipped in 2.15.6', async () => {
     const { daemon, sha, taskDag, task, events } = setup(true);
     const out = JSON.parse(
-      dagCompleteTask(daemon, 'alpha', 'dev', task.id, 'suite is green but for one', {
+      await dagCompleteTask(daemon, 'alpha', 'dev', task.id, 'suite is green but for one', {
         headSha: sha,
         checks: [
           {
@@ -538,9 +538,9 @@ describe('dagCompleteTask: evidence gate (run_config.completion_evidence)', () =
     daemon.orgs.delete('alpha');
   });
 
-  it('emits no expect-exit audit for an ordinary exit-0 close', () => {
+  it('emits no expect-exit audit for an ordinary exit-0 close', async () => {
     const { daemon, sha, task, events } = setup(true);
-    dagCompleteTask(daemon, 'alpha', 'dev', task.id, 'green', {
+    await dagCompleteTask(daemon, 'alpha', 'dev', task.id, 'green', {
       headSha: sha,
       checks: [{ command: 'pnpm vitest run thing.test.ts', exitCode: 0 }],
     });
@@ -550,13 +550,13 @@ describe('dagCompleteTask: evidence gate (run_config.completion_evidence)', () =
 
   // THE case: evidence that passed at the sha it was gathered at, then the
   // tree moved. Nothing about the prose changes — only the commit does.
-  it('refuses evidence pinned to a STALE sha after a new commit lands', () => {
+  it('refuses evidence pinned to a STALE sha after a new commit lands', async () => {
     const { daemon, repo, sha, taskDag, task } = setup(true);
     const stale = { headSha: sha, checks: [{ command: 'pnpm test', exitCode: 0, output: 'ok' }] };
     const moved = commit(repo, 'second.txt');
     expect(moved).not.toBe(sha);
 
-    const out = JSON.parse(dagCompleteTask(daemon, 'alpha', 'dev', task.id, 'green', stale));
+    const out = JSON.parse(await dagCompleteTask(daemon, 'alpha', 'dev', task.id, 'green', stale));
 
     expect(out.error).toMatch(/stale/i);
     expect(out.error).toContain(moved);
@@ -566,9 +566,9 @@ describe('dagCompleteTask: evidence gate (run_config.completion_evidence)', () =
 
   // Upgrade safety: the same no-evidence close that is refused above closes
   // normally with the flag off, which is every existing org.
-  it('closes normally with no evidence when completion_evidence is off (the default)', () => {
+  it('closes normally with no evidence when completion_evidence is off (the default)', async () => {
     const { daemon, taskDag, task } = setup(false);
-    const out = JSON.parse(dagCompleteTask(daemon, 'alpha', 'dev', task.id, 'all done'));
+    const out = JSON.parse(await dagCompleteTask(daemon, 'alpha', 'dev', task.id, 'all done'));
     expect(out.done).toBe(task.id);
     expect(taskDag.get(task.id)?.status).toBe('done');
     daemon.orgs.delete('alpha');
@@ -590,22 +590,22 @@ describe('dagCompleteTask: evidence gate (run_config.completion_evidence)', () =
   describe('retry cap (run_config.max_evidence_attempts)', () => {
     // A real failed proof: a check that did not exit as expected. (A call with
     // no evidence at all is a formatting slip and does not count — see below.)
-    const failedCheck = (daemon: OrgDaemon, id: string, role = 'dev') =>
+    const failedCheck = async (daemon: OrgDaemon, id: string, role = 'dev') =>
       JSON.parse(
-        dagCompleteTask(daemon, 'alpha', role, id, 'trust me', {
+        await dagCompleteTask(daemon, 'alpha', role, id, 'trust me', {
           headSha: 'deadbeefdeadbeef',
           checks: [{ command: 'pnpm test', exitCode: 1, output: '1 failed' }],
         }),
       );
-    const bare = (daemon: OrgDaemon, id: string) =>
-      JSON.parse(dagCompleteTask(daemon, 'alpha', 'dev', id, 'done'));
+    const bare = async (daemon: OrgDaemon, id: string) =>
+      JSON.parse(await dagCompleteTask(daemon, 'alpha', 'dev', id, 'done'));
 
     // The release org's first run: 4 of 6 tasks lost an attempt because the
     // role's first org_task_done carried no `evidence` object at all.
     it('a call with NO evidence object is refused and requeued but does not spend an attempt', async () => {
       const { daemon, taskDag, task, dev } = setup(true, 2);
       for (let i = 0; i < 3; i++) {
-        const out = bare(daemon, task.id);
+        const out = await bare(daemon, task.id);
         expect(out.error).toMatch(/evidence/i);
         expect(out.requeued).toBe(task.id);
       }
@@ -615,7 +615,7 @@ describe('dagCompleteTask: evidence gate (run_config.completion_evidence)', () =
       expect(dev.mailbox.serialize().queue.join('\n')).toMatch(/did not count/);
 
       // A real failed check still counts.
-      expect(failedCheck(daemon, task.id).requeued).toBe(task.id);
+      expect((await failedCheck(daemon, task.id)).requeued).toBe(task.id);
       expect(taskDag.get(task.id)?.evidenceFailures).toBe(1);
       daemon.orgs.delete('alpha');
     });
@@ -623,11 +623,11 @@ describe('dagCompleteTask: evidence gate (run_config.completion_evidence)', () =
     it('escalates to the boss on the third failure instead of re-dispatching again', async () => {
       const { daemon, taskDag, task, dev, boss, events } = setup(true);
 
-      expect(failedCheck(daemon, task.id).requeued).toBe(task.id);
-      expect(failedCheck(daemon, task.id).requeued).toBe(task.id);
+      expect((await failedCheck(daemon, task.id)).requeued).toBe(task.id);
+      expect((await failedCheck(daemon, task.id)).requeued).toBe(task.id);
       expect(taskDag.get(task.id)?.status).toBe('running');
 
-      const third = failedCheck(daemon, task.id);
+      const third = await failedCheck(daemon, task.id);
       expect(third.requeued).toBeUndefined();
       expect(third.escalated).toBe(task.id);
       expect(third.attempts).toBe(3);
@@ -655,10 +655,10 @@ describe('dagCompleteTask: evidence gate (run_config.completion_evidence)', () =
 
     // A crash that reset the count would make the cap meaningless: the role
     // would get three fresh attempts after every resume.
-    it('carries the failure count through a checkpoint round-trip', () => {
+    it('carries the failure count through a checkpoint round-trip', async () => {
       const { daemon, taskDag, task, running } = setup(true);
-      failedCheck(daemon, task.id);
-      failedCheck(daemon, task.id);
+      await failedCheck(daemon, task.id);
+      await failedCheck(daemon, task.id);
       expect(taskDag.get(task.id)?.evidenceFailures).toBe(2);
 
       const checkpoint = captureCheckpoint(running);
@@ -666,19 +666,19 @@ describe('dagCompleteTask: evidence gate (run_config.completion_evidence)', () =
       expect(running.taskDag.get(task.id)?.evidenceFailures).toBe(2);
 
       // Third failure of the SAME task, counted across the restart.
-      expect(failedCheck(daemon, task.id).escalated).toBe(task.id);
+      expect((await failedCheck(daemon, task.id)).escalated).toBe(task.id);
       daemon.orgs.delete('alpha');
     });
 
-    it('counts per task, not globally', () => {
+    it('counts per task, not globally', async () => {
       const { daemon, taskDag, task } = setup(true);
       const other = taskDag.add('another thing', 'dev', []);
       taskDag.markRunning(other.id);
 
-      failedCheck(daemon, task.id);
-      failedCheck(daemon, task.id);
+      await failedCheck(daemon, task.id);
+      await failedCheck(daemon, task.id);
       // A different task is on attempt 1, not inheriting the other's two.
-      expect(failedCheck(daemon, other.id).requeued).toBe(other.id);
+      expect((await failedCheck(daemon, other.id)).requeued).toBe(other.id);
       expect(taskDag.get(other.id)?.evidenceFailures).toBe(1);
       expect(taskDag.get(other.id)?.status).not.toBe('failed');
       daemon.orgs.delete('alpha');
@@ -686,14 +686,14 @@ describe('dagCompleteTask: evidence gate (run_config.completion_evidence)', () =
 
     // Two failures then a pass must not leave the task one failure from
     // escalation for the rest of its life.
-    it('clears the count when the task is closed with accepted evidence', () => {
+    it('clears the count when the task is closed with accepted evidence', async () => {
       const { daemon, sha, taskDag, task } = setup(true);
-      failedCheck(daemon, task.id);
-      failedCheck(daemon, task.id);
+      await failedCheck(daemon, task.id);
+      await failedCheck(daemon, task.id);
       expect(taskDag.get(task.id)?.evidenceFailures).toBe(2);
 
       const out = JSON.parse(
-        dagCompleteTask(daemon, 'alpha', 'dev', task.id, 'green', {
+        await dagCompleteTask(daemon, 'alpha', 'dev', task.id, 'green', {
           headSha: sha,
           checks: [{ command: 'pnpm test', exitCode: 0 }],
         }),
@@ -710,7 +710,7 @@ describe('dagCompleteTask: evidence gate (run_config.completion_evidence)', () =
     // tool result did not say the attempt was free, so the role thought it
     // had spent its three attempts and escalated. Then a no-op close on the
     // unchanged worktree HEAD, sent properly, is accepted.
-    it('evidence written into `result` is named as such, costs no attempt, and the no-op close then succeeds', () => {
+    it('evidence written into `result` is named as such, costs no attempt, and the no-op close then succeeds', async () => {
       const { daemon, repo, sha, taskDag, task } = setup(true);
       const docs = join(tmp, 'docs');
       execFileSync('git', ['worktree', 'add', '-q', '-b', 'docs', docs], { cwd: repo });
@@ -723,7 +723,7 @@ describe('dagCompleteTask: evidence gate (run_config.completion_evidence)', () =
       };
       const swallowed = `no doc commit needed.</result>\n<parameter name="evidence">${JSON.stringify(evidence)}`;
       for (let i = 0; i < 3; i++) {
-        const out = JSON.parse(dagCompleteTask(daemon, 'alpha', 'dev', task.id, swallowed));
+        const out = JSON.parse(await dagCompleteTask(daemon, 'alpha', 'dev', task.id, swallowed));
         expect(out.error).toMatch(/inside `result`/);
         expect(out.error).toMatch(/did not count/);
         expect(out.requeued).toBe(task.id);
@@ -731,7 +731,7 @@ describe('dagCompleteTask: evidence gate (run_config.completion_evidence)', () =
       expect(taskDag.get(task.id)?.evidenceFailures).toBeFalsy();
 
       const out = JSON.parse(
-        dagCompleteTask(daemon, 'alpha', 'dev', task.id, 'no doc commit needed', evidence),
+        await dagCompleteTask(daemon, 'alpha', 'dev', task.id, 'no doc commit needed', evidence),
       );
       expect(out.done).toBe(task.id);
       expect(taskDag.get(task.id)?.status).toBe('done');
@@ -741,19 +741,19 @@ describe('dagCompleteTask: evidence gate (run_config.completion_evidence)', () =
     // A boss poking org_task_done on someone else's task is refused, but it
     // is not the assignee failing to produce evidence — it must not burn the
     // assignee's budget of attempts.
-    it('does not count a refusal aimed at a role that is not the assignee', () => {
+    it('does not count a refusal aimed at a role that is not the assignee', async () => {
       const { daemon, taskDag, task } = setup(true);
-      expect(failedCheck(daemon, task.id, 'boss').error).toMatch(/assigned to "dev"/);
-      expect(failedCheck(daemon, task.id, 'boss').error).toMatch(/assigned to "dev"/);
-      expect(failedCheck(daemon, task.id, 'boss').error).toMatch(/assigned to "dev"/);
+      expect((await failedCheck(daemon, task.id, 'boss')).error).toMatch(/assigned to "dev"/);
+      expect((await failedCheck(daemon, task.id, 'boss')).error).toMatch(/assigned to "dev"/);
+      expect((await failedCheck(daemon, task.id, 'boss')).error).toMatch(/assigned to "dev"/);
       expect(taskDag.get(task.id)?.evidenceFailures).toBeFalsy();
       expect(taskDag.get(task.id)?.status).not.toBe('failed');
       daemon.orgs.delete('alpha');
     });
 
-    it('honours a configured cap', () => {
+    it('honours a configured cap', async () => {
       const { daemon, taskDag, task } = setup(true, 1);
-      const out = failedCheck(daemon, task.id);
+      const out = await failedCheck(daemon, task.id);
       expect(out.escalated).toBe(task.id);
       expect(out.attempts).toBe(1);
       expect(taskDag.get(task.id)?.status).toBe('failed');
@@ -816,9 +816,9 @@ describe('dagCompleteTask: a resumed session cannot re-close an already-closed t
     const first = taskDag.add('ROUND1 CLI QA', 'dev', []);
     first.createdBy = 'boss';
     dispatchReadyTasks(daemon, 'alpha', running);
-    expect(JSON.parse(dagCompleteTask(daemon, 'alpha', 'dev', first.id, 'round 1 done')).done).toBe(
-      first.id,
-    );
+    expect(
+      JSON.parse(await dagCompleteTask(daemon, 'alpha', 'dev', first.id, 'round 1 done')).done,
+    ).toBe(first.id);
 
     // The evidence gap is filed as a follow-up and dispatched: the role's
     // session is resumed FOR THAT TASK, with the closed one still in context.
@@ -830,7 +830,7 @@ describe('dagCompleteTask: a resumed session cannot re-close an already-closed t
     const beforeBoss = boss.mailbox.serialize().queue.length;
 
     const out = JSON.parse(
-      dagCompleteTask(daemon, 'alpha', 'dev', first.id, 'orphan-reaping logs attached'),
+      await dagCompleteTask(daemon, 'alpha', 'dev', first.id, 'orphan-reaping logs attached'),
     );
 
     expect(out.done).toBeUndefined();
@@ -852,11 +852,11 @@ describe('dagCompleteTask: a resumed session cannot re-close an already-closed t
     const only = taskDag.add('INTEGRATION QA', 'dev', []);
     only.createdBy = 'boss';
     dispatchReadyTasks(daemon, 'alpha', running);
-    expect(JSON.parse(dagCompleteTask(daemon, 'alpha', 'dev', only.id, 'all pass')).done).toBe(
-      only.id,
-    );
+    expect(
+      JSON.parse(await dagCompleteTask(daemon, 'alpha', 'dev', only.id, 'all pass')).done,
+    ).toBe(only.id);
 
-    const out = JSON.parse(dagCompleteTask(daemon, 'alpha', 'dev', only.id, 'all pass'));
+    const out = JSON.parse(await dagCompleteTask(daemon, 'alpha', 'dev', only.id, 'all pass'));
 
     expect(out.done).toBeUndefined();
     expect(out.error).toMatch(/already done/i);
@@ -875,7 +875,7 @@ describe('dagCompleteTask: a resumed session cannot re-close an already-closed t
     dispatchReadyTasks(daemon, 'alpha', running);
 
     expect(
-      JSON.parse(dagCompleteTask(daemon, 'alpha', 'dev', followUp.id, 'gap filled')).done,
+      JSON.parse(await dagCompleteTask(daemon, 'alpha', 'dev', followUp.id, 'gap filled')).done,
     ).toBe(followUp.id);
 
     await settleDispatch();

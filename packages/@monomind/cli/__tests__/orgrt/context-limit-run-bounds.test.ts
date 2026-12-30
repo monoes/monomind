@@ -207,7 +207,7 @@ describe('role-run context-overflow counter, reset rules, and retry caps', () =>
         },
       );
       const refused = JSON.parse(
-        dagCompleteTask(daemon, 'alpha', 'worker', 'task-nonexistent', 'nope'),
+        await dagCompleteTask(daemon, 'alpha', 'worker', 'task-nonexistent', 'nope'),
       );
       expect(refused.error).toBeDefined();
       await daemon.deliver('alpha', 'boss', 'worker', `new-${round}`, `fresh-mail-${round}`);
@@ -308,7 +308,7 @@ describe('role-run context-overflow counter, reset rules, and retry caps', () =>
         { timeout: 3_000 },
       );
 
-      const done = JSON.parse(dagCompleteTask(daemon, 'alpha', 'worker', t.id, 'completed'));
+      const done = JSON.parse(await dagCompleteTask(daemon, 'alpha', 'worker', t.id, 'completed'));
       expect(done.done).toBe(t.id);
       expect(running.agents.get('worker')?.status).toBe('running');
     }
@@ -384,7 +384,7 @@ describe('role-run context-overflow counter, reset rules, and retry caps', () =>
       await daemon.deliver('alpha', 'boss', 'worker', `ok-${round}`, `resume-${round}`);
       await vi.waitFor(() => expect(completedWorkerTurns).toBe(beforePing + 1), { timeout: 3_000 });
 
-      const done = JSON.parse(dagCompleteTask(daemon, 'alpha', 'worker', t.id, 'completed'));
+      const done = JSON.parse(await dagCompleteTask(daemon, 'alpha', 'worker', t.id, 'completed'));
       expect(done.done).toBe(t.id);
     }
 

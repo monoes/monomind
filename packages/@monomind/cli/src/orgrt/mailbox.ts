@@ -3,63 +3,32 @@ import {
   DEFAULT_MERGE_MAX_CHARS,
   formatMergedEntries,
   formatMergedMessages,
+  isRecoverableCloseReason,
   type MergeableEntry,
+  type OrgUserMessage,
   parseMergedMessages,
   type QueuedOrigin,
   renderMergedEntries,
+  RESPAWN_STUCK_CLOSE_REASON,
   restoreEntries,
   type SerializedMailbox,
+  type StreamOptions,
   serializeOrigins,
+  shouldReopenOnResume,
   UnconfirmedDeliveries,
 } from './mailbox-merge.js';
 
-export { DEFAULT_MERGE_MAX_CHARS, formatMergedMessages, parseMergedMessages, type QueuedOrigin };
-
-/** Shape the SDK expects for streaming-input user messages. */
-export interface OrgUserMessage {
-  type: 'user';
-  uuid: string;
-  message: { role: 'user'; content: string };
-  parent_tool_use_id: null;
-  session_id: string;
-}
-
-/** close() reasons that mean "paused, not dead" — the underlying condition
- *  (a budget cap) can be raised by an operator, unlike a crash/terminal
- *  close. Checked before re-closing a checkpointed mailbox on resume: a
- *  mailbox checkpointed with one of these reasons is left open instead of
- *  being re-closed, or the idle watchdog's "raise the budget and resume
- *  from checkpoint" remedy would silently do nothing — nothing in this
- *  codebase ever reopens a closed mailbox otherwise. The only production
- *  resume path is daemon.ts's inline spawnRole logic (where `new Mailbox()`
- *  is constructed for a role with a roleCheckpoint); checkpoint.ts's
- *  mergeCheckpoint() applies the same check but isn't currently called
- *  outside tests — keep both in sync if either changes. */
-const BUDGET_CLOSE_REASONS = new Set(['token-budget', 'usd-budget']);
-export function isRecoverableCloseReason(reason: string | undefined): boolean {
-  return reason !== undefined && BUDGET_CLOSE_REASONS.has(reason);
-}
-
-/** ADR-O001 D3 — optional stream boundaries. Omitted = the pre-D3 stream. */
-export interface StreamOptions {
-  /** End the stream before yielding a message this rejects (not the first). */
-  stopBefore?: (next: string) => boolean;
-  /** End the stream after this long with an empty queue. */
-  idleExitMs?: number;
-  /** Called just before each message is handed to the runner. */
-  onYield?: (content: string, meta: { hasNewMail: boolean; uuid: string }) => void;
-  /** Merge already-queued mergeable messages into one delivery (role-scoped sessions). */
-  mergeQueued?: boolean;
-  /** Maximum characters in a merged delivery (default DEFAULT_MERGE_MAX_CHARS). */
-  mergeMaxChars?: number;
-  /** Optional tighter character budget for the first delivery of a fresh session
-   *  so a pending rotation digest and notes still fit within MAX_PACKET_CHARS. */
-  firstMergeMaxChars?: number;
-  /** Optional per-part admission predicate during merging: given the parts
-   *  already selected for this batch and the next candidate, return false to
-   *  leave the candidate queued for a later turn. */
-  canMergeNext?: (accepted: readonly string[], next: string) => boolean;
-}
+export {
+  DEFAULT_MERGE_MAX_CHARS,
+  formatMergedMessages,
+  isRecoverableCloseReason,
+  type OrgUserMessage,
+  parseMergedMessages,
+  type QueuedOrigin,
+  RESPAWN_STUCK_CLOSE_REASON,
+  type StreamOptions,
+  shouldReopenOnResume,
+};
 
 /**
  * Async message queue feeding one persistent SDK session.
@@ -104,6 +73,11 @@ export class Mailbox {
   /** #331: the runner is inside a turn — from a yield (or runner activity)
    *  until its result. See observeTurn(). */
   private turnLive = false;
+  /** Called when push() or prepend() drops a queued message because MAX_QUEUE is full. */
+  onOverflow?: (dropped: string) => void;
+  /** One-shot notice attached onto the next yielded delivery without occupying a queue slot. */
+  private nextNotice?: string;
+  private inFlightNotice?: string;
 
   /** The role has nothing to process: it is parked waiting for mail, either
    *  inside stream() between turns or in waitForMessage() with its process
@@ -147,6 +121,13 @@ export class Mailbox {
     return this.consumedReal;
   }
 
+  /** Attach a one-shot notice onto the next yielded message without consuming a
+   *  queue slot or creating a separate untagged turn. */
+  attachNextNotice(notice: string): void {
+    if (this.closed || !notice) return;
+    this.nextNotice = this.nextNotice ? `${this.nextNotice}\n\n${notice}` : notice;
+  }
+
   /** Place messages at the front of the queue in the given order. */
   prepend(texts: readonly string[], opts?: { resentAssignment?: boolean }): void {
     if (this.closed || texts.length === 0) return;
@@ -155,7 +136,10 @@ export class Mailbox {
         opts?.resentAssignment ? { text, resentAssignment: true } : { text },
       ),
     );
-    if (this.queue.length > Mailbox.MAX_QUEUE) this.queue.length = Mailbox.MAX_QUEUE;
+    if (this.queue.length > Mailbox.MAX_QUEUE) {
+      const dropped = this.queue.splice(Mailbox.MAX_QUEUE);
+      for (const entry of dropped) this.onOverflow?.(entry.text);
+    }
     this.wake?.();
     this.wake = null;
   }
@@ -172,8 +156,9 @@ export class Mailbox {
     // keepWhenClosed: held unread for the checkpoint a coordinator restart reads.
     if (this.closed && !opts?.keepWhenClosed) return;
     if (this.queue.length >= Mailbox.MAX_QUEUE) {
-      this.queue.shift();
+      const dropped = this.queue.shift();
       if (this.splitRemaining > 0) this.splitRemaining--;
+      if (dropped) this.onOverflow?.(dropped.text);
     }
     this.queue.push({
       text,
@@ -293,6 +278,7 @@ export class Mailbox {
    *  it is: it counts as processed once the runner asks for the next. */
   confirmTurnProcessed(): void {
     this.unconfirmed.confirm();
+    this.inFlightNotice = undefined;
   }
 
   /**
@@ -314,6 +300,7 @@ export class Mailbox {
     // belonged to a now-dead generator and reclaimInFlight() (called from the
     // crash-retry path, if at all) already had its chance to act on it.
     this.inFlight = null;
+    this.inFlightNotice = undefined;
     this.unconfirmed.clear();
     this.parked = false;
     this.turnLive = false;
@@ -339,7 +326,12 @@ export class Mailbox {
           if (!e.text.startsWith(Mailbox.CONTINUE_PREFIX)) this.consumedReal++;
         }
         this.inFlight = entries;
-        const content = entries.length === 1 ? entries[0].text : formatMergedEntries(entries);
+        let content = entries.length === 1 ? entries[0].text : formatMergedEntries(entries);
+        if (this.nextNotice) {
+          this.inFlightNotice = this.nextNotice;
+          this.nextNotice = undefined;
+          content = `${content}\n\n${this.inFlightNotice}`;
+        }
         const hasNewMail = entries.some(
           (e) =>
             !e.resentAssignment &&
@@ -362,6 +354,7 @@ export class Mailbox {
         // which only happens once it's done with this one — proof the prior
         // turn completed rather than the session dying mid-processing.
         this.inFlight = null;
+        this.inFlightNotice = undefined;
         if (this.draining) return;
       }
       if (this.closed || gen !== this.generation || this.draining) return;
@@ -452,6 +445,12 @@ export class Mailbox {
     if (!parts.length) return 0;
     this.unconfirmed.clear();
     this.inFlight = null;
+    if (this.inFlightNotice) {
+      this.nextNotice = this.nextNotice
+        ? `${this.inFlightNotice}\n\n${this.nextNotice}`
+        : this.inFlightNotice;
+      this.inFlightNotice = undefined;
+    }
     this.queue.unshift(...parts);
     // A merged batch that failed once is delivered one message at a time
     // afterwards so one bad message cannot take the others down or loop.
@@ -489,6 +488,7 @@ export class Mailbox {
     this.generation = 0;
     this.wake = null;
     this.inFlight = null;
+    this.inFlightNotice = undefined;
     this.unconfirmed.clear();
     this.splitRemaining = 0;
   }

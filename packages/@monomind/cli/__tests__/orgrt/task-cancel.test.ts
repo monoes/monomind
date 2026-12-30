@@ -124,13 +124,13 @@ describe('dagCancelTask tells the assignee', () => {
     expect(events.find((x) => x.reason === 'task-cancel-notified')).toBeUndefined();
   });
 
-  it('org_task_done on the cancelled task is refused as cancelled, not as reported long ago', () => {
+  it('org_task_done on the cancelled task is refused as cancelled, not as reported long ago', async () => {
     const { daemon, taskDag } = org();
     const t = taskDag.add('FIX r4', 'fixer', []);
     const next = taskDag.add('DOCS r1', 'fixer', []);
     dagCancelTask(daemon, 'x', 'captain', t.id, 'pre-existing in 2.16.1');
 
-    const out = JSON.parse(dagCompleteTask(daemon, 'x', 'fixer', t.id, 'fixed in fdcea48c1'));
+    const out = JSON.parse(await dagCompleteTask(daemon, 'x', 'fixer', t.id, 'fixed in fdcea48c1'));
 
     expect(out.done).toBeUndefined();
     expect(out.error).toMatch(/was cancelled \(pre-existing in 2\.16\.1\)/);

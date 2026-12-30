@@ -62,7 +62,7 @@ describe('D6 org_review', () => {
     const created = JSON.parse(daemon.dagCreateTask('alpha', 'boss', 'Make a equal 2', 'dev', []));
     const taskId: string = created.id ?? created.taskId;
     daemon.orgs.get('alpha')!.taskDag!.recordEvidenceFailure(taskId);
-    daemon.dagCompleteTask('alpha', 'dev', taskId, 'MY-REASONING: I chose 2 because the reviewer will like it', {
+    await daemon.dagCompleteTask('alpha', 'dev', taskId, 'MY-REASONING: I chose 2 because the reviewer will like it', {
       headSha: sha,
       checks: [{ command: 'pnpm test', exitCode: 0, output: 'OUTPUT-12-passed' }],
     });

@@ -190,6 +190,9 @@ export interface RunningOrg {
    *  `this.orgs`. Read by the role loop so a planned stop is logged with one stable
    *  wording instead of whichever abort string the SDK produced. */
   closedBy?: string;
+  /** Aborted by stopOrg when teardown begins, cancelling in-flight daemon work
+   *  (e.g. async completion evidence verification) within stopWaitMs. */
+  stopAbort?: AbortController;
   /** True once this specific run has already scheduled a boss restart or terminal stop. */
   bossRestartScheduled?: boolean;
   /** Failed Write/Edit calls per role, for completion gating (write-ledger.ts). */

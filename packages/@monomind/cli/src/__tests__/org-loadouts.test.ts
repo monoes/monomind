@@ -453,7 +453,9 @@ describe('dispatch uses the recorded loadout; re-dispatch never re-selects', () 
       checks: [{ command: 'pnpm test', exitCode: 1 }],
     };
     for (let i = 0; i < 2; i++) {
-      const r = JSON.parse(dagCompleteTask(daemon, 'acme', 'dev', task.id, 'trust me', failing));
+      const r = JSON.parse(
+        await dagCompleteTask(daemon, 'acme', 'dev', task.id, 'trust me', failing),
+      );
       expect(r.requeued).toBe(task.id);
       expect(running.taskDag?.get(task.id)?.loadout).toBe('implement');
     }
@@ -466,7 +468,7 @@ describe('dispatch uses the recorded loadout; re-dispatch never re-selects', () 
 
     // Third failure escalates — still recorded against the same loadout.
     expect(
-      JSON.parse(dagCompleteTask(daemon, 'acme', 'dev', task.id, 'x', failing)).escalated,
+      JSON.parse(await dagCompleteTask(daemon, 'acme', 'dev', task.id, 'x', failing)).escalated,
     ).toBe(task.id);
     expect(running.taskDag?.get(task.id)?.loadout).toBe('implement');
     await settleDispatch();

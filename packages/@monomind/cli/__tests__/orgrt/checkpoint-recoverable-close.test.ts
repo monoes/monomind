@@ -66,6 +66,13 @@ describe('mergeCheckpoint — recoverable vs. terminal mailbox close on resume',
     expect(mailbox.isClosed).toBe(false);
   });
 
+  it('leaves the mailbox OPEN when checkpointed closed for respawn-stuck', () => {
+    const mailbox = new Mailbox();
+    const org = stubOrg(mailbox);
+    mergeCheckpoint(org, checkpoint(roleCheckpoint({ mailboxCloseReason: 'respawn-stuck' })));
+    expect(mailbox.isClosed).toBe(false);
+  });
+
   it('still re-closes the mailbox for a plain (reasonless) close — a genuine crash/terminal stop', () => {
     const mailbox = new Mailbox();
     const org = stubOrg(mailbox);

@@ -253,6 +253,8 @@ Routes `org_send` tool calls:
 - That checkpoint is written at org start, role respawn, a deferred spawn, stop, by the in-process crash handler, and every 60 seconds while the org runs (`startPeriodicCheckpoint` in [`org-state-file.ts`](packages/@monomind/cli/src/orgrt/org-state-file.ts)); `org replay` leaves an existing checkpoint untouched unless `--overwrite-checkpoint` is passed, see [`org replay`](../commands/org.md#replay). After a hard kill (SIGKILL, OOM, power loss) `--resume` restores the state of the last write, so at most about a minute of task progress is lost.
 - Validates TTL (24h) and checksum before applying.
 
+**At-least-once execution on resume.** Delivery and tool execution across a crash or hard-kill resume are **at-least-once**, not exactly-once. Any tool call that ran after the last checkpoint write may already have produced side effects (files written, commands run, external requests sent) that are not rolled back when `--resume` restores the earlier checkpoint. To help roles avoid blindly repeating work, resume reads `bus.jsonl` for allowed tool calls recorded after `checkpoint.updated` and prepends a `[system:resume-replay-notice]` message to each affected role listing those calls and their recorded outcome (`[ok]`, `[error]`, or `[outcome unrecorded]`) so the role can verify state before repeating them ([`resume-post-checkpoint.ts`](packages/@monomind/cli/src/orgrt/resume-post-checkpoint.ts)).
+
 ---
 
 ### 4.6 Concurrency, liveness and workspace hygiene

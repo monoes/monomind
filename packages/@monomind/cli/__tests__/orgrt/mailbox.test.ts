@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { mkdtempSync } from '../../src/__tests__/tmp-track.js';
+import { OrgDaemon } from '../../src/orgrt/daemon.js';
 import { Mailbox } from '../../src/orgrt/mailbox.js';
+import { OrgDefSchema } from '../../src/orgrt/types.js';
 
 describe('Mailbox', () => {
   it('yields pushed messages in order as SDK user messages', async () => {
@@ -183,6 +189,21 @@ describe('reclaimInFlight (#203: crash-retry parking the session forever)', () =
     mb.reclaimInFlight();
     expect(mb.consumedRealCount).toBe(0); // still 0 — nothing to undo
   });
+
+  it('reclaimInFlight and serialize still work after close() for stuck-respawn retries', async () => {
+    const mb = new Mailbox();
+    mb.push('in-flight-before-stuck');
+    const gen1 = mb.stream('s1');
+    const pulled = await gen1.next();
+    expect(pulled.value.message.content).toBe('in-flight-before-stuck');
+    mb.close('respawn-stuck');
+    expect(mb.isClosed).toBe(true);
+    expect(mb.reclaimInFlight()).toBe(1);
+    const snap = mb.serialize();
+    expect(snap.closed).toBe(true);
+    expect(snap.closeReason).toBe('respawn-stuck');
+    expect(snap.queue).toEqual(['in-flight-before-stuck']);
+  });
 });
 
 describe('closeReason (#205: budget-exhausted boss vs. genuinely unreachable)', () => {
@@ -240,5 +261,73 @@ describe('closeReason (#205: budget-exhausted boss vs. genuinely unreachable)', 
     mb.close('token-budget');
     mb.close('usd-budget');
     expect(mb.closeReason).toBe('token-budget');
+  });
+});
+
+describe('mailbox overflow reporting (ORG-9)', () => {
+  it('invokes onOverflow once when pushing 501 messages and drops the oldest message', () => {
+    const mb = new Mailbox();
+    const dropped: string[] = [];
+    mb.onOverflow = (msg) => dropped.push(msg);
+    for (let i = 1; i <= 500; i++) mb.push(`msg-${i}`);
+    expect(dropped).toHaveLength(0);
+    mb.push('msg-501');
+    expect(dropped).toEqual(['msg-1']);
+    expect(mb.queuedCount).toBe(500);
+    expect(mb.peek()).toBe('msg-2');
+  });
+
+  it('invokes onOverflow when prepend truncates queued messages past MAX_QUEUE', () => {
+    const mb = new Mailbox();
+    const dropped: string[] = [];
+    mb.onOverflow = (msg) => dropped.push(msg);
+    for (let i = 1; i <= 500; i++) mb.push(`msg-${i}`);
+    expect(dropped).toHaveLength(0);
+    mb.prepend(['urgent-notice']);
+    expect(dropped).toEqual(['msg-500']);
+    expect(mb.queuedCount).toBe(500);
+    expect(mb.peek()).toBe('urgent-notice');
+  });
+
+  it('emits one mailbox-overflow audit event with the role id when 501 messages are pushed to a role', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'orgrt-overflow-'));
+    mkdirSync(join(root, '.monomind', 'orgs'), { recursive: true });
+    try {
+      const def = OrgDefSchema.parse({
+        name: 'overflow-org',
+        roles: [{ id: 'boss' }, { id: 'worker', reports_to: 'boss' }],
+        run_config: { idle_minutes: 0 },
+      });
+      writeFileSync(join(root, '.monomind', 'orgs', 'overflow-org.json'), JSON.stringify(def));
+      const fakeRunner = {
+        run: async function* (args: any) {
+          // Hold open without pulling from prompt so pushed messages accumulate in the mailbox queue.
+          await new Promise<void>((resolve) => {
+            args.signal?.addEventListener('abort', () => resolve(), { once: true });
+          });
+        },
+      };
+      const daemon = new OrgDaemon(root, {
+        stopWaitMs: 100,
+        crossProcess: false,
+        forward: false,
+        runner: fakeRunner as any,
+      });
+      const running = await daemon.startOrg('overflow-org');
+      const overflows: Array<{ from?: string; reason?: string; data?: Record<string, unknown> }> = [];
+      running.bus.subscribe((e) => {
+        if (e.type === 'audit' && e.reason === 'mailbox-overflow') overflows.push(e);
+      });
+      const mb = running.agents.get('boss')!.mailbox;
+      // Drain kickoff so we start from an empty queue, then push 501 messages.
+      mb.beginDrain();
+      for (let i = 1; i <= 501; i++) mb.push(`m-${i}`);
+      expect(overflows).toHaveLength(1);
+      expect(overflows[0].from).toBe('boss');
+      expect(overflows[0].data?.roleId).toBe('boss');
+      await daemon.stopOrg('overflow-org');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
