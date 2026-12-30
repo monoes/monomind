@@ -6,7 +6,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Changed
 
-- The dashboard and Monograph HTML graph views are now self-contained with zero CDN scripts or Google Fonts, escape `<` as `\u003c` in embedded graph JSON, and send a strict `Content-Security-Policy` on `/` and `/v2`.
+- The dashboard and Monograph HTML graph views now ship `vis-network` 9.1.9, `sigma` 2.4.0, `graphology` 0.25.4, and `gsap` 3 inside the package (inlined or served locally) with zero CDN scripts or Google Fonts, and escape `<` as `\u003c` in embedded graph JSON.
 - **`monomind status` reports the project**: MCP config, code graph, memory, orgs and how many items wait for you, instead of `Monomind [STOPPED]` with empty tables. `--format json` keeps its fields and adds `project`. (0bf73d8dc)
 - **`org run --dry-run` prints a short preflight**: signature, validation warnings, runtime and model per role, estimated cost and what will wait for approval. `--prompts` prints the full prompts, which it showed before. (2030a865b)
 - A role that takes its next message gets everything already queued for it as one delivery, so a coordinator wakes less often. Nothing is merged for task-scoped sessions, and a batch whose turn fails goes back and is delivered one message at a time. Claude roles still get most mail that arrives during a turn singly. (d08c12cda, 818105efb)
@@ -20,7 +20,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Added
 
-- Waiting human-input questions now show in the dashboard's top alerts rail on every view, prefix the browser tab title with `(n)`, notify when the count rises, and move the Human Input nav link directly under Now.
+- Waiting human-input questions now show in the dashboard's top alerts rail on every view (while keeping other rail alerts hidden), update live via the always-on SSE stream even while staying on Now, prefix the browser tab title with `(n)`, notify when the count rises, and move the Human Input nav link directly under Now.
 - `monomind org pending` lists everything in the project that waits for you, with the command that resolves each item. `--format json` is available. (14ecd3682)
 - A system notification when an org opens a blocking question, and one more before the wait ends. It never contains the question. `MONOMIND_ORG_NOTIFY=off` turns it off and `MONOMIND_ORG_NOTIFY_CMD` names your own command. (d6ed5b76e)
 - When the coordinator reaches its budget, the org asks you at once whether to raise it. (fab0ed2d0)
