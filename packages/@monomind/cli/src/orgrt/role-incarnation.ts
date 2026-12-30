@@ -115,6 +115,15 @@ export function spawnRoleIncarnation(
     }
   }
   const mailbox = new Mailbox();
+  mailbox.onOverflow = (dropped) => {
+    bus.emit({
+      type: 'audit',
+      from: role.id,
+      reason: 'mailbox-overflow',
+      msg: `mailbox for "${role.id}" overflowed — dropped oldest queued message`,
+      data: { roleId: role.id, droppedPreview: dropped.slice(0, 120) },
+    });
+  };
   if (roleCheckpoint?.mailboxQueue?.length) {
     restoreMailboxQueue({ mailbox } as any, roleCheckpoint.mailboxQueue, opts.mailboxOrigins);
   }

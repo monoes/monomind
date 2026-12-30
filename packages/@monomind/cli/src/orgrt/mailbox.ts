@@ -104,6 +104,8 @@ export class Mailbox {
   /** #331: the runner is inside a turn — from a yield (or runner activity)
    *  until its result. See observeTurn(). */
   private turnLive = false;
+  /** Called when push() drops the oldest queued message because MAX_QUEUE is full. */
+  onOverflow?: (dropped: string) => void;
 
   /** The role has nothing to process: it is parked waiting for mail, either
    *  inside stream() between turns or in waitForMessage() with its process
@@ -172,8 +174,9 @@ export class Mailbox {
     // keepWhenClosed: held unread for the checkpoint a coordinator restart reads.
     if (this.closed && !opts?.keepWhenClosed) return;
     if (this.queue.length >= Mailbox.MAX_QUEUE) {
-      this.queue.shift();
+      const dropped = this.queue.shift();
       if (this.splitRemaining > 0) this.splitRemaining--;
+      if (dropped) this.onOverflow?.(dropped.text);
     }
     this.queue.push({
       text,

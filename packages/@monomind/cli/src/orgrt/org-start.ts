@@ -32,6 +32,7 @@ import {
 } from './org-start-kickoff.js';
 import * as startSteps from './org-start-steps.js';
 import { releaseHeldReleaseLock } from './release-guard.js';
+import { applyPostCheckpointNotices, buildPostCheckpointNotices } from './resume-post-checkpoint.js';
 import { mergeEffectiveRoleConfig, type RoleOverrides } from './role-slot.js';
 import { sweepStaleRoleTmpdirs } from './role-tmpdir.js';
 import { runStartMs } from './run-start.js';
@@ -309,6 +310,10 @@ async function startOrgInner(
   // Extracted so a role that fails its gate check can be spawned later by
   // scheduleDeferredSpawn() once resources free up, without re-running the
   // gate logic or duplicating the session-wiring below.
+  const replayNotices =
+    options?.resume && checkpoint && !options?.bossRestart
+      ? buildPostCheckpointNotices(dir, checkpoint)
+      : undefined;
   const spawnRole = (
     role: OrgRole,
     roleCheckpoint?: RoleCheckpoint,
@@ -355,6 +360,7 @@ async function startOrgInner(
       queuedDuringSwap: roleCheckpoint?.queuedDuringSwap ?? [],
       retiredUsage: roleCheckpoint?.retiredUsage ?? { tokens: 0, costUsd: 0 },
     });
+    if (replayNotices && running.pendingRoles) applyPostCheckpointNotices(running, replayNotices, role.id);
   };
 
   const restartOrigins = options?.bossRestart
@@ -471,6 +477,7 @@ async function startOrgInner(
     resume: options?.resume,
     bossRestart: options?.bossRestart,
   });
+  if (replayNotices) applyPostCheckpointNotices(running, replayNotices);
   daemon.persistState(name, 'running', run);
   daemon.checkpointTimers.set(name, startCheckpoints(daemon, name, running));
 
