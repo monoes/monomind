@@ -1,4 +1,7 @@
 import type { MonographEdge, MonographNode } from '../types.js';
+import { inlineScript, loadVendorScript } from './vendor.js';
+
+const safeJson = (value: unknown): string => JSON.stringify(value).replace(/</g, '\\u003c');
 
 const MAX_NODES = 2000;
 
@@ -154,7 +157,7 @@ export function toHtml(nodes: MonographNode[], edges: MonographEdge[]): string {
 <title>Monograph — Knowledge Graph</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Azeret+Mono:wght@400;500&family=Syne:wght@600;700&display=swap" rel="stylesheet">
-<script src="https://unpkg.com/vis-network@9.1.9/standalone/umd/vis-network.min.js"></script>
+<script>${inlineScript(loadVendorScript('vis-network.min.js'))}</script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
 :root{
@@ -327,9 +330,9 @@ html,body{width:100%;height:100%;background:var(--bg);color:var(--text);overflow
 <div id="hint">Scroll: zoom · Drag: pan · Click: inspect · Ctrl+click: multi-select</div>
 
 <script>
-const ALL_NODES = ${JSON.stringify(visNodes)};
-const ALL_EDGES = ${JSON.stringify(visEdges)};
-const RELATION_COLORS = ${JSON.stringify(RELATION_COLORS)};
+const ALL_NODES = ${safeJson(visNodes)};
+const ALL_EDGES = ${safeJson(visEdges)};
+const RELATION_COLORS = ${safeJson(RELATION_COLORS)};
 
 const nodesDS = new vis.DataSet(ALL_NODES);
 const edgesDS = new vis.DataSet(ALL_EDGES);

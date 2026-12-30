@@ -1,6 +1,9 @@
 import path from 'node:path';
 import { monomindDir } from '../utils/setup-dir.mjs';
 import fs from './project-fs.mjs';
+import { loadUiVendorScript, safeInlineScript } from './vendor-assets.mjs';
+
+const safeJson = (value) => JSON.stringify(value).replace(/</g, '\\u003c');
 
 // The graph database is data read from a project: opened read-only, with the
 // functions its own views and triggers may call limited to harmless ones.
@@ -108,7 +111,7 @@ export async function handleMonographHtmlRoutes(req, res, url, corsOrigin, ctx) 
             '#9C755F',
             '#BAB0AC',
           ];
-          const nodesJson = JSON.stringify(
+          const nodesJson = safeJson(
             topNodes.map((n, i) => {
               const d = degree.get(n.id) || 1;
               const c =
@@ -125,16 +128,18 @@ export async function handleMonographHtmlRoutes(req, res, url, corsOrigin, ctx) 
               };
             }),
           );
-          const edgesJson = JSON.stringify(
+          const edgesJson = safeJson(
             filteredEdges.map((e, i) => ({
               id: `e${i}`,
               source: e.source_id,
               target: e.target_id,
             })),
           );
+          const sigmaJs = safeInlineScript(loadUiVendorScript('sigma.min.js'));
+          const graphologyJs = safeInlineScript(loadUiVendorScript('graphology.umd.min.js'));
           html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Monograph</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/sigma.js/2.4.0/sigma.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/graphology/0.25.4/graphology.umd.min.js"></script>
+<script>${sigmaJs}</script>
+<script>${graphologyJs}</script>
 <style>*{margin:0;padding:0}body{background:#0f0f1a;overflow:hidden}#g{width:100vw;height:100vh}</style></head>
 <body><div id="g"></div><script>
 const g=new graphology.Graph();

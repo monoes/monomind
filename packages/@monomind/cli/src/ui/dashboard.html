@@ -522,8 +522,8 @@ html, body { height: 100%; background: var(--bg); color: var(--text-hi); font-fa
 .av2-msg  { color: var(--text-lo); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ── alerts rail ─────────────────────────────────────────── */
-#alerts-rail { display: none; }
-#alerts-rail.has-alerts { display: none; }
+#alerts-rail { display: none; flex-shrink: 0; border-bottom: 1px solid var(--border); padding: 0 16px; min-height: 36px; flex-direction: row; gap: 8px; align-items: center; overflow-x: auto; }
+#alerts-rail.has-alerts { display: flex; }
 .alert-item { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; padding: 4px 10px; border-radius: 10px; cursor: default; white-space: nowrap; user-select: none; }
 .alert-item:hover .al-x { opacity: 1; }
 .alert-warn { background: oklch(72% 0.18 75 / 0.1); color: oklch(78% 0.18 75); border: 1px solid oklch(72% 0.18 75 / 0.25); }
@@ -1490,7 +1490,7 @@ textarea.sess-note-input:focus { border-color:var(--accent); }
 }
 @media (max-width: 760px) and (prefers-reduced-motion: reduce) { #sidebar { transition: none; } }
 </style>
-<script src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="/vendor/gsap.min.js"></script>
 </head>
 <body>
 <div id="app">
@@ -1505,6 +1505,10 @@ textarea.sess-note-input:focus { border-color:var(--accent); }
     <div class="nav-sect">
       <div class="nav-item active" data-view="now" role="button" tabindex="0" aria-current="page">
         <span class="ico">◉</span><span class="lbl">Now</span>
+      </div>
+      <div class="nav-item" data-view="humaninput" role="button" tabindex="0" title="Questions, approvals and decision gates waiting on you, across all orgs">
+        <span class="ico">❓</span><span class="lbl">Human Input</span>
+        <span class="bdg" id="bdg-humaninput">—</span>
       </div>
       <div class="nav-item" data-view="projects" role="button" tabindex="0">
         <span class="ico">⊞</span><span class="lbl">Projects</span>
@@ -1556,10 +1560,6 @@ textarea.sess-note-input:focus { border-color:var(--accent); }
         </div>
         <div class="nav-item" data-view="global-tokens" role="button" tabindex="0" title="Token usage across all projects">
           <span class="ico">$</span><span class="lbl">Global Tokens</span>
-        </div>
-        <div class="nav-item" data-view="humaninput" role="button" tabindex="0" title="Questions, approvals and decision gates waiting on you, across all orgs">
-          <span class="ico">❓</span><span class="lbl">Human Input</span>
-          <span class="bdg" id="bdg-humaninput">—</span>
         </div>
         <div class="nav-item" data-view="global-orgs" role="button" tabindex="0" title="All orgs across all projects">
           <span class="ico">⬡</span><span class="lbl">All Orgs</span>
@@ -2459,7 +2459,7 @@ let viewRendered = {};
 let userScrolled = false;
 let selectedEntryId = null;
 const dismissedAlerts = new Set();
-const alertState = { todayCost: 0, todayCostIncomplete: false, monthCost: 0, monthCostIncomplete: false, errorCount: 0, longLoops: [], anomaly: null, budgetAlert: null, budgetCls: 'alert-warn', budgetId: 'budget-alert' };
+const alertState = { todayCost: 0, todayCostIncomplete: false, monthCost: 0, monthCostIncomplete: false, errorCount: 0, longLoops: [], anomaly: null, budgetAlert: null, budgetCls: 'alert-warn', budgetId: 'budget-alert', waiting: { count: 0, blocking: 0, newestId: '' } };
 let feedTimeFilter = 'all';
 let cmdFocusIdx = 0;
 let cmdItems = [];
@@ -2527,7 +2527,8 @@ function switchView(v, { updateHash = true } = {}) {
   document.getElementById('view-title').textContent = titles[v] || v;
   const PROJECT = DIR ? shortPath(DIR) : 'monomind';
   const VIEW_LABELS = { now: 'Now', sessions: 'Sessions', projects: 'Projects', tokens: 'Tokens', memory: 'Memory', orgs: 'Orgs', monograph: 'Monograph', global: 'Global Feed', 'global-docs': 'Documents', 'global-tokens': 'Global Tokens', 'global-orgs': 'All Orgs', humaninput: 'Human Input', health: 'Health', mesh: 'Mesh' };
-  document.title = `monomind · ${PROJECT} · ${VIEW_LABELS[v] || v}`;
+  const baseTitle = `monomind · ${PROJECT} · ${VIEW_LABELS[v] || v}`;
+  document.title = alertState.waiting?.count > 0 ? `(${alertState.waiting.count}) ${baseTitle}` : baseTitle;
   if (updateHash) _pushHash();
   // Projects always re-fetches so onclick paths in cards stay current
   if (v === 'projects') { renderProjects(); return; }
@@ -3173,30 +3174,47 @@ function buildSparkline() {
 }
 
 // ── alerts rail ────────────────────────────────────────────
+function _onAlertRailClick(e) {
+  const dismissBtn = e.target?.closest?.('.al-x');
+  if (dismissBtn) {
+    e.stopPropagation?.();
+    const item = dismissBtn.closest?.('[data-alert-id]');
+    const id = item?.dataset?.alertId ?? item?.getAttribute?.('data-alert-id');
+    if (id) _dismissAlert(id);
+    return;
+  }
+  const item = e.target?.closest?.('.alert-item[data-alert-action]');
+  if (!item) return;
+  const act = item.dataset?.alertAction ?? item.getAttribute?.('data-alert-action');
+  if (act === 'humaninput') switchView('humaninput');
+  else if (act === 'errors') _jumpToErrors();
+}
+
 function updateAlerts() {
   const rail = document.getElementById('alerts-rail');
+  if (!rail) return;
+  if (rail.addEventListener && !rail._alertClickBound) {
+    rail._alertClickBound = true;
+    rail.addEventListener('click', _onAlertRailClick);
+  }
   const all = [];
 
-  if (alertState.todayCost > 50) {
-    all.push({ id: 'cost-crit', cls: 'alert-crit', ico: '⚑', msg: `Critical spend: ${fmtCost(alertState.todayCost, alertState.todayCostIncomplete)} today` });
-  } else if (alertState.todayCost > 20) {
-    all.push({ id: 'cost-warn', cls: 'alert-warn', ico: '⚠', msg: `High spend: ${fmtCost(alertState.todayCost, alertState.todayCostIncomplete)} today` });
-  }
-
-  if (alertState.errorCount >= 3) {
-    all.push({ id: 'feed-errors', cls: 'alert-warn', ico: '⚠', msg: `${alertState.errorCount} errors in current session`, action: '_jumpToErrors()' });
-  }
-
-  if (alertState.anomaly) {
-    all.push({ id: 'anomaly-sess', cls: 'alert-warn', ico: '◎', msg: alertState.anomaly });
-  }
-
-  if (alertState.budgetAlert) {
-    all.push({ id: alertState.budgetId, cls: alertState.budgetCls || 'alert-warn', ico: '⚑', msg: alertState.budgetAlert });
-  }
-
-  for (const l of alertState.longLoops) {
-    all.push({ id: `loop-${l}`, cls: 'alert-warn', ico: '↺', msg: `Long-running loop: ${l}` });
+  // Only surface the waiting-question alert in the rail; cost, error, anomaly,
+  // budget and loop alerts were previously hidden (#alerts-rail display:none)
+  // and stay hidden here.
+  if (alertState.waiting?.count > 0) {
+    const { count, blocking, newestId } = alertState.waiting;
+    const safeId = String(newestId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const msg = blocking > 0
+      ? `${count} waiting on you (${blocking} blocking)`
+      : `${count} waiting on you`;
+    all.push({
+      id: `hil-${count}-${safeId}`,
+      cls: blocking > 0 ? 'alert-crit' : 'alert-warn',
+      ico: '❓',
+      msg,
+      action: 'humaninput',
+    });
   }
 
   const visible = all.filter(a => !dismissedAlerts.has(a.id));
@@ -3207,8 +3225,8 @@ function updateAlerts() {
   }
   rail.className = 'has-alerts';
   rail.innerHTML = visible.map(a =>
-    `<div class="alert-item ${a.cls}" data-alert-id="${a.id}"${a.action ? ` onclick="${a.action}" style="cursor:pointer"` : ''}>
-      <span class="al-ico">${a.ico}</span>${esc(a.msg)}<span class="al-x" onclick="event.stopPropagation();dismissAlert('${a.id}')">✕</span>
+    `<div class="alert-item ${a.cls}" data-alert-id="${esc(a.id)}"${a.action ? ` data-alert-action="${esc(a.action)}" style="cursor:pointer"` : ''}>
+      <span class="al-ico">${a.ico}</span>${esc(a.msg)}<span class="al-x" role="button" aria-label="Dismiss alert">✕</span>
     </div>`).join('');
 }
 
@@ -4757,8 +4775,29 @@ function renderHiCurrentTab(projectCount, errors) {
 }
 
 function updateHumanInputBadge(count) {
+  const n = Number(count) || 0;
   const b = document.getElementById('bdg-humaninput');
-  if (b) b.textContent = String(count);
+  if (b) b.textContent = String(n);
+  const pending = typeof _hiEntries !== 'undefined' && Array.isArray(_hiEntries) && typeof _hiIsPending === 'function'
+    ? _hiEntries.filter(_hiIsPending)
+    : [];
+  const blocking = pending.filter(e => e.item?.blocking !== false).length;
+  const newest = pending[0];
+  const rawId = newest ? (newest.item?.questionId ?? newest.item?.id ?? '') : '';
+  const newestId = String(rawId).replace(/[^a-zA-Z0-9_-]/g, '');
+  const prev = alertState.waiting?.count || 0;
+  alertState.waiting = { count: n, blocking, newestId };
+  if (typeof document !== 'undefined') {
+    const base = String(document.title || 'monomind').replace(/^\(\d+\)\s*/, '') || 'monomind';
+    document.title = n > 0 ? `(${n}) ${base}` : base;
+  }
+  if (n > prev && typeof maybeNotify === 'function') {
+    const msg = blocking > 0
+      ? `${blocking} blocking ${blocking === 1 ? 'item' : 'items'} waiting on you`
+      : `${n} ${n === 1 ? 'item' : 'items'} waiting on you`;
+    maybeNotify('monomind', msg);
+  }
+  if (typeof updateAlerts === 'function') updateAlerts();
 }
 
 /** POST a human decision; toasts the outcome. Resolves to the response data, or null on failure. */
@@ -9358,10 +9397,89 @@ function _filterOrgList(q) {
   });
 }
 
+function _isHilSseEvent(ev) {
+  return ['org:question', 'org:gate', 'org:question-answered', 'org:approval:resolved', 'org:gate:resolved'].includes(ev?.type);
+}
+
+function _v2HandleOrgSseEvent(ev, seenKeys) {
+  if (!ev?.org) return;
+  if (!ev?.type?.startsWith('org:') && ev?.type !== 'run:start' && ev?.type !== 'run:complete' && ev?.type !== 'run:cycle:complete') return;
+  const _sk = `${ev.ts||''}|${ev.type||''}|${ev.org||''}|${ev.runId||ev.session||''}|${ev.from||ev.role||ev.agent||''}|${ev.questionId||ev.requestId||ev.id||''}|${(ev.result||ev.msg||ev.message||ev.summary||ev.question||'').slice(0,20)}`;
+  if (seenKeys.has(_sk)) return;
+  seenKeys.add(_sk);
+  if (seenKeys.size > 2000) {
+    const _a = [...seenKeys];
+    seenKeys.clear();
+    for (const k of _a.slice(1000)) seenKeys.add(k);
+  }
+  // Always reload Human Input on HIL events from the always-on stream, even while
+  // staying on Now or another non-org view (and across projects, since Human Input
+  // aggregates all projects).
+  if (_isHilSseEvent(ev)) {
+    _hiScheduleReload();
+  }
+  const n = ev.org;
+  // Filter by project dir if the event carries one; skip events from other projects.
+  // Events without a project field are treated as belonging to the current project.
+  const evProject = ev.project || '';
+  if (DIR && evProject && !evProject.startsWith(DIR) && !DIR.startsWith(evProject)) return;
+  // Update in-memory agent status so the org chart's running dots reflect reality.
+  // org:agent:online → mark that agent running; org:complete/run:complete → reset all to idle.
+  if (n === _v2SelOrg && _v2OrgData && Array.isArray(_v2OrgData._agents)) {
+    if (ev.type === 'org:agent:online' && ev.role) {
+      const _liveAgent = _v2OrgData._agents.find(a => a.id === ev.role);
+      if (_liveAgent) { _liveAgent.status = 'running'; _liveAgent.title = _liveAgent.title || ev.title || ev.role; }
+      else _v2OrgData._agents.push({ id: ev.role, title: ev.title || ev.role, adapterType: ev.agent_type || null, status: 'running' });
+    } else if (ev.type === 'org:agent:offline' && ev.role) {
+      const _offAgent = _v2OrgData._agents.find(a => a.id === ev.role);
+      if (_offAgent) _offAgent.status = 'idle';
+    } else if (ev.type === 'org:complete' || ev.type === 'run:complete') {
+      _v2OrgData._agents.forEach(a => { a.status = 'idle'; });
+    }
+    if (_v2OrgTab === 'chart' && (ev.type === 'org:agent:online' || ev.type === 'org:agent:offline' || ev.type === 'org:complete' || ev.type === 'run:complete')) v2UpdateChartRunningDots();
+  }
+  // Pulse the org list dot on comms/checkpoint events so the user can see the org is active
+  // without switching to the activity tab
+  if (ev.type === 'org:comms' || ev.type === 'org:checkpoint') {
+    const _orgDot = document.querySelector(`.org-item[data-org="${CSS.escape(n)}"] .oi-dot`);
+    if (_orgDot) {
+      _orgDot.classList.add('running');
+      // Brief flash to indicate activity — class stays if org is running
+      setTimeout(() => {
+        const _listOrg = _v2Orgs.find(o => o.name === n) || {};
+        if (!_listOrg.running) _orgDot.classList.remove('running');
+      }, 2000);
+    }
+  }
+  if (ev.type === 'org:start' || ev.type === 'org:stop' || ev.type === 'org:delete' || ev.type === 'org:create' || ev.type === 'run:start' || ev.type === 'run:complete') {
+    setTimeout(async () => {
+      await renderOrgs();
+      if (_v2SelOrg === n) {
+        if (ev.type === 'org:delete') {
+          // Org was deleted — clear detail panel
+          _v2SelOrg = null;
+          _v2OrgData = null;
+          document.getElementById('org-detail-pane')?.classList.add('empty-state');
+          const _detInner = document.getElementById('org-detail-inner');
+          if (_detInner) _detInner.style.display = 'none';
+        } else {
+          const listOrg = _v2Orgs.find(o => o.name === _v2SelOrg) || {};
+          if (_v2OrgData) { _v2OrgData.running = listOrg.running; _v2OrgData.runtimeStatus = listOrg.runtimeStatus; }
+          v2UpdateOrgHeader(listOrg, _v2OrgData);
+          if (_v2OrgTab === 'chat') {
+            // Re-load chat run list after run events so cycleCount/eventCount in dropdown reflect disk state
+            _odtLoadChatSessions().catch(() => {});
+          }
+        }
+      }
+    }, 400);
+  }
+}
+
 // live SSE for org events
 (function v2OrgSSE() {
   let src;
-  let seenKeys = new Set();
+  const seenKeys = new Set();
   let reconnectTimer = null;
   function connect() {
     if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
@@ -9371,69 +9489,7 @@ function _filterOrgList(q) {
     src = window.mmEventSource(`/api/mastermind-stream${DIR ? `?project=${encodeURIComponent(DIR)}` : ''}`);
     src.onmessage = e => {
       try {
-        const ev = JSON.parse(e.data);
-        if (!ev?.org) return;
-        if (!ev?.type?.startsWith('org:') && ev?.type !== 'run:start' && ev?.type !== 'run:complete' && ev?.type !== 'run:cycle:complete') return;
-        const _sk = `${ev.ts||''}|${ev.type||''}|${ev.org||''}|${ev.runId||ev.session||''}|${ev.from||ev.role||ev.agent||''}|${(ev.result||ev.msg||ev.message||ev.summary||'').slice(0,20)}`;
-        if (seenKeys.has(_sk)) return;
-        seenKeys.add(_sk);
-        if (seenKeys.size > 2000) { const _a = [...seenKeys]; seenKeys = new Set(_a.slice(1000)); }
-        const n = ev.org;
-        // Filter by project dir if the event carries one; skip events from other projects.
-        // Events without a project field are treated as belonging to the current project.
-        const evProject = ev.project || '';
-        if (DIR && evProject && !evProject.startsWith(DIR) && !DIR.startsWith(evProject)) return;
-        // Update in-memory agent status so the org chart's running dots reflect reality.
-        // org:agent:online → mark that agent running; org:complete/run:complete → reset all to idle.
-        if (n === _v2SelOrg && _v2OrgData && Array.isArray(_v2OrgData._agents)) {
-          if (ev.type === 'org:agent:online' && ev.role) {
-            const _liveAgent = _v2OrgData._agents.find(a => a.id === ev.role);
-            if (_liveAgent) { _liveAgent.status = 'running'; _liveAgent.title = _liveAgent.title || ev.title || ev.role; }
-            else _v2OrgData._agents.push({ id: ev.role, title: ev.title || ev.role, adapterType: ev.agent_type || null, status: 'running' });
-          } else if (ev.type === 'org:agent:offline' && ev.role) {
-            const _offAgent = _v2OrgData._agents.find(a => a.id === ev.role);
-            if (_offAgent) _offAgent.status = 'idle';
-          } else if (ev.type === 'org:complete' || ev.type === 'run:complete') {
-            _v2OrgData._agents.forEach(a => { a.status = 'idle'; });
-          }
-          if (_v2OrgTab === 'chart' && (ev.type === 'org:agent:online' || ev.type === 'org:agent:offline' || ev.type === 'org:complete' || ev.type === 'run:complete')) v2UpdateChartRunningDots();
-        }
-        // Pulse the org list dot on comms/checkpoint events so the user can see the org is active
-        // without switching to the activity tab
-        if (ev.type === 'org:comms' || ev.type === 'org:checkpoint') {
-          const _orgDot = document.querySelector(`.org-item[data-org="${CSS.escape(n)}"] .oi-dot`);
-          if (_orgDot) {
-            _orgDot.classList.add('running');
-            // Brief flash to indicate activity — class stays if org is running
-            setTimeout(() => {
-              const _listOrg = _v2Orgs.find(o => o.name === n) || {};
-              if (!_listOrg.running) _orgDot.classList.remove('running');
-            }, 2000);
-          }
-        }
-        if (ev.type === 'org:start' || ev.type === 'org:stop' || ev.type === 'org:delete' || ev.type === 'org:create' || ev.type === 'run:start' || ev.type === 'run:complete') {
-          setTimeout(async () => {
-            await renderOrgs();
-            if (_v2SelOrg === n) {
-              if (ev.type === 'org:delete') {
-                // Org was deleted — clear detail panel
-                _v2SelOrg = null;
-                _v2OrgData = null;
-                document.getElementById('org-detail-pane')?.classList.add('empty-state');
-                const _detInner = document.getElementById('org-detail-inner');
-                if (_detInner) _detInner.style.display = 'none';
-              } else {
-                const listOrg = _v2Orgs.find(o => o.name === _v2SelOrg) || {};
-                if (_v2OrgData) { _v2OrgData.running = listOrg.running; _v2OrgData.runtimeStatus = listOrg.runtimeStatus; }
-                v2UpdateOrgHeader(listOrg, _v2OrgData);
-                if (_v2OrgTab === 'chat') {
-                  // Re-load chat run list after run events so cycleCount/eventCount in dropdown reflect disk state
-                  _odtLoadChatSessions().catch(() => {});
-                }
-              }
-            }
-          }, 400);
-        }
+        _v2HandleOrgSseEvent(JSON.parse(e.data), seenKeys);
       } catch(_) {}
     };
     src.onerror = () => {

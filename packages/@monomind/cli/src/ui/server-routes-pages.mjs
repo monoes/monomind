@@ -9,6 +9,7 @@ import {
 import fs from './project-fs.mjs';
 import { _HUMAN_PAGES, _isHumanRoute } from './server-auth.mjs';
 import { runGit } from './server-git.mjs';
+import { loadUiVendorScript } from './vendor-assets.mjs';
 
 // Page-bootstrap, static-asset and human-session-gate routes.
 // Registered, in order, by startServer's request dispatcher in server.mjs.
@@ -130,6 +131,24 @@ export async function handleRoutesPages(req, res, url, corsOrigin, ctx) {
     } catch (err) {
       res.writeHead(404);
       res.end(`markdown.js not found: ${err.message}`);
+    }
+    return true;
+  }
+
+  // ------------------------------------------------ GET /vendor/gsap.min.js
+  // Shipped GSAP 3 UMD bundle served locally (zero CDN requests). Must stay in
+  // _OPEN_ROUTES so <script src="/vendor/gsap.min.js"> loads before auth fetch.
+  if (req.method === 'GET' && url === '/vendor/gsap.min.js') {
+    try {
+      const js = loadUiVendorScript('gsap.min.js');
+      res.writeHead(200, {
+        'Content-Type': 'application/javascript; charset=utf-8',
+        'Cache-Control': 'public, max-age=86400',
+      });
+      res.end(js);
+    } catch (err) {
+      res.writeHead(404);
+      res.end(`gsap.min.js not found: ${err.message}`);
     }
     return true;
   }

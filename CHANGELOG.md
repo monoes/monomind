@@ -6,6 +6,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Changed
 
+- The dashboard and Monograph HTML graph views now ship `vis-network` 9.1.9, `sigma` 2.4.0, `graphology` 0.25.4, and `gsap` 3 inside the package (inlined or served locally) with zero CDN scripts or Google Fonts, and escape `<` as `\u003c` in embedded graph JSON.
 - **`monomind status` reports the project**: MCP config, code graph, memory, orgs and how many items wait for you, instead of `Monomind [STOPPED]` with empty tables. `--format json` keeps its fields and adds `project`. (0bf73d8dc)
 - **`org run --dry-run` prints a short preflight**: signature, validation warnings, runtime and model per role, estimated cost and what will wait for approval. `--prompts` prints the full prompts, which it showed before. (2030a865b)
 - A role that takes its next message gets everything already queued for it as one delivery, so a coordinator wakes less often. Nothing is merged for task-scoped sessions, and a batch whose turn fails goes back and is delivered one message at a time. Claude roles still get most mail that arrives during a turn singly. (d08c12cda, 818105efb)
@@ -20,20 +21,19 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Added
 
-- The stdio MCP server now sends concise `instructions` in `initialize` and `server/discover` results, forwards tool `_meta` in `tools/list`, and marks `monograph_brief`, `monograph_impact`, and `pick` with `anthropic/alwaysLoad`.
-- `org validate` and org start preflight now warn on macOS when a scoped Codex role under the authority mask has `policy.git` below `push`, because it cannot run shell commands there (skipped when `run_config.host_isolation` is `"off"` or the role has an active full-access grant).
-- `monomind init --target codex` and `monomind init upgrade` (when Codex hooks change) now remind users to open Codex, run `/hooks`, and review and trust the monomind hooks.
+- Waiting human-input questions now show in the dashboard's top alerts rail on every view (while keeping other rail alerts hidden), update live via the always-on SSE stream even while staying on Now, prefix the browser tab title with `(n)`, notify when the count rises, and move the Human Input nav link directly under Now.
 - `monomind org pending` lists everything in the project that waits for you, with the command that resolves each item. `--format json` is available. (14ecd3682)
 - A system notification when an org opens a blocking question, and one more before the wait ends. It never contains the question. `MONOMIND_ORG_NOTIFY=off` turns it off and `MONOMIND_ORG_NOTIFY_CMD` names your own command. (d6ed5b76e)
 - When the coordinator reaches its budget, the org asks you at once whether to raise it. (fab0ed2d0)
 - The computer is kept awake while an org run is active (`caffeinate` on macOS, `systemd-inhibit` on Linux). `MONOMIND_KEEP_AWAKE=0` turns it off. (40698b75b)
 - `org approve` and `org deny` take `--reason`, which the role receives as quoted text. (7e5e39c67)
 - `org create --runtime <id>` sets the runtime of every role. Without it, and without Claude installed, an installed runtime is chosen and named. (48d50bf2a)
+- The stdio MCP server now sends concise `instructions` in `initialize` and `server/discover` results, forwards tool `_meta` in `tools/list`, and marks `monograph_brief`, `monograph_impact`, and `pick` with `anthropic/alwaysLoad`.
+- `org validate` and org start preflight now warn on macOS when a scoped Codex role under the authority mask has `policy.git` below `push`, because it cannot run shell commands there (skipped when `run_config.host_isolation` is `"off"` or the role has an active full-access grant).
+- `monomind init --target codex` and `monomind init upgrade` (when Codex hooks change) now remind users to open Codex, run `/hooks`, and review and trust the monomind hooks.
 
 ### Fixed
 
-- Direct-API (`vercel`) roles without a known USD price (including models/endpoints resolved via cost tiers or named `adapter_config.provider`) now warn on `budget_usd`, `budget_window` warns on unpriced roles and records `unpricedRuns` as a lower bound, `vercel` reports `reportsCost: true`, and failed turns whose `result.usage` rejects omit `cost_usd` only when there is no known spend (such as compaction).
-- Generated `GEMINI.md` now recommends `"runtime": "antigravity"` or `"kind": "vercel-api-key"` (`vendor: "google"`) instead of `"kind": "gemini"`, which routed roles to Claude.
 - Web searches are no longer charged at the fast-mode rate in token reports, and the dry-run estimate uses the current output price of Gemini 3.1 Pro. (53490330f)
 - Starting an org on macOS no longer hangs when Claude Code is installed as an app bundle, as its current versions are. The start asked macOS for write access to the bundle and waited for a permission window. (e8c5510a4)
 - A USD budget on a direct API role follows a price change during the run. (183053c03)
@@ -41,6 +41,8 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 - The release lock, the `org serve` lock and an org's registration are no longer taken from a live owner because its heartbeat looks old, and two `org serve` started at once can no longer both run. (e5bb9bcfd, eb38d99a9, d78e1c068)
 - `org validate` reports a forbidden key such as `__proto__`. (0d813c78c)
 - A first look that finds no unexpected Claude configuration prints nothing. (d2babf530)
+- Direct-API (`vercel`) roles without a known USD price (including models/endpoints resolved via cost tiers or named `adapter_config.provider`) now warn on `budget_usd`, `budget_window` warns on unpriced roles and records `unpricedRuns` as a lower bound, `vercel` reports `reportsCost: true`, and failed turns whose `result.usage` rejects omit `cost_usd` only when there is no known spend (such as compaction).
+- Generated `GEMINI.md` now recommends `"runtime": "antigravity"` or `"kind": "vercel-api-key"` (`vendor: "google"`) instead of `"kind": "gemini"`, which routed roles to Claude.
 - `completion_evidence_verify` re-runs acceptance commands asynchronously (serialized per working directory), aborts in-flight checks on `org stop`, and kills running check process groups on daemon exit.
 - A full role mailbox (500 queued messages) emits a `mailbox-overflow` audit event when `push()` or `prepend()` drops a message, and resuming after a crash attaches the newest post-checkpoint `bus.jsonl` tool calls onto the next delivery across `role`, `task`, and `cold` scopes without displacing queued mail.
 - A role whose replacement fails to stop its old session closes its mailbox (`respawn-stuck`) and gives back the respawn attempt; mail and daemon notices sent while stuck reach the replacement after a successful retry, and `stop` + `--resume` reopens the role.

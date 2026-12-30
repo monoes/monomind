@@ -5,9 +5,6 @@ export function getReactUiHtml(): string {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Monograph</title>
-  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
-  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
-  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
   <style>
     body { font-family: system-ui, sans-serif; max-width: 900px; margin: 0 auto; padding: 2rem; background: #0d1117; color: #e6edf3; }
     input { background: #161b22; color: #e6edf3; border: 1px solid #30363d; padding: .5rem 1rem; border-radius: 6px; width: 300px; }
@@ -18,60 +15,65 @@ export function getReactUiHtml(): string {
   </style>
 </head>
 <body>
-  <div id="root"></div>
-  <script type="text/babel">
-    const { useState } = React;
+  <div id="root">
+    <h1>Monograph</h1>
+    <div>
+      <input id="search-input" placeholder="Search nodes..." autocomplete="off">
+      <button id="search-btn">Search</button>
+      <button id="analyze-btn" style="background:#1f6feb">Analyze</button>
+    </div>
+    <div id="results"></div>
+    <pre id="progress"></pre>
+  </div>
+  <script>
+    const searchInput = document.getElementById('search-input');
+    const searchBtn = document.getElementById('search-btn');
+    const analyzeBtn = document.getElementById('analyze-btn');
+    const resultsEl = document.getElementById('results');
+    const progressEl = document.getElementById('progress');
 
-    function App() {
-      const [query, setQuery] = useState('');
-      const [results, setResults] = useState([]);
-      const [progress, setProgress] = useState('');
-
-      async function search() {
-        if (!query.trim()) return;
-        const res = await fetch('/api/search?q=' + encodeURIComponent(query));
-        const data = await res.json();
-        setResults(Array.isArray(data) ? data : data.results ?? []);
+    async function search() {
+      const q = searchInput.value.trim();
+      if (!q) return;
+      const res = await fetch('/api/search?q=' + encodeURIComponent(q));
+      const data = await res.json();
+      const list = Array.isArray(data) ? data : (data.results ?? []);
+      resultsEl.textContent = '';
+      for (const item of list) {
+        const div = document.createElement('div');
+        div.className = 'result';
+        div.textContent = JSON.stringify(item);
+        resultsEl.appendChild(div);
       }
-
-      async function analyze() {
-        setProgress('Connecting...\\n');
-        const repoPath = encodeURIComponent(window.location.pathname === '/' ? '.' : window.location.pathname);
-        const es = new EventSource('/api/analyze?repoPath=' + repoPath);
-        es.onmessage = (e) => {
-          try {
-            const ev = JSON.parse(e.data);
-            if (ev.type === 'complete') {
-              setProgress(p => p + 'Done: ' + ev.nodeCount + ' nodes, ' + ev.edgeCount + ' edges\\n');
-              es.close();
-            } else if (ev.type === 'error') {
-              setProgress(p => p + 'Error: ' + ev.error + '\\n');
-              es.close();
-            } else {
-              setProgress(p => p + '[' + (ev.phase ?? '?') + '] ' + (ev.message ?? '') + '\\n');
-            }
-          } catch {}
-        };
-        es.onerror = () => { setProgress(p => p + 'Connection error\\n'); es.close(); };
-      }
-
-      return (
-        <div>
-          <h1>Monograph</h1>
-          <div>
-            <input id="search-input" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search nodes..." onKeyDown={e => e.key === 'Enter' && search()} />
-            <button id="search-btn" onClick={search}>Search</button>
-            <button id="analyze-btn" onClick={analyze} style={{background:'#1f6feb'}}>Analyze</button>
-          </div>
-          <div id="results">
-            {results.map((r, i) => <div key={i} className="result">{JSON.stringify(r)}</div>)}
-          </div>
-          <pre id="progress">{progress}</pre>
-        </div>
-      );
     }
 
-    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    function analyze() {
+      progressEl.textContent = 'Connecting...\\n';
+      const repoPath = encodeURIComponent(window.location.pathname === '/' ? '.' : window.location.pathname);
+      const es = new EventSource('/api/analyze?repoPath=' + repoPath);
+      es.onmessage = (e) => {
+        try {
+          const ev = JSON.parse(e.data);
+          if (ev.type === 'complete') {
+            progressEl.textContent += 'Done: ' + ev.nodeCount + ' nodes, ' + ev.edgeCount + ' edges\\n';
+            es.close();
+          } else if (ev.type === 'error') {
+            progressEl.textContent += 'Error: ' + ev.error + '\\n';
+            es.close();
+          } else {
+            progressEl.textContent += '[' + (ev.phase ?? '?') + '] ' + (ev.message ?? '') + '\\n';
+          }
+        } catch {}
+      };
+      es.onerror = () => {
+        progressEl.textContent += 'Connection error\\n';
+        es.close();
+      };
+    }
+
+    searchBtn.addEventListener('click', search);
+    searchInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') search(); });
+    analyzeBtn.addEventListener('click', analyze);
   </script>
 </body>
 </html>`;

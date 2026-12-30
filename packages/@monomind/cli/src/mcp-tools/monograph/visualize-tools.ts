@@ -73,7 +73,7 @@ export const monographVisualizeTool: MCPTool = {
       const outPath = join(outDir, `graph-${Date.now()}.${ext}`);
       writeFileSync(outPath, rendered);
       return text(
-        `Visualization written to ${outPath} (${nodes.length} nodes, ${edges.length} edges)${ext === 'html' ? '\nNote: HTML uses the vis-network CDN script and requires network access to render.' : ''}`,
+        `Visualization written to ${outPath} (${nodes.length} nodes, ${edges.length} edges)${ext === 'html' ? '\nNote: HTML is self-contained with vis-network inlined and renders offline.' : ''}`,
       );
     } finally {
       closeDb(db);
@@ -479,7 +479,7 @@ export const monographWikiBuildTool: MCPTool = {
 export const monographServeTool: MCPTool = {
   name: 'monograph_serve',
   description:
-    'Start a web UI server that visualizes the knowledge graph interactively using Sigma.js. Returns the URL where the dashboard is accessible.',
+    'Start a local web UI server for searching and analyzing the knowledge graph. Returns the URL where the web UI is accessible.',
   inputSchema: {
     type: 'object',
     properties: {

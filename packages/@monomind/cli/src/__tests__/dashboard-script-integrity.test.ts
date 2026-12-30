@@ -37,7 +37,7 @@ const PAGES = {
   },
 } as const;
 
-/** Globals the pages get from a CDN `<script src>`, not from their own scripts. */
+/** Globals the pages get from a shipped external `<script src>`, not from their own inline scripts. */
 const CDN_GLOBALS = ['gsap'];
 
 const biomeBin = join(
@@ -164,7 +164,7 @@ describe('script integrity checks — negative controls', () => {
     expect(f).toEqual([expect.objectContaining({ rule: 'const-assign', name: 'allOrgs' })]);
   });
 
-  it('accepts a name published on window, and a CDN global', () => {
+  it('accepts a name published on window, and a shipped vendor global', () => {
     const src =
       'window.openX = () => {};\nObject.assign(window, {\n  closeX: _closeX,\n});\nfunction _closeX() {}\nfunction a() { openX(); closeX(); gsap.to("#a", {}); }\n';
     expect(scriptFindings(src)).toEqual([]);
