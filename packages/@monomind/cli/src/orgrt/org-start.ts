@@ -32,7 +32,7 @@ import {
 } from './org-start-kickoff.js';
 import * as startSteps from './org-start-steps.js';
 import { releaseHeldReleaseLock } from './release-guard.js';
-import { applyPostCheckpointNotices, buildPostCheckpointNotices } from './resume-post-checkpoint.js';
+import { buildPostCheckpointNotices } from './resume-post-checkpoint.js';
 import { mergeEffectiveRoleConfig, type RoleOverrides } from './role-slot.js';
 import { sweepStaleRoleTmpdirs } from './role-tmpdir.js';
 import { runStartMs } from './run-start.js';
@@ -337,13 +337,15 @@ async function startOrgInner(
       });
       return;
     }
+    const resumeNotice = replayNotices?.get(role.id);
     const { runtime, abort } = daemon.spawnRoleIncarnation(
       name,
       running,
       role,
       roleCheckpoint?.generation ?? 0,
-      { roleCheckpoint, mailboxOrigins },
+      { roleCheckpoint, mailboxOrigins, ...(resumeNotice ? { resumeNotice } : {}) },
     );
+    if (resumeNotice && !runtime.mailbox.isClosed) replayNotices?.delete(role.id);
     running.agents.set(role.id, runtime);
     daemon.abandoned.get(name)?.delete(role.id); // a gave-up deferral that started after all
     running.roleSlots.set(role.id, {
@@ -358,10 +360,9 @@ async function startOrgInner(
           : role,
       respawnCount: roleCheckpoint?.respawnCount ?? 0,
       resetCount: roleCheckpoint?.resetCount ?? 0,
-      queuedDuringSwap: roleCheckpoint?.queuedDuringSwap ?? [],
+      queuedDuringSwap: runtime.mailbox.isClosed ? (roleCheckpoint?.queuedDuringSwap ?? []) : [],
       retiredUsage: roleCheckpoint?.retiredUsage ?? { tokens: 0, costUsd: 0 },
     });
-    if (replayNotices && running.pendingRoles) applyPostCheckpointNotices(running, replayNotices, role.id);
   };
 
   const restartOrigins = options?.bossRestart
@@ -478,7 +479,6 @@ async function startOrgInner(
     resume: options?.resume,
     bossRestart: options?.bossRestart,
   });
-  if (replayNotices) applyPostCheckpointNotices(running, replayNotices);
   daemon.persistState(name, 'running', run);
   daemon.checkpointTimers.set(name, startCheckpoints(daemon, name, running));
 

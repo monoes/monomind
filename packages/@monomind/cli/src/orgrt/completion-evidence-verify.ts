@@ -24,6 +24,7 @@ import {
   mkdtempSync,
   openSync,
   readSync,
+  realpathSync,
   rmdirSync,
   unlinkSync,
 } from 'node:fs';
@@ -129,6 +130,75 @@ function killProcessGroup(pid: number | undefined, win: boolean): void {
   }
 }
 
+const activeChecks = new Map<number, { win: boolean; cleanupTemp: () => void }>();
+
+function killActiveEvidenceChecks(): void {
+  for (const [pid, { win, cleanupTemp }] of activeChecks) {
+    killProcessGroup(pid, win);
+    cleanupTemp();
+  }
+  activeChecks.clear();
+}
+
+function registerActiveCheck(pid: number | undefined, win: boolean, cleanupTemp: () => void): void {
+  if (!pid) return;
+  activeChecks.set(pid, { win, cleanupTemp });
+  if (activeChecks.size === 1) process.on('exit', killActiveEvidenceChecks);
+}
+
+function unregisterActiveCheck(pid: number | undefined): void {
+  if (!pid || !activeChecks.delete(pid)) return;
+  if (activeChecks.size === 0) process.off('exit', killActiveEvidenceChecks);
+}
+
+const cwdQueues = new Map<string, Promise<void>>();
+
+function normalizeCwdKey(cwd: string): string {
+  const abs = resolve(cwd);
+  try {
+    return realpathSync(abs);
+  } catch {
+    return abs;
+  }
+}
+
+/** Serialize evidence verification per working directory so concurrent closes
+ *  in the same workspace do not collide on shared build/lock files. */
+async function acquireCwdLock(cwd: string, signal?: AbortSignal): Promise<(() => void) | null> {
+  if (signal?.aborted) return null;
+  const key = normalizeCwdKey(cwd);
+  const prev = cwdQueues.get(key) ?? Promise.resolve();
+  let release!: () => void;
+  const mine = new Promise<void>((r) => {
+    release = r;
+  });
+  const tail = prev.then(() => mine);
+  cwdQueues.set(key, tail);
+  void tail.finally(() => {
+    if (cwdQueues.get(key) === tail) cwdQueues.delete(key);
+  });
+  if (!signal) {
+    await prev;
+    return release;
+  }
+  let onAbort: (() => void) | undefined;
+  const aborted = new Promise<'aborted'>((r) => {
+    if (signal.aborted) {
+      r('aborted');
+      return;
+    }
+    onAbort = () => r('aborted');
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+  const winner = await Promise.race([prev.then(() => 'acquired' as const), aborted]);
+  if (onAbort) signal.removeEventListener('abort', onAbort);
+  if (winner === 'aborted' || signal.aborted) {
+    release();
+    return null;
+  }
+  return release;
+}
+
 function defaultRunner(mask: string[]): EvidenceCommandRunner {
   // bwrap: take the command's whole process tree down with it.
   const args = isSeatbeltMask(mask) || isWinMask(mask) ? mask : ['--die-with-parent', ...mask];
@@ -145,6 +215,26 @@ function defaultRunner(mask: string[]): EvidenceCommandRunner {
     const dir = mkdtempSync(join(tmpdir(), 'orgrt-evidence-'));
     const file = join(dir, 'output');
     const fd = openSync(file, 'w+');
+    let tempCleaned = false;
+    const cleanupTemp = (): void => {
+      if (tempCleaned) return;
+      tempCleaned = true;
+      try {
+        closeSync(fd);
+      } catch {
+        /* ignore */
+      }
+      try {
+        unlinkSync(file);
+      } catch {
+        /* ignore */
+      }
+      try {
+        rmdirSync(dir);
+      } catch {
+        /* ignore */
+      }
+    };
     return new Promise<EvidenceCommandRunResult>((resolveResult) => {
       let settled = false;
       let timedOut = false;
@@ -159,6 +249,7 @@ function defaultRunner(mask: string[]): EvidenceCommandRunner {
         if (timer) clearTimeout(timer);
         if (grace) clearTimeout(grace);
         signal?.removeEventListener('abort', onAbort);
+        unregisterActiveCheck(child?.pid);
         killProcessGroup(child?.pid, win);
         let output = '';
         try {
@@ -169,21 +260,7 @@ function defaultRunner(mask: string[]): EvidenceCommandRunner {
         } catch {
           /* best-effort tail read */
         } finally {
-          try {
-            closeSync(fd);
-          } catch {
-            /* ignore */
-          }
-          try {
-            unlinkSync(file);
-          } catch {
-            /* ignore */
-          }
-          try {
-            rmdirSync(dir);
-          } catch {
-            /* ignore */
-          }
+          cleanupTemp();
         }
         if (!output && err && !timedOut && !aborted) output = err.message;
         resolveResult({
@@ -215,6 +292,7 @@ function defaultRunner(mask: string[]): EvidenceCommandRunner {
           // Its own process group, so what it leaves running can be killed.
           detached: !win,
         });
+        registerActiveCheck(child.pid, win, cleanupTemp);
       } catch (err) {
         finish(null, err instanceof Error ? err : new Error(String(err)));
         return;
@@ -280,42 +358,53 @@ export async function verifyTaskEvidenceCommands(
   }
   const run = opts.runner ?? defaultRunner(opts.mask as string[]);
   const env = opts.env ?? scrubbedEnv(process.env);
-  const deadline = Date.now() + TOTAL_TIMEOUT_MS;
+  if (opts.signal?.aborted) {
+    return refuse('evidence verification aborted because the org is stopping.', true);
+  }
+  const release =
+    evidence.checks.length > 0 ? await acquireCwdLock(cwd, opts.signal) : () => {};
+  if (!release) {
+    return refuse('evidence verification aborted because the org is stopping.', true);
+  }
 
   const results: VerifiedCheckResult[] = [];
   const failures: VerifiedCheckResult[] = [];
-
-  for (const check of evidence.checks as EvidenceCheck[]) {
-    if (opts.signal?.aborted) {
-      return refuse('evidence verification aborted because the org is stopping.', true);
+  try {
+    const deadline = Date.now() + TOTAL_TIMEOUT_MS;
+    for (const check of evidence.checks as EvidenceCheck[]) {
+      if (opts.signal?.aborted) {
+        return refuse('evidence verification aborted because the org is stopping.', true);
+      }
+      const exp = expectedExit(check);
+      const left = deadline - Date.now();
+      const out =
+        left > 0
+          ? await run(check.command, {
+              cwd,
+              timeoutMs: Math.min(timeoutMs, left),
+              env,
+              signal: opts.signal,
+            })
+          : { exitCode: 124, output: '', timedOut: true };
+      if (out.aborted || opts.signal?.aborted) {
+        return refuse('evidence verification aborted because the org is stopping.', true);
+      }
+      const timedOut = out.timedOut === true;
+      const passed = !timedOut && out.exitCode === check.exitCode && out.exitCode === exp;
+      const entry: VerifiedCheckResult = {
+        command: redactSecrets(check.command),
+        claimedExit: check.exitCode,
+        expectedExit: exp,
+        actualExit: out.exitCode,
+        passed,
+        timedOut,
+        output: capOutput(out.output, maxOutputChars),
+      };
+      results.push(entry);
+      if (!passed) failures.push(entry);
     }
-    const exp = expectedExit(check);
-    const left = deadline - Date.now();
-    const out =
-      left > 0
-        ? await run(check.command, {
-            cwd,
-            timeoutMs: Math.min(timeoutMs, left),
-            env,
-            signal: opts.signal,
-          })
-        : { exitCode: 124, output: '', timedOut: true };
-    if (out.aborted || opts.signal?.aborted) {
-      return refuse('evidence verification aborted because the org is stopping.', true);
-    }
-    const timedOut = out.timedOut === true;
-    const passed = !timedOut && out.exitCode === check.exitCode && out.exitCode === exp;
-    const entry: VerifiedCheckResult = {
-      command: redactSecrets(check.command),
-      claimedExit: check.exitCode,
-      expectedExit: exp,
-      actualExit: out.exitCode,
-      passed,
-      timedOut,
-      output: capOutput(out.output, maxOutputChars),
-    };
-    results.push(entry);
-    if (!passed) failures.push(entry);
+  } finally {
+    release();
   }
 
   if (failures.length === 0) {

@@ -1,12 +1,14 @@
 // ORG-11: async completion evidence verification & org-stop AbortSignal
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync } from '../../src/__tests__/tmp-track.js';
 import type { OrgToolDef } from '../../src/orgrt/agent-runner.js';
 import { authorityMaskAvailability } from '../../src/orgrt/authority-mask.js';
+import { roleVerifyOptions } from '../../src/orgrt/completion-evidence-role.js';
 import { OrgDaemon } from '../../src/orgrt/daemon.js';
 import { OrgDefSchema } from '../../src/orgrt/types.js';
 
@@ -189,6 +191,149 @@ describe('ORG-11: async completion evidence verification', () => {
       expect(doneRes.error).toMatch(/abort|stopping/i);
       // An abort due to stopOrg must not fail or escalate the task's evidence attempts.
       expect(running.taskDag!.get(task.id)?.status).not.toBe('failed');
+    },
+  );
+
+  // reason: defaultRunner requires the host authority mask (bwrap or sandbox-exec)
+  it.skipIf(!masked)(
+    'serializes concurrent evidence checks per working directory so concurrent closes pass',
+    async () => {
+      const orgName = 'async-serial-cwd-org';
+      const { daemon, head, toolsByRole } = setupTwoRoleOrg(orgName);
+      const running = await daemon.startOrg(orgName);
+      await daemon.deliver(orgName, 'worker-1', 'worker-2', 'wake', 'hello');
+
+      await vi.waitFor(
+        () => {
+          expect(toolsByRole.has('worker-1')).toBe(true);
+          expect(toolsByRole.has('worker-2')).toBe(true);
+        },
+        { timeout: 5000, interval: 10 },
+      );
+
+      const t1 = running.taskDag!.add('concurrent close 1', 'worker-1');
+      const t2 = running.taskDag!.add('concurrent close 2', 'worker-2');
+      running.taskDag!.markRunning(t1.id);
+      running.taskDag!.markRunning(t2.id);
+
+      const w1Done = toolsByRole.get('worker-1')!.get('org_task_done')!;
+      const w2Done = toolsByRole.get('worker-2')!.get('org_task_done')!;
+
+      const lockCmd = 'mkdir build.lock && sleep 1 && rmdir build.lock';
+      const [r1, r2] = await Promise.all([
+        w1Done.handler({
+          taskId: t1.id,
+          result: 'done 1',
+          evidence: { headSha: head, checks: [{ command: lockCmd, exitCode: 0, output: '' }] },
+        }),
+        w2Done.handler({
+          taskId: t2.id,
+          result: 'done 2',
+          evidence: { headSha: head, checks: [{ command: lockCmd, exitCode: 0, output: '' }] },
+        }),
+      ]);
+
+      expect(JSON.parse(r1.text).done).toBe(t1.id);
+      expect(JSON.parse(r2.text).done).toBe(t2.id);
+      await daemon.stopOrg(orgName);
+    },
+  );
+
+  // reason: defaultRunner requires the host authority mask (bwrap or sandbox-exec)
+  it.skipIf(!masked)(
+    'kills a running evidence check process group when the daemon exits on uncaughtException',
+    async () => {
+      const orgName = 'async-uncaught-kill-org';
+      const { daemon, head } = setupTwoRoleOrg(orgName);
+      const running = await daemon.startOrg(orgName);
+      const verifyOpts = roleVerifyOptions({
+        running,
+        org: orgName,
+        root: testRoot,
+        roleId: 'worker-1',
+        cwd: testRoot,
+      });
+      await daemon.stopOrg(orgName);
+
+      const here = dirname(fileURLToPath(import.meta.url));
+      const tsxBin = resolve(here, '../../node_modules/.bin/tsx');
+      const verifyUrl = pathToFileURL(
+        resolve(here, '../../src/orgrt/completion-evidence-verify.ts'),
+      ).href;
+      const pidFile = join(testRoot, 'check.pid');
+      const scriptPath = join(testRoot, 'uncaught-daemon.mts');
+      writeFileSync(
+        scriptPath,
+        [
+          `import { existsSync, readFileSync } from 'node:fs';`,
+          `import { verifyTaskEvidenceCommands } from ${JSON.stringify(verifyUrl)};`,
+          `process.on('uncaughtException', () => process.exit(1));`,
+          `const mask = JSON.parse(process.env.TEST_MASK!);`,
+          `void verifyTaskEvidenceCommands(`,
+          `  { headSha: ${JSON.stringify(head)}, checks: [{ command: 'echo $$ > check.pid && sleep 30', exitCode: 0, output: '' }] },`,
+          `  ${JSON.stringify(testRoot)},`,
+          `  { mask, timeoutMs: 30_000 },`,
+          `);`,
+          `const poll = setInterval(() => {`,
+          `  if (existsSync(${JSON.stringify(pidFile)}) && readFileSync(${JSON.stringify(pidFile)}, 'utf8').trim()) {`,
+          `    clearInterval(poll);`,
+          `    setTimeout(() => { throw new Error('simulated uncaughtException'); }, 30);`,
+          `  }`,
+          `}, 20);`,
+        ].join('\n'),
+      );
+
+      let checkPid: number | undefined;
+      try {
+        const child = spawn(tsxBin, [scriptPath], {
+          cwd: testRoot,
+          env: { ...process.env, TEST_MASK: JSON.stringify(verifyOpts.mask) },
+          stdio: 'pipe',
+        });
+        const exitCode = await new Promise<number | null>((resolveExit, rejectExit) => {
+          const timer = setTimeout(() => {
+            child.kill('SIGKILL');
+            rejectExit(new Error('child daemon timed out'));
+          }, 15_000);
+          child.once('exit', (code) => {
+            clearTimeout(timer);
+            resolveExit(code);
+          });
+          child.once('error', (err) => {
+            clearTimeout(timer);
+            rejectExit(err);
+          });
+        });
+        expect(exitCode).toBe(1);
+        expect(existsSync(pidFile)).toBe(true);
+        checkPid = Number(readFileSync(pidFile, 'utf8').trim());
+        expect(Number.isInteger(checkPid) && checkPid > 0).toBe(true);
+
+        // Give the OS a brief beat to reap after SIGKILL.
+        await new Promise((r) => setTimeout(r, 100));
+        const isAlive = (pid: number): boolean => {
+          try {
+            process.kill(pid, 0);
+            return true;
+          } catch {
+            return false;
+          }
+        };
+        expect(isAlive(checkPid)).toBe(false);
+      } finally {
+        if (checkPid) {
+          try {
+            process.kill(-checkPid, 'SIGKILL');
+          } catch {
+            /* already dead */
+          }
+          try {
+            process.kill(checkPid, 'SIGKILL');
+          } catch {
+            /* already dead */
+          }
+        }
+      }
     },
   );
 });

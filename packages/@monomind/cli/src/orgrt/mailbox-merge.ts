@@ -7,9 +7,53 @@ import { randomBytes } from 'node:crypto';
 /** Default maximum length (characters) of a merged multi-message delivery. */
 export const DEFAULT_MERGE_MAX_CHARS = 32_768;
 
+/** Close reason for a role whose replacement failed to confirm old-session stop. */
+export const RESPAWN_STUCK_CLOSE_REASON = 'respawn-stuck';
+
+const BUDGET_CLOSE_REASONS = new Set(['token-budget', 'usd-budget']);
+/** True for budget-exhaustion closes (recoverable by raising the cap). */
+export function isRecoverableCloseReason(reason: string | undefined): boolean {
+  return reason !== undefined && BUDGET_CLOSE_REASONS.has(reason);
+}
+/** True for close reasons that must resume OPEN from a checkpoint (budget pause
+ *  or stuck respawn whose old process is gone after stop + --resume). */
+export function shouldReopenOnResume(reason: string | undefined): boolean {
+  return isRecoverableCloseReason(reason) || reason === RESPAWN_STUCK_CLOSE_REASON;
+}
+
 const MERGE_HEADER_RE = /^\[system:batched-delivery count=(\d+) nonce=([0-9a-f]+)\]/;
 
 export type QueuedOrigin = 'human' | 'task' | 'agent-mail' | 'system';
+
+/** Shape the SDK expects for streaming-input user messages. */
+export interface OrgUserMessage {
+  type: 'user';
+  uuid: string;
+  message: { role: 'user'; content: string };
+  parent_tool_use_id: null;
+  session_id: string;
+}
+
+/** ADR-O001 D3 — optional stream boundaries. Omitted = the pre-D3 stream. */
+export interface StreamOptions {
+  /** End the stream before yielding a message this rejects (not the first). */
+  stopBefore?: (next: string) => boolean;
+  /** End the stream after this long with an empty queue. */
+  idleExitMs?: number;
+  /** Called just before each message is handed to the runner. */
+  onYield?: (content: string, meta: { hasNewMail: boolean; uuid: string }) => void;
+  /** Merge already-queued mergeable messages into one delivery (role-scoped sessions). */
+  mergeQueued?: boolean;
+  /** Maximum characters in a merged delivery (default DEFAULT_MERGE_MAX_CHARS). */
+  mergeMaxChars?: number;
+  /** Optional tighter character budget for the first delivery of a fresh session
+   *  so a pending rotation digest and notes still fit within MAX_PACKET_CHARS. */
+  firstMergeMaxChars?: number;
+  /** Optional per-part admission predicate during merging: given the parts
+   *  already selected for this batch and the next candidate, return false to
+   *  leave the candidate queued for a later turn. */
+  canMergeNext?: (accepted: readonly string[], next: string) => boolean;
+}
 
 export interface MergeableEntry {
   text: string;

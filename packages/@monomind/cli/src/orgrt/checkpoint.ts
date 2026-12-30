@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import type { SessionTotalsSnapshot } from './cumulative-meter.js';
 import type { AgentRuntime, RunningOrg } from './daemon.js';
-import { isRecoverableCloseReason, type QueuedOrigin } from './mailbox.js';
+import { type QueuedOrigin, shouldReopenOnResume } from './mailbox.js';
 import { stripTaskAssignments } from './org-start-kickoff.js';
 import type { TokenUsage } from './policy.js';
 import { isTerminalStatus, type OrgTask } from './task-dag.js';
@@ -385,7 +385,7 @@ export function mergeCheckpoint(
     if (
       roleState.mailboxClosed &&
       !runtime.mailbox.isClosed &&
-      !isRecoverableCloseReason(roleState.mailboxCloseReason)
+      !shouldReopenOnResume(roleState.mailboxCloseReason)
     ) {
       runtime.mailbox.close(roleState.mailboxCloseReason);
     }

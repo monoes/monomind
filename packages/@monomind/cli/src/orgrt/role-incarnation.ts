@@ -20,7 +20,7 @@ import { effectiveRolePolicy } from './effective-role-policy.js';
 import { fileToolRoots } from './file-roots.js';
 import { isOrgFatalError } from './kimicode-runner-parse.js';
 import { resolveLoadout, sessionLoadoutFor } from './loadouts.js';
-import { isRecoverableCloseReason, Mailbox, type QueuedOrigin } from './mailbox.js';
+import { Mailbox, type QueuedOrigin, shouldReopenOnResume } from './mailbox.js';
 import { PolicyEngine } from './policy.js';
 import { buildRoleSessionOpts } from './role-session-opts.js';
 import { computeReplacementBudget } from './role-slot.js';
@@ -50,6 +50,7 @@ export function spawnRoleIncarnation(
     mailboxOrigins?: Record<string, QueuedOrigin>;
     abort?: AbortController;
     budgetTokensOverride?: number;
+    resumeNotice?: string;
   } = {},
 ): { runtime: AgentRuntime; abort: AbortController } {
   const { roleCheckpoint } = opts;
@@ -127,15 +128,14 @@ export function spawnRoleIncarnation(
   if (roleCheckpoint?.mailboxQueue?.length) {
     restoreMailboxQueue({ mailbox } as any, roleCheckpoint.mailboxQueue, opts.mailboxOrigins);
   }
-  // A recoverable close (budget exhaustion) is left open on resume — see
-  // isRecoverableCloseReason's doc comment. Re-closing it here would
-  // make the idle watchdog's "raise the budget and resume" remedy a
-  // no-op, since nothing in this codebase ever reopens a closed mailbox.
-  if (
-    roleCheckpoint?.mailboxClosed &&
-    !isRecoverableCloseReason(roleCheckpoint.mailboxCloseReason)
-  ) {
+  // Budget pauses and stuck respawns resume open (see shouldReopenOnResume in mailbox-merge.ts).
+  if (roleCheckpoint?.mailboxClosed && !shouldReopenOnResume(roleCheckpoint.mailboxCloseReason)) {
     mailbox.close(roleCheckpoint.mailboxCloseReason);
+  } else {
+    if (roleCheckpoint?.queuedDuringSwap?.length) {
+      for (const queued of roleCheckpoint.queuedDuringSwap) mailbox.push(queued);
+    }
+    if (opts.resumeNotice) mailbox.attachNextNotice(opts.resumeNotice);
   }
   const sectionCap = sectionRoleCap(def, role.id); // P4.5: the one resolver, only with section budgets
   // Spec 6.12: the policy the engine and the sandbox layer share (effective-role-policy.ts); it is

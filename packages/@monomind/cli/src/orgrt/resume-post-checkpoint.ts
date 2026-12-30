@@ -119,14 +119,15 @@ export function readPostCheckpointCalls(
 }
 
 export function formatPostCheckpointNotice(calls: readonly PostCheckpointCall[]): string {
-  const shown = calls.slice(0, MAX_REPORTED_CALLS);
+  const omitted = Math.max(0, calls.length - MAX_REPORTED_CALLS);
+  const shown = omitted > 0 ? calls.slice(-MAX_REPORTED_CALLS) : calls;
   const lines = shown.map((c) => {
     const arg = c.inputSummary ? `(${c.inputSummary})` : '';
     const outcome = c.ok === true ? 'ok' : c.ok === false ? 'error' : 'outcome unrecorded';
     return `- ${c.tool}${arg} [${outcome}]`;
   });
-  if (calls.length > shown.length) {
-    lines.push(`- ... and ${calls.length - shown.length} more call(s) recorded in bus.jsonl`);
+  if (omitted > 0) {
+    lines.unshift(`- ... ${omitted} earlier call(s) omitted (recorded in bus.jsonl)`);
   }
   return (
     `[system:resume-replay-notice] This run resumed from a checkpoint written before the previous daemon exited. ` +
@@ -146,7 +147,7 @@ export function buildPostCheckpointNotices(
   return notices;
 }
 
-/** Prepend any pending post-checkpoint replay notice to one role (when `roleId`
+/** Attach any pending post-checkpoint replay notice to one role (when `roleId`
  *  is given) or every currently spawned role, removing delivered notices. */
 export function applyPostCheckpointNotices(
   running: RunningOrg,
@@ -159,7 +160,7 @@ export function applyPostCheckpointNotices(
     if (!notice) continue;
     const rt = running.agents.get(id);
     if (!rt || rt.mailbox.isClosed) continue;
-    rt.mailbox.prepend([notice]);
+    rt.mailbox.attachNextNotice(notice);
     notices.delete(id);
   }
 }

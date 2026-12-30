@@ -277,6 +277,18 @@ describe('mailbox overflow reporting (ORG-9)', () => {
     expect(mb.peek()).toBe('msg-2');
   });
 
+  it('invokes onOverflow when prepend truncates queued messages past MAX_QUEUE', () => {
+    const mb = new Mailbox();
+    const dropped: string[] = [];
+    mb.onOverflow = (msg) => dropped.push(msg);
+    for (let i = 1; i <= 500; i++) mb.push(`msg-${i}`);
+    expect(dropped).toHaveLength(0);
+    mb.prepend(['urgent-notice']);
+    expect(dropped).toEqual(['msg-500']);
+    expect(mb.queuedCount).toBe(500);
+    expect(mb.peek()).toBe('urgent-notice');
+  });
+
   it('emits one mailbox-overflow audit event with the role id when 501 messages are pushed to a role', async () => {
     const root = mkdtempSync(join(tmpdir(), 'orgrt-overflow-'));
     mkdirSync(join(root, '.monomind', 'orgs'), { recursive: true });

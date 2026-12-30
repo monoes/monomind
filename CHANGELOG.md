@@ -28,9 +28,9 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Fixed
 
-- `completion_evidence_verify` re-runs acceptance commands asynchronously instead of blocking the daemon event loop, and `org stop` aborts in-flight verification checks.
-- A full role mailbox (500 queued messages) emits a `mailbox-overflow` audit event when it drops the oldest message, and resuming after a crash tells each role which tool calls in `bus.jsonl` already ran after the restored checkpoint.
-- A role whose replacement fails to stop its old session closes its mailbox (`respawn-stuck`) and gives back the respawn attempt, so new mail queues to the inbox and new tasks stay `ready` until a retry succeeds.
+- `completion_evidence_verify` re-runs acceptance commands asynchronously (serialized per working directory), aborts in-flight checks on `org stop`, and kills running check process groups on daemon exit.
+- A full role mailbox (500 queued messages) emits a `mailbox-overflow` audit event when `push()` or `prepend()` drops a message, and resuming after a crash attaches the newest post-checkpoint `bus.jsonl` tool calls onto the next delivery across `role`, `task`, and `cold` scopes without displacing queued mail.
+- A role whose replacement fails to stop its old session closes its mailbox (`respawn-stuck`) and gives back the respawn attempt; mail and daemon notices sent while stuck reach the replacement after a successful retry, and `stop` + `--resume` reopens the role.
 - Web searches are no longer charged at the fast-mode rate in token reports, and the dry-run estimate uses the current output price of Gemini 3.1 Pro. (53490330f)
 - Starting an org on macOS no longer hangs when Claude Code is installed as an app bundle, as its current versions are. The start asked macOS for write access to the bundle and waited for a permission window. (e8c5510a4)
 - A USD budget on a direct API role follows a price change during the run. (183053c03)

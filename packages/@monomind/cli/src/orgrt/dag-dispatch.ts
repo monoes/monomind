@@ -71,12 +71,20 @@ export function queueDispatch(
 /** The recipient is resolved at delivery time so a role replaced during the
  *  window gets the message in its new mailbox rather than the retired one. */
 function deliverDispatch(running: RunningOrg, assignee: string, lines: string[]): void {
+  if (lines.length === 0) return;
+  const role = running.def?.roles.find((r) => r.id === assignee);
+  const taskScoped = role !== undefined && resolveSessionScope(role, running.def) === 'task';
+  const slot = running.roleSlots?.get(assignee);
+  if (slot?.phase === 'stuck' || slot?.phase === 'draining') {
+    if (taskScoped) slot.queuedDuringSwap.push(...lines);
+    else slot.queuedDuringSwap.push(batchOrder(lines).join('\n\n'));
+    return;
+  }
   const mailbox = running.agents.get(assignee)?.mailbox;
-  if (!mailbox || mailbox.isClosed || lines.length === 0) return;
+  if (!mailbox || mailbox.isClosed) return;
   // ADR-O001 D3: in task scope a message is routed to the model session of
   // the task it names, so a batch naming several tasks has to stay apart.
-  const role = running.def?.roles.find((r) => r.id === assignee);
-  if (role && resolveSessionScope(role, running.def) === 'task') {
+  if (taskScoped) {
     for (const line of lines) mailbox.push(line);
     return;
   }

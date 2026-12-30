@@ -3,8 +3,10 @@
 import { holdReplacedRoleForBudget, orgCeilingDetail } from './budget-closure.js';
 import type { OrgDaemon } from './daemon.js';
 import type { AgentRuntime, RunningOrg } from './daemon-types.js';
+import { dispatchReadyTasks } from './dag-dispatch.js';
 import { hostPreflight } from './documents/preflight.js';
 import { sectionsSurface } from './documents/surface.js';
+import { RESPAWN_STUCK_CLOSE_REASON } from './mailbox.js';
 import { resolveRoleProvider } from './provider.js';
 import {
   buildRespawnReceipt,
@@ -17,6 +19,7 @@ import {
   validateRespawnInput,
 } from './role-slot.js';
 import { resolveRoleRunner } from './runner-resolve.js';
+import { deliverQueuedFor } from './scheduler-integration.js';
 import type { OrgDef } from './types.js';
 
 /** What differs between the tools that replace a role's session: org_respawn_role
@@ -350,9 +353,11 @@ export async function replaceRole(
     if (!stillOwned()) return abandonedReceipt();
     if (!stopped) {
       mode.bump(slot, -1);
-      oldRuntime.mailbox.close('respawn-stuck');
+      oldRuntime.mailbox.close(RESPAWN_STUCK_CLOSE_REASON);
       slot.phase = 'stuck';
       running.respawning.delete(input.roleId);
+      await deliverQueuedFor(daemon, name, running, input.roleId);
+      if (stillOwned() && !daemon.stopping?.has(name)) dispatchReadyTasks(daemon, name, running);
       running.bus.emit({
         type: 'audit',
         from: callerId,
@@ -478,6 +483,8 @@ export async function replaceRole(
       slot.phase = 'running';
       slot.queuedDuringSwap = [];
       running.respawning.delete(input.roleId);
+      await deliverQueuedFor(daemon, name, running, input.roleId);
+      if (stillOwned() && !daemon.stopping?.has(name)) dispatchReadyTasks(daemon, name, running);
       running.bus.emit({
         type: 'audit',
         from: callerId,
@@ -492,6 +499,8 @@ export async function replaceRole(
     } catch (rollbackErr) {
       slot.phase = 'crashed';
       running.respawning.delete(input.roleId);
+      await deliverQueuedFor(daemon, name, running, input.roleId);
+      if (stillOwned() && !daemon.stopping?.has(name)) dispatchReadyTasks(daemon, name, running);
       running.bus.emit({
         type: 'audit',
         from: callerId,
@@ -531,6 +540,8 @@ export async function replaceRole(
         : {}),
     },
   });
-  daemon.persistState(name, 'running', running.run);
+  await deliverQueuedFor(daemon, name, running, input.roleId);
+  if (stillOwned() && !daemon.stopping?.has(name)) dispatchReadyTasks(daemon, name, running);
+  if (stillOwned()) daemon.persistState(name, 'running', running.run);
   return buildRespawnReceipt(slot, maxRespawns, true, { roleId: input.roleId, drainTimedOut });
 }
