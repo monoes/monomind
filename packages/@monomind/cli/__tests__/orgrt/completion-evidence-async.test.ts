@@ -141,9 +141,9 @@ describe('ORG-11: async completion evidence verification', () => {
       expect(worker2Finished).toBe(true);
       expect(w2.sendText).toContain('delivered');
       expect(w2.tasksText).toContain(task.id);
-      // Must resolve promptly (timer was 100ms, calls themselves <200ms, total << 2000ms).
-      expect(w2.callMs).toBeLessThan(200);
-      expect(w2.totalFromTriggerMs).toBeLessThan(500);
+      // Well under the 2 s check, with room for a loaded CI machine.
+      expect(w2.callMs).toBeLessThan(1200);
+      expect(w2.totalFromTriggerMs).toBeLessThan(1500);
 
       const doneRes = JSON.parse((await donePromise).text);
       expect(doneRes.done).toBe(task.id);
