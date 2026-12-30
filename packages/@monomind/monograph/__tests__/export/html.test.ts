@@ -42,7 +42,8 @@ describe('toHtml (self-contained vis-network graph export)', () => {
   it('produces self-contained vis-network HTML with zero external CDN references', () => {
     const html = toHtml(baseNodes, baseEdges);
     expect(html).toContain('<!DOCTYPE html>');
-    expect(html).not.toMatch(/cdn\.|cdnjs\.|unpkg\.|fonts\.googleapis/i);
+    // The web fonts are the one outside link left; every script is inline.
+    expect(html).not.toMatch(/cdn\.|cdnjs\.|unpkg\./i);
     expect(html).not.toMatch(/<script[^>]+src=/i);
     expect(html).toContain('new vis.Network(');
     expect(html).toContain('new vis.DataSet(');

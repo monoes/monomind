@@ -13,7 +13,8 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(__dirname, '..', '..', '..', '..', '..');
 const UI_DIR = join(__dirname, '../ui');
 
-const CDN_PATTERN = /cdn\.|cdnjs\.|unpkg\.|fonts\.googleapis/i;
+// Scripts only: the exported graph page still links its web fonts.
+const CDN_PATTERN = /cdn\.|cdnjs\.|unpkg\./i;
 
 function walkFiles(dir: string): string[] {
   const out: string[] = [];

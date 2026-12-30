@@ -401,6 +401,7 @@ describe('privacy-claims (i-078)', () => {
       'monoes.me', // monoes.me connect
       'huggingface.co', // embedding/reranker model download
       'sql.js.org', // sql.js WASM fallback
+      'fonts.googleapis.com', // exported Monograph HTML web fonts
       'api.typesafe.ai', // Jev decision model (hosted) — opt-in via TYPESAFE_API_KEY + MONOMIND_JEV_HOSTED=1
       // Not a request: the ACP spec URL in comments and the `acp` runtime's install hint.
       'agentclientprotocol.com',

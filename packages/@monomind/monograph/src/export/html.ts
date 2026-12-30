@@ -155,6 +155,8 @@ export function toHtml(nodes: MonographNode[], edges: MonographEdge[]): string {
 <head>
 <meta charset="UTF-8">
 <title>Monograph — Knowledge Graph</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Azeret+Mono:wght@400;500&family=Syne:wght@600;700&display=swap" rel="stylesheet">
 <script>${inlineScript(loadVendorScript('vis-network.min.js'))}</script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}

@@ -1,7 +1,9 @@
-import { existsSync, readFileSync } from 'node:fs';
+import fs from './project-fs.mjs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+const { existsSync, readFileSync } = fs;
 
 const MODULE_PATHS = {
   'gsap.min.js': 'gsap/dist/gsap.min.js',
