@@ -66,6 +66,7 @@ const MAX_GRAPH_CHARS = 1024;
 
 function graphLinesOf(
   graph: KgSearchResult | null | undefined,
+  maxChars?: number,
 ): Array<{ line: string; author?: string }> {
   if (!graph) return [];
   const raw: Array<{ line: string; author?: string }> = [];
@@ -81,11 +82,13 @@ function graphLinesOf(
     raw.push({ line: graph.context });
   }
 
+  if (maxChars === undefined) return raw;
+
   const bounded: Array<{ line: string; author?: string }> = [];
   let used = 0;
   for (const item of raw) {
     const sep = bounded.length ? 1 : 0;
-    const remaining = MAX_GRAPH_CHARS - used - sep;
+    const remaining = maxChars - used - sep;
     if (remaining <= 0) break;
     const slice = item.line.slice(0, remaining);
     bounded.push({ line: slice, author: item.author });
@@ -121,7 +124,7 @@ export function formatOrgRecallBlocks(input: {
     );
   }
 
-  for (const item of graphLinesOf(input.graph)) {
+  for (const item of graphLinesOf(input.graph, MAX_GRAPH_CHARS)) {
     const group = getGroup(groups, item.author);
     group.graph.push(cleanStoredString(item.line));
   }

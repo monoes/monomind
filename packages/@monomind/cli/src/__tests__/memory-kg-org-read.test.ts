@@ -97,6 +97,31 @@ describe('memory_kg_search: org (#904)', () => {
     expect(String(res.context)).toMatch(/^Written by role: researcher\n<knowledge-data id="/);
   });
 
+  it('does not truncate authored org memory_kg_search context at 1024 characters in a real store', async () => {
+    writeFileSync(join(project, '.monomind', 'orgs', 'ops.json'), JSON.stringify({ name: 'ops' }));
+    const scope = orgKgScope('ops');
+    const dbPath = orgMemoryDbPath(project);
+    const pad = 'detail '.repeat(36);
+    const edges = Array.from({ length: 7 }, (_, i) => ({
+      source: 'Gateway0',
+      target: `Target${i + 1}`,
+      relation: 'connects_to',
+      description: `Gateway0 connection ${i + 1} ${pad}END-${i + 1}`,
+    }));
+    const nodes = [
+      { name: 'Gateway0', description: 'Gateway0 central router' },
+      ...edges.map((e) => ({ name: e.target, description: `Target service ${e.target}` })),
+    ];
+    await kgIngest({ nodes, edges, originRef: 'run:r3', scope, author: 'researcher', dbPath });
+    const res = await call(memoryKgSearch, { query: 'Gateway0', org: 'ops', limit: 8 });
+    expect(res.success).toBe(true);
+    const ctx = String(res.context);
+    expect(ctx).toMatch(/^Written by role: researcher\n<knowledge-data id="/);
+    for (let i = 1; i <= 7; i++) {
+      expect(ctx).toContain(`END-${i}`);
+    }
+  });
+
   it('keeps the default on the project graph', async () => {
     await seedOrg('growth');
     const res = await call(memoryKgSearch, {

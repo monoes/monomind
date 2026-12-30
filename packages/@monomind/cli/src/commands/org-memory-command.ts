@@ -124,14 +124,18 @@ export const memorySubcommand: Command = {
             query: q,
             memories: memResults,
             triplets: graph.triplets,
-            kg_context: kgContext || null,
+            kg_context: graph.context == null ? null : kgContext,
           };
           process.stdout.write(`${JSON.stringify(payload)}\n`);
           return { success: true, data: payload };
         }
         for (const r of memResults) {
-          const by = 'author' in r && r.author ? ` (by role: ${r.author})` : '';
-          log(output.info(`[${r.score.toFixed(2)}] ${r.key}${by}: ${r.content.slice(0, 160)}`));
+          const by =
+            'author' in r && r.author
+              ? ` (by role: ${r.author.replace(/[\r\n]+/g, ' ').trim()})`
+              : '';
+          const snippet = r.content.slice(0, 160).replace(/\r\n|\r|\n|\u2028|\u2029/g, '\n  ');
+          log(output.info(`[${r.score.toFixed(2)}] ${r.key}${by}: ${snippet}`));
         }
         if (kgContext) log(output.info(`\nKnowledge graph:\n${kgContext}`));
         return {

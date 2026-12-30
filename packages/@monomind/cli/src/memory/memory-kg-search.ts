@@ -321,21 +321,23 @@ export async function kgSearch(options: {
     triplets.sort(byRank);
 
     const topSeeds = seedResults.slice(0, limit);
-    const seedAuthors = await Promise.all(
-      topSeeds.map(async (s) => {
-        try {
-          if (typeof bridgeGetEntry !== 'function') return undefined;
-          const entry = await bridgeGetEntry({
-            key: s.key,
-            namespace: ns.nodes,
-            dbPath: options.dbPath,
-          });
-          return metadataAuthor(entry?.entry?.metadata);
-        } catch {
-          return undefined;
-        }
-      }),
-    );
+    const seedAuthors =
+      options.scope?.org?.trim() && typeof bridgeGetEntry === 'function'
+        ? await Promise.all(
+            topSeeds.map(async (s) => {
+              try {
+                const entry = await bridgeGetEntry({
+                  key: s.key,
+                  namespace: ns.nodes,
+                  dbPath: options.dbPath,
+                });
+                return metadataAuthor(entry?.entry?.metadata);
+              } catch {
+                return undefined;
+              }
+            }),
+          )
+        : [];
     const seeds = topSeeds.map((s, idx) => {
       // metadata is not in search results; parse from rendered content "name — description"
       const dash = s.content.indexOf(' — ');
