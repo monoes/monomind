@@ -277,4 +277,94 @@ describe('USE-16: waiting human input alert across all views', () => {
     ctx.switchView('now', { updateHash: false });
     expect(doc.title).toBe('monomind · demo · Now');
   });
+
+  it('reloads /api/hil when org:question or resolution events arrive on the always-on stream while on Now', async () => {
+    const scheduleReload = vi.fn();
+    const ctx = loadPageFunctions(dashboardScript, ['_isHilSseEvent', '_v2HandleOrgSseEvent'], {
+      DIR: '/proj/current',
+      _v2SelOrg: null,
+      _v2OrgData: null,
+      _v2OrgTab: 'overview',
+      _v2Orgs: [],
+      _hiScheduleReload: scheduleReload,
+      document: { querySelector: () => null, getElementById: () => null },
+      CSS: { escape: (s: string) => s },
+    });
+
+    expect(HTML).toContain('_v2HandleOrgSseEvent(JSON.parse(e.data), seenKeys)');
+
+    const seen = new Set<string>();
+    // Question arrives while user stays on Now (no org selected)
+    ctx._v2HandleOrgSseEvent(
+      {
+        type: 'org:question',
+        org: 'alpha',
+        from: 'ceo',
+        questionId: 'q-live-1',
+        question: 'Ship release?',
+        ts: 1000,
+        project: '/proj/current',
+      },
+      seen,
+    );
+    expect(scheduleReload).toHaveBeenCalledTimes(1);
+
+    // Duplicate replay with same key is ignored
+    ctx._v2HandleOrgSseEvent(
+      {
+        type: 'org:question',
+        org: 'alpha',
+        from: 'ceo',
+        questionId: 'q-live-1',
+        question: 'Ship release?',
+        ts: 1000,
+        project: '/proj/current',
+      },
+      seen,
+    );
+    expect(scheduleReload).toHaveBeenCalledTimes(1);
+
+    // Question from a different project still triggers global Human Input reload
+    ctx._v2HandleOrgSseEvent(
+      {
+        type: 'org:question',
+        org: 'beta',
+        from: 'dev',
+        questionId: 'q-other-proj',
+        question: 'Approve?',
+        ts: 1001,
+        project: '/proj/other',
+      },
+      seen,
+    );
+    expect(scheduleReload).toHaveBeenCalledTimes(2);
+
+    // Resolution event also triggers reload so the alert clears automatically
+    ctx._v2HandleOrgSseEvent(
+      {
+        type: 'org:question-answered',
+        org: 'alpha',
+        role: 'ceo',
+        questionId: 'q-live-1',
+        ts: 1002,
+        project: '/proj/current',
+      },
+      seen,
+    );
+    expect(scheduleReload).toHaveBeenCalledTimes(3);
+
+    // Non-HIL org event does not trigger reload
+    ctx._v2HandleOrgSseEvent(
+      {
+        type: 'org:checkpoint',
+        org: 'alpha',
+        from: 'ceo',
+        progress: 'working',
+        ts: 1003,
+        project: '/proj/current',
+      },
+      seen,
+    );
+    expect(scheduleReload).toHaveBeenCalledTimes(3);
+  });
 });

@@ -9416,10 +9416,89 @@ function _filterOrgList(q) {
   });
 }
 
+function _isHilSseEvent(ev) {
+  return ['org:question', 'org:gate', 'org:question-answered', 'org:approval:resolved', 'org:gate:resolved'].includes(ev?.type);
+}
+
+function _v2HandleOrgSseEvent(ev, seenKeys) {
+  if (!ev?.org) return;
+  if (!ev?.type?.startsWith('org:') && ev?.type !== 'run:start' && ev?.type !== 'run:complete' && ev?.type !== 'run:cycle:complete') return;
+  const _sk = `${ev.ts||''}|${ev.type||''}|${ev.org||''}|${ev.runId||ev.session||''}|${ev.from||ev.role||ev.agent||''}|${ev.questionId||ev.requestId||ev.id||''}|${(ev.result||ev.msg||ev.message||ev.summary||ev.question||'').slice(0,20)}`;
+  if (seenKeys.has(_sk)) return;
+  seenKeys.add(_sk);
+  if (seenKeys.size > 2000) {
+    const _a = [...seenKeys];
+    seenKeys.clear();
+    for (const k of _a.slice(1000)) seenKeys.add(k);
+  }
+  // Always reload Human Input on HIL events from the always-on stream, even while
+  // staying on Now or another non-org view (and across projects, since Human Input
+  // aggregates all projects).
+  if (_isHilSseEvent(ev)) {
+    _hiScheduleReload();
+  }
+  const n = ev.org;
+  // Filter by project dir if the event carries one; skip events from other projects.
+  // Events without a project field are treated as belonging to the current project.
+  const evProject = ev.project || '';
+  if (DIR && evProject && !evProject.startsWith(DIR) && !DIR.startsWith(evProject)) return;
+  // Update in-memory agent status so the org chart's running dots reflect reality.
+  // org:agent:online → mark that agent running; org:complete/run:complete → reset all to idle.
+  if (n === _v2SelOrg && _v2OrgData && Array.isArray(_v2OrgData._agents)) {
+    if (ev.type === 'org:agent:online' && ev.role) {
+      const _liveAgent = _v2OrgData._agents.find(a => a.id === ev.role);
+      if (_liveAgent) { _liveAgent.status = 'running'; _liveAgent.title = _liveAgent.title || ev.title || ev.role; }
+      else _v2OrgData._agents.push({ id: ev.role, title: ev.title || ev.role, adapterType: ev.agent_type || null, status: 'running' });
+    } else if (ev.type === 'org:agent:offline' && ev.role) {
+      const _offAgent = _v2OrgData._agents.find(a => a.id === ev.role);
+      if (_offAgent) _offAgent.status = 'idle';
+    } else if (ev.type === 'org:complete' || ev.type === 'run:complete') {
+      _v2OrgData._agents.forEach(a => { a.status = 'idle'; });
+    }
+    if (_v2OrgTab === 'chart' && (ev.type === 'org:agent:online' || ev.type === 'org:agent:offline' || ev.type === 'org:complete' || ev.type === 'run:complete')) v2UpdateChartRunningDots();
+  }
+  // Pulse the org list dot on comms/checkpoint events so the user can see the org is active
+  // without switching to the activity tab
+  if (ev.type === 'org:comms' || ev.type === 'org:checkpoint') {
+    const _orgDot = document.querySelector(`.org-item[data-org="${CSS.escape(n)}"] .oi-dot`);
+    if (_orgDot) {
+      _orgDot.classList.add('running');
+      // Brief flash to indicate activity — class stays if org is running
+      setTimeout(() => {
+        const _listOrg = _v2Orgs.find(o => o.name === n) || {};
+        if (!_listOrg.running) _orgDot.classList.remove('running');
+      }, 2000);
+    }
+  }
+  if (ev.type === 'org:start' || ev.type === 'org:stop' || ev.type === 'org:delete' || ev.type === 'org:create' || ev.type === 'run:start' || ev.type === 'run:complete') {
+    setTimeout(async () => {
+      await renderOrgs();
+      if (_v2SelOrg === n) {
+        if (ev.type === 'org:delete') {
+          // Org was deleted — clear detail panel
+          _v2SelOrg = null;
+          _v2OrgData = null;
+          document.getElementById('org-detail-pane')?.classList.add('empty-state');
+          const _detInner = document.getElementById('org-detail-inner');
+          if (_detInner) _detInner.style.display = 'none';
+        } else {
+          const listOrg = _v2Orgs.find(o => o.name === _v2SelOrg) || {};
+          if (_v2OrgData) { _v2OrgData.running = listOrg.running; _v2OrgData.runtimeStatus = listOrg.runtimeStatus; }
+          v2UpdateOrgHeader(listOrg, _v2OrgData);
+          if (_v2OrgTab === 'chat') {
+            // Re-load chat run list after run events so cycleCount/eventCount in dropdown reflect disk state
+            _odtLoadChatSessions().catch(() => {});
+          }
+        }
+      }
+    }, 400);
+  }
+}
+
 // live SSE for org events
 (function v2OrgSSE() {
   let src;
-  let seenKeys = new Set();
+  const seenKeys = new Set();
   let reconnectTimer = null;
   function connect() {
     if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
@@ -9429,69 +9508,7 @@ function _filterOrgList(q) {
     src = window.mmEventSource(`/api/mastermind-stream${DIR ? `?project=${encodeURIComponent(DIR)}` : ''}`);
     src.onmessage = e => {
       try {
-        const ev = JSON.parse(e.data);
-        if (!ev?.org) return;
-        if (!ev?.type?.startsWith('org:') && ev?.type !== 'run:start' && ev?.type !== 'run:complete' && ev?.type !== 'run:cycle:complete') return;
-        const _sk = `${ev.ts||''}|${ev.type||''}|${ev.org||''}|${ev.runId||ev.session||''}|${ev.from||ev.role||ev.agent||''}|${(ev.result||ev.msg||ev.message||ev.summary||'').slice(0,20)}`;
-        if (seenKeys.has(_sk)) return;
-        seenKeys.add(_sk);
-        if (seenKeys.size > 2000) { const _a = [...seenKeys]; seenKeys = new Set(_a.slice(1000)); }
-        const n = ev.org;
-        // Filter by project dir if the event carries one; skip events from other projects.
-        // Events without a project field are treated as belonging to the current project.
-        const evProject = ev.project || '';
-        if (DIR && evProject && !evProject.startsWith(DIR) && !DIR.startsWith(evProject)) return;
-        // Update in-memory agent status so the org chart's running dots reflect reality.
-        // org:agent:online → mark that agent running; org:complete/run:complete → reset all to idle.
-        if (n === _v2SelOrg && _v2OrgData && Array.isArray(_v2OrgData._agents)) {
-          if (ev.type === 'org:agent:online' && ev.role) {
-            const _liveAgent = _v2OrgData._agents.find(a => a.id === ev.role);
-            if (_liveAgent) { _liveAgent.status = 'running'; _liveAgent.title = _liveAgent.title || ev.title || ev.role; }
-            else _v2OrgData._agents.push({ id: ev.role, title: ev.title || ev.role, adapterType: ev.agent_type || null, status: 'running' });
-          } else if (ev.type === 'org:agent:offline' && ev.role) {
-            const _offAgent = _v2OrgData._agents.find(a => a.id === ev.role);
-            if (_offAgent) _offAgent.status = 'idle';
-          } else if (ev.type === 'org:complete' || ev.type === 'run:complete') {
-            _v2OrgData._agents.forEach(a => { a.status = 'idle'; });
-          }
-          if (_v2OrgTab === 'chart' && (ev.type === 'org:agent:online' || ev.type === 'org:agent:offline' || ev.type === 'org:complete' || ev.type === 'run:complete')) v2UpdateChartRunningDots();
-        }
-        // Pulse the org list dot on comms/checkpoint events so the user can see the org is active
-        // without switching to the activity tab
-        if (ev.type === 'org:comms' || ev.type === 'org:checkpoint') {
-          const _orgDot = document.querySelector(`.org-item[data-org="${CSS.escape(n)}"] .oi-dot`);
-          if (_orgDot) {
-            _orgDot.classList.add('running');
-            // Brief flash to indicate activity — class stays if org is running
-            setTimeout(() => {
-              const _listOrg = _v2Orgs.find(o => o.name === n) || {};
-              if (!_listOrg.running) _orgDot.classList.remove('running');
-            }, 2000);
-          }
-        }
-        if (ev.type === 'org:start' || ev.type === 'org:stop' || ev.type === 'org:delete' || ev.type === 'org:create' || ev.type === 'run:start' || ev.type === 'run:complete') {
-          setTimeout(async () => {
-            await renderOrgs();
-            if (_v2SelOrg === n) {
-              if (ev.type === 'org:delete') {
-                // Org was deleted — clear detail panel
-                _v2SelOrg = null;
-                _v2OrgData = null;
-                document.getElementById('org-detail-pane')?.classList.add('empty-state');
-                const _detInner = document.getElementById('org-detail-inner');
-                if (_detInner) _detInner.style.display = 'none';
-              } else {
-                const listOrg = _v2Orgs.find(o => o.name === _v2SelOrg) || {};
-                if (_v2OrgData) { _v2OrgData.running = listOrg.running; _v2OrgData.runtimeStatus = listOrg.runtimeStatus; }
-                v2UpdateOrgHeader(listOrg, _v2OrgData);
-                if (_v2OrgTab === 'chat') {
-                  // Re-load chat run list after run events so cycleCount/eventCount in dropdown reflect disk state
-                  _odtLoadChatSessions().catch(() => {});
-                }
-              }
-            }
-          }, 400);
-        }
+        _v2HandleOrgSseEvent(JSON.parse(e.data), seenKeys);
       } catch(_) {}
     };
     src.onerror = () => {
