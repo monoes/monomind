@@ -1,7 +1,7 @@
 /**
  * USE-17: Ship the dashboard's scripts with the package.
- * Verifies zero CDN links in UI and Monograph HTML sources, no gsap references,
- * strict CSP headers on / and /v2, and safe JSON escaping in fallback Monograph HTML.
+ * Verifies zero CDN links in UI and Monograph HTML sources, local GSAP serving,
+ * safe JSON escaping in fallback Monograph HTML, and no added CSP headers.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -95,7 +95,7 @@ describe('USE-17: dashboard and Monograph HTML have no external CDN assets', () 
   });
 });
 
-describe('USE-17: strict Content-Security-Policy on / and /v2', () => {
+describe('dashboard routes omit the added Content-Security-Policy header', () => {
   function mockRes() {
     let status = 0;
     let headers: Record<string, string> = {};
@@ -131,7 +131,17 @@ describe('USE-17: strict Content-Security-Policy on / and /v2', () => {
     };
   }
 
-  it('sends strict CSP header on GET /', async () => {
+  it('does not send Content-Security-Policy on GET / (200 or 401)', async () => {
+    const unauth = mockRes();
+    await handleRoutesPages(makeReq('/'), unauth.res, '/', '', {
+      __dirname: UI_DIR,
+      dashboardAuthValue: 'test-token',
+      tokenState: { path: '/tmp/tok' },
+      projectDir: REPO_ROOT,
+    });
+    expect(unauth.status).toBe(401);
+    expect(unauth.headers['Content-Security-Policy']).toBeUndefined();
+
     const { humanSessionCookie } = await import('../ui/human-auth.mjs');
     const cookie = humanSessionCookie().split(';')[0];
     const req = {
@@ -147,15 +157,10 @@ describe('USE-17: strict Content-Security-Policy on / and /v2', () => {
     });
     expect(handled).toBe(true);
     expect(m.status).toBe(200);
-    const csp = m.headers['Content-Security-Policy'];
-    expect(csp).toBeDefined();
-    expect(csp).toContain("default-src 'self'");
-    expect(csp).toContain("script-src 'self' 'unsafe-inline'");
-    expect(csp).toContain("object-src 'none'");
-    expect(csp).not.toMatch(/https?:\/\//);
+    expect(m.headers['Content-Security-Policy']).toBeUndefined();
   });
 
-  it('sends strict CSP header on GET /v2 redirect', async () => {
+  it('does not send Content-Security-Policy on GET /v2 redirect', async () => {
     const { humanSessionCookie } = await import('../ui/human-auth.mjs');
     const cookie = humanSessionCookie().split(';')[0];
     const req = {
@@ -171,10 +176,6 @@ describe('USE-17: strict Content-Security-Policy on / and /v2', () => {
     });
     expect(handled).toBe(true);
     expect(m.status).toBe(301);
-    const csp = m.headers['Content-Security-Policy'];
-    expect(csp).toBeDefined();
-    expect(csp).toContain("default-src 'self'");
-    expect(csp).toContain("script-src 'self' 'unsafe-inline'");
-    expect(csp).toContain("object-src 'none'");
+    expect(m.headers['Content-Security-Policy']).toBeUndefined();
   });
 });
