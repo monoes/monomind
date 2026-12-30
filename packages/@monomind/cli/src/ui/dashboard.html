@@ -522,8 +522,8 @@ html, body { height: 100%; background: var(--bg); color: var(--text-hi); font-fa
 .av2-msg  { color: var(--text-lo); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ── alerts rail ─────────────────────────────────────────── */
-#alerts-rail { display: none; }
-#alerts-rail.has-alerts { display: none; }
+#alerts-rail { display: none; flex-shrink: 0; border-bottom: 1px solid var(--border); padding: 0 16px; min-height: 36px; flex-direction: row; gap: 8px; align-items: center; overflow-x: auto; }
+#alerts-rail.has-alerts { display: flex; }
 .alert-item { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; padding: 4px 10px; border-radius: 10px; cursor: default; white-space: nowrap; user-select: none; }
 .alert-item:hover .al-x { opacity: 1; }
 .alert-warn { background: oklch(72% 0.18 75 / 0.1); color: oklch(78% 0.18 75); border: 1px solid oklch(72% 0.18 75 / 0.25); }
@@ -1506,6 +1506,10 @@ textarea.sess-note-input:focus { border-color:var(--accent); }
       <div class="nav-item active" data-view="now" role="button" tabindex="0" aria-current="page">
         <span class="ico">◉</span><span class="lbl">Now</span>
       </div>
+      <div class="nav-item" data-view="humaninput" role="button" tabindex="0" title="Questions, approvals and decision gates waiting on you, across all orgs">
+        <span class="ico">❓</span><span class="lbl">Human Input</span>
+        <span class="bdg" id="bdg-humaninput">—</span>
+      </div>
       <div class="nav-item" data-view="projects" role="button" tabindex="0">
         <span class="ico">⊞</span><span class="lbl">Projects</span>
         <span class="bdg" id="bdg-projects">—</span>
@@ -1556,10 +1560,6 @@ textarea.sess-note-input:focus { border-color:var(--accent); }
         </div>
         <div class="nav-item" data-view="global-tokens" role="button" tabindex="0" title="Token usage across all projects">
           <span class="ico">$</span><span class="lbl">Global Tokens</span>
-        </div>
-        <div class="nav-item" data-view="humaninput" role="button" tabindex="0" title="Questions, approvals and decision gates waiting on you, across all orgs">
-          <span class="ico">❓</span><span class="lbl">Human Input</span>
-          <span class="bdg" id="bdg-humaninput">—</span>
         </div>
         <div class="nav-item" data-view="global-orgs" role="button" tabindex="0" title="All orgs across all projects">
           <span class="ico">⬡</span><span class="lbl">All Orgs</span>
@@ -2459,7 +2459,7 @@ let viewRendered = {};
 let userScrolled = false;
 let selectedEntryId = null;
 const dismissedAlerts = new Set();
-const alertState = { todayCost: 0, todayCostIncomplete: false, monthCost: 0, monthCostIncomplete: false, errorCount: 0, longLoops: [], anomaly: null, budgetAlert: null, budgetCls: 'alert-warn', budgetId: 'budget-alert' };
+const alertState = { todayCost: 0, todayCostIncomplete: false, monthCost: 0, monthCostIncomplete: false, errorCount: 0, longLoops: [], anomaly: null, budgetAlert: null, budgetCls: 'alert-warn', budgetId: 'budget-alert', waiting: { count: 0, blocking: 0, newestId: '' } };
 let feedTimeFilter = 'all';
 let cmdFocusIdx = 0;
 let cmdItems = [];
@@ -2527,7 +2527,8 @@ function switchView(v, { updateHash = true } = {}) {
   document.getElementById('view-title').textContent = titles[v] || v;
   const PROJECT = DIR ? shortPath(DIR) : 'monomind';
   const VIEW_LABELS = { now: 'Now', sessions: 'Sessions', projects: 'Projects', tokens: 'Tokens', memory: 'Memory', orgs: 'Orgs', monograph: 'Monograph', global: 'Global Feed', 'global-docs': 'Documents', 'global-tokens': 'Global Tokens', 'global-orgs': 'All Orgs', humaninput: 'Human Input', health: 'Health', mesh: 'Mesh' };
-  document.title = `monomind · ${PROJECT} · ${VIEW_LABELS[v] || v}`;
+  const baseTitle = `monomind · ${PROJECT} · ${VIEW_LABELS[v] || v}`;
+  document.title = alertState.waiting?.count > 0 ? `(${alertState.waiting.count}) ${baseTitle}` : baseTitle;
   if (updateHash) _pushHash();
   // Projects always re-fetches so onclick paths in cards stay current
   if (v === 'projects') { renderProjects(); return; }
@@ -3173,9 +3174,45 @@ function buildSparkline() {
 }
 
 // ── alerts rail ────────────────────────────────────────────
+function _onAlertRailClick(e) {
+  const dismissBtn = e.target?.closest?.('.al-x');
+  if (dismissBtn) {
+    e.stopPropagation?.();
+    const item = dismissBtn.closest?.('[data-alert-id]');
+    const id = item?.dataset?.alertId ?? item?.getAttribute?.('data-alert-id');
+    if (id) _dismissAlert(id);
+    return;
+  }
+  const item = e.target?.closest?.('.alert-item[data-alert-action]');
+  if (!item) return;
+  const act = item.dataset?.alertAction ?? item.getAttribute?.('data-alert-action');
+  if (act === 'humaninput') switchView('humaninput');
+  else if (act === 'errors') _jumpToErrors();
+}
+
 function updateAlerts() {
   const rail = document.getElementById('alerts-rail');
+  if (!rail) return;
+  if (rail.addEventListener && !rail._alertClickBound) {
+    rail._alertClickBound = true;
+    rail.addEventListener('click', _onAlertRailClick);
+  }
   const all = [];
+
+  if (alertState.waiting?.count > 0) {
+    const { count, blocking, newestId } = alertState.waiting;
+    const safeId = String(newestId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const msg = blocking > 0
+      ? `${count} waiting on you (${blocking} blocking)`
+      : `${count} waiting on you`;
+    all.push({
+      id: `hil-${count}-${safeId}`,
+      cls: blocking > 0 ? 'alert-crit' : 'alert-warn',
+      ico: '❓',
+      msg,
+      action: 'humaninput',
+    });
+  }
 
   if (alertState.todayCost > 50) {
     all.push({ id: 'cost-crit', cls: 'alert-crit', ico: '⚑', msg: `Critical spend: ${fmtCost(alertState.todayCost, alertState.todayCostIncomplete)} today` });
@@ -3184,7 +3221,7 @@ function updateAlerts() {
   }
 
   if (alertState.errorCount >= 3) {
-    all.push({ id: 'feed-errors', cls: 'alert-warn', ico: '⚠', msg: `${alertState.errorCount} errors in current session`, action: '_jumpToErrors()' });
+    all.push({ id: 'feed-errors', cls: 'alert-warn', ico: '⚠', msg: `${alertState.errorCount} errors in current session`, action: 'errors' });
   }
 
   if (alertState.anomaly) {
@@ -3195,7 +3232,7 @@ function updateAlerts() {
     all.push({ id: alertState.budgetId, cls: alertState.budgetCls || 'alert-warn', ico: '⚑', msg: alertState.budgetAlert });
   }
 
-  for (const l of alertState.longLoops) {
+  for (const l of alertState.longLoops || []) {
     all.push({ id: `loop-${l}`, cls: 'alert-warn', ico: '↺', msg: `Long-running loop: ${l}` });
   }
 
@@ -3207,8 +3244,8 @@ function updateAlerts() {
   }
   rail.className = 'has-alerts';
   rail.innerHTML = visible.map(a =>
-    `<div class="alert-item ${a.cls}" data-alert-id="${a.id}"${a.action ? ` onclick="${a.action}" style="cursor:pointer"` : ''}>
-      <span class="al-ico">${a.ico}</span>${esc(a.msg)}<span class="al-x" onclick="event.stopPropagation();dismissAlert('${a.id}')">✕</span>
+    `<div class="alert-item ${a.cls}" data-alert-id="${esc(a.id)}"${a.action ? ` data-alert-action="${esc(a.action)}" style="cursor:pointer"` : ''}>
+      <span class="al-ico">${a.ico}</span>${esc(a.msg)}<span class="al-x" role="button" aria-label="Dismiss alert">✕</span>
     </div>`).join('');
 }
 
@@ -4757,8 +4794,29 @@ function renderHiCurrentTab(projectCount, errors) {
 }
 
 function updateHumanInputBadge(count) {
+  const n = Number(count) || 0;
   const b = document.getElementById('bdg-humaninput');
-  if (b) b.textContent = String(count);
+  if (b) b.textContent = String(n);
+  const pending = typeof _hiEntries !== 'undefined' && Array.isArray(_hiEntries) && typeof _hiIsPending === 'function'
+    ? _hiEntries.filter(_hiIsPending)
+    : [];
+  const blocking = pending.filter(e => e.item?.blocking !== false).length;
+  const newest = pending[0];
+  const rawId = newest ? (newest.item?.questionId ?? newest.item?.id ?? '') : '';
+  const newestId = String(rawId).replace(/[^a-zA-Z0-9_-]/g, '');
+  const prev = alertState.waiting?.count || 0;
+  alertState.waiting = { count: n, blocking, newestId };
+  if (typeof document !== 'undefined') {
+    const base = String(document.title || 'monomind').replace(/^\(\d+\)\s*/, '') || 'monomind';
+    document.title = n > 0 ? `(${n}) ${base}` : base;
+  }
+  if (n > prev && typeof maybeNotify === 'function') {
+    const msg = blocking > 0
+      ? `${blocking} blocking ${blocking === 1 ? 'item' : 'items'} waiting on you`
+      : `${n} ${n === 1 ? 'item' : 'items'} waiting on you`;
+    maybeNotify('monomind', msg);
+  }
+  if (typeof updateAlerts === 'function') updateAlerts();
 }
 
 /** POST a human decision; toasts the outcome. Resolves to the response data, or null on failure. */
