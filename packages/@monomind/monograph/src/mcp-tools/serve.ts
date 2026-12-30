@@ -5,6 +5,7 @@ export interface ServeOptions {
   port?: number;
   open?: boolean;
   db: Database.Database;
+  repoRoot?: string;
 }
 
 export interface ServeResult {
@@ -17,14 +18,14 @@ export interface ServeResult {
  * If the server is already running, returns the existing URL.
  */
 export async function serveMonograph(options: ServeOptions): Promise<ServeResult> {
-  const { port = 7374, open = false, db } = options;
+  const { port = 7374, open = false, db, repoRoot } = options;
 
   if (isServerRunning()) {
     const url = getActiveUrl() ?? `http://localhost:${port}`;
     return { url, status: 'already_running' };
   }
 
-  const handle = await startServer({ port, db });
+  const handle = await startServer({ port, db, repoRoot });
 
   if (open) {
     // Use spawn with an argument array to avoid shell injection via URL characters

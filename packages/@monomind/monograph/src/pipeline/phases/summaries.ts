@@ -17,18 +17,44 @@ export function splitWords(identifier: string): string {
   return identifier
     .replace(/\.[A-Za-z0-9]+$/, '')
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .replace(/(?<![A-Z])([A-Z]+)([A-Z][a-z])/g, '$1 $2')
     .replace(/[_\-./\\]+/g, ' ')
     .trim();
 }
 
+function stripJsDocTags(line: string): string {
+  if (!line.includes('@')) return line;
+  const tagRe = /@\w+\s*/g;
+  const parts: string[] = [];
+  let cursor = 0;
+  let nextBrace = -2;
+  let m: RegExpExecArray | null;
+  while ((m = tagRe.exec(line)) !== null) {
+    parts.push(line.slice(cursor, m.index), ' ');
+    let end = m.index + m[0].length;
+    if (line[end] === '{') {
+      if (nextBrace !== -1 && nextBrace <= end) {
+        nextBrace = line.indexOf('}', end + 1);
+      }
+      if (nextBrace !== -1) {
+        end = nextBrace + 1;
+        tagRe.lastIndex = end;
+      }
+    }
+    cursor = end;
+  }
+  if (cursor === 0) return line;
+  parts.push(line.slice(cursor));
+  return parts.join('');
+}
+
 function cleanCommentLine(line: string): string {
-  return line
-    .trim()
-    .replace(/^\/\*\*?|\*\/$/g, '')
-    .replace(/^\/\/\/?!?|^#+|^\*+/g, '')
-    .replace(/@\w+\s*(\{[^}]*\})?/g, ' ')
-    .trim();
+  return stripJsDocTags(
+    line
+      .trim()
+      .replace(/^\/\*\*?|\*\/$/g, '')
+      .replace(/^\/\/\/?!?|^#+|^\*+/g, ''),
+  ).trim();
 }
 
 const isCommentLine = (l: string): boolean => /^(\/\/|\/\*|\*|#(?!\[)|--|""")/.test(l.trim());
@@ -45,9 +71,10 @@ export function extractLeadingComment(lines: string[], startLine: number): strin
   while (i >= 0 && /^\s*(@|#\[)/.test(lines[i])) i--;
   const block: string[] = [];
   while (i >= 0 && lines[i].trim() !== '' && isCommentLine(lines[i])) {
-    block.unshift(lines[i]);
+    block.push(lines[i]);
     i--;
   }
+  block.reverse();
   let text = block.map(cleanCommentLine).filter(Boolean).join(' ');
   if (!text) {
     const def = lines[startLine - 1] ?? '';
@@ -84,10 +111,55 @@ export function extractFileHeader(lines: string[]): string {
     .slice(0, MAX_COMMENT_CHARS);
 }
 
+function stripHtmlComments(s: string): string {
+  let start = s.indexOf('<!--');
+  if (start === -1) return s;
+  const parts: string[] = [];
+  let cursor = 0;
+  while (start !== -1) {
+    const end = s.indexOf('-->', start + 4);
+    if (end === -1) break;
+    parts.push(s.slice(cursor, start), ' ');
+    cursor = end + 3;
+    start = s.indexOf('<!--', cursor);
+  }
+  if (cursor === 0) return s;
+  parts.push(s.slice(cursor));
+  return parts.join('');
+}
+
+function stripMarkdownLinks(s: string): string {
+  let open = s.indexOf('[');
+  if (open === -1) return s;
+  const parts: string[] = [];
+  let cursor = 0;
+  let nextCloseBracket = -2;
+  let nextCloseParen = -2;
+  while (open !== -1) {
+    if (nextCloseBracket !== -1 && nextCloseBracket <= open) {
+      nextCloseBracket = s.indexOf(']', open + 1);
+    }
+    if (nextCloseBracket === -1) break;
+    if (s[nextCloseBracket + 1] === '(') {
+      if (nextCloseParen !== -1 && nextCloseParen <= nextCloseBracket + 1) {
+        nextCloseParen = s.indexOf(')', nextCloseBracket + 2);
+      }
+      if (nextCloseParen === -1) break;
+      const matchStart = open > cursor && s[open - 1] === '!' ? open - 1 : open;
+      parts.push(s.slice(cursor, matchStart), s.slice(open + 1, nextCloseBracket));
+      cursor = nextCloseParen + 1;
+      open = s.indexOf('[', cursor);
+    } else {
+      open = s.indexOf('[', open + 1);
+    }
+  }
+  if (cursor === 0) return s;
+  parts.push(s.slice(cursor));
+  return parts.join('');
+}
+
 const stripMarkdown = (s: string): string =>
-  s
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+  stripMarkdownLinks(stripHtmlComments(s))
     .replace(/[`*_>#|]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();

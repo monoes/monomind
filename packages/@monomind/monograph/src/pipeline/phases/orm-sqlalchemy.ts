@@ -18,7 +18,7 @@ function isEntity(parents: string, importsSqlAlchemy: boolean): boolean {
 }
 
 /** SQLAlchemy column: fieldName = Column( */
-export const SQLALCHEMY_COLUMN_RE = /(\w+)\s*(?::\s*[\w[\]]+)?\s*=\s*Column\s*\(/g;
+export const SQLALCHEMY_COLUMN_RE = /\b(\w+)\s*(?::\s*[\w[\]]+)?\s*=\s*Column\s*\(/g;
 
 export function detectSQLAlchemyEntities(
   source: string,

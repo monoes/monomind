@@ -85,34 +85,38 @@ interface Statement {
 /** The logical lines of masked source: bracketed and `\`-continued lines joined. */
 function statements(masked: string): Statement[] {
   const found: Statement[] = [];
-  let open: Statement | undefined;
+  let open: { parts: string[]; indent: number; offset: number } | undefined;
   let depth = 0;
   let offset = 0;
   for (const line of masked.split('\n')) {
     const trimmed = line.trimEnd();
     const continued = trimmed.endsWith('\\');
     const text = continued ? trimmed.slice(0, -1) : line;
-    if (open) open.text += ` ${text.trim()}`;
-    else if (text.trim()) {
+    const stripped = text.trim();
+    if (open) {
+      open.parts.push(stripped);
+    } else if (stripped) {
       const indent = text.length - text.trimStart().length;
-      open = { text: text.trim(), indent, offset };
+      open = { parts: [stripped], indent, offset };
     }
-    for (const char of text) {
+    for (let i = 0; i < text.length; i++) {
+      const char = text[i]!;
       if (char === '(' || char === '[' || char === '{') depth++;
       else if ((char === ')' || char === ']' || char === '}') && depth > 0) depth--;
     }
     if (open && depth === 0 && !continued) {
-      found.push(open);
+      found.push({ text: open.parts.join(' '), indent: open.indent, offset: open.offset });
       open = undefined;
     }
     offset += line.length + 1;
   }
-  return open ? [...found, open] : found;
+  if (open) found.push({ text: open.parts.join(' '), indent: open.indent, offset: open.offset });
+  return found;
 }
 
 /** The imports one statement makes; empty for any other statement. */
 function importsOf(text: string): { imports: PyImport[]; star?: string } {
-  const from = /^from\s+(\.*[\w.]*)\s*\bimport\b\s*(.+)$/.exec(text);
+  const from = /^from\s+([\w.]+)\s*\bimport\b\s*(.+)$/.exec(text);
   const plain = from ? null : /^import\s+(.+)$/.exec(text);
   const list = (from?.[2] ?? plain?.[1] ?? '').replace(/[()]/g, ' ').split(';')[0]!;
   if (from && list.trim() === '*') return { imports: [], star: from[1]! };
@@ -128,24 +132,60 @@ function importsOf(text: string): { imports: PyImport[]; star?: string } {
 
 /** The names a `def` line's parameters bind. */
 function parametersOf(text: string): string[] {
-  const list = text.slice(text.indexOf('(') + 1);
-  // Drop annotations and defaults that hold commas of their own.
-  let flat = list;
-  for (let before = ''; before !== flat; ) {
-    before = flat;
-    flat = flat.replace(/\[[^[\]]*\]|\([^()]*\)|\{[^{}]*\}/g, '');
+  const start = text.indexOf('(');
+  if (start === -1) return [];
+  // Drop nested annotations and defaults that hold commas of their own in one linear pass.
+  const out: string[] = [];
+  const stack: Array<{ close: string; outLen: number }> = [];
+  for (let i = start + 1; i < text.length; i++) {
+    const ch = text[i]!;
+    if (ch === ')' && stack.length === 0) break;
+    if (ch === '(' || ch === '[' || ch === '{') {
+      stack.push({ close: ch === '(' ? ')' : ch === '[' ? ']' : '}', outLen: out.length });
+      out.push(ch);
+    } else if (stack.length > 0 && ch === stack[stack.length - 1]!.close) {
+      out.length = stack.pop()!.outLen;
+    } else {
+      out.push(ch);
+    }
   }
-  return flat
+  return out
+    .join('')
     .split(')')[0]!
     .split(',')
-    .flatMap((part) => /^\s*\**\s*(\w+)/.exec(part)?.[1] ?? []);
+    .flatMap((part) => /^\s*(?:\*+\s*)?(\w+)/.exec(part)?.[1] ?? []);
+}
+
+const TARGET_CHARS_RE = /^[\w\s,*]+$/;
+
+function assignmentTarget(text: string): string | undefined {
+  const eq = text.indexOf('=');
+  if (eq > 0 && text[eq + 1] !== '=') {
+    const lhs = text.slice(0, eq);
+    const colon = lhs.indexOf(':');
+    let raw = colon > 0 && colon < lhs.length - 1 ? lhs.slice(0, colon) : lhs;
+    raw = raw.trimEnd();
+    if (raw.startsWith('(')) raw = raw.slice(1);
+    if (raw.endsWith(')')) raw = raw.slice(0, -1);
+    if (raw.length > 0 && TARGET_CHARS_RE.test(raw)) return raw;
+  }
+  const forHead = /^(?:async\s+)?for\s+/.exec(text);
+  if (forHead) {
+    const rest = text.slice(forHead[0].length);
+    const inMatch = /(?<!\s)\s+in\b/.exec(rest);
+    if (inMatch) {
+      let raw = rest.slice(0, inMatch.index);
+      if (raw.startsWith('(')) raw = raw.slice(1);
+      if (raw.endsWith(')')) raw = raw.slice(0, -1);
+      if (raw.length > 0 && TARGET_CHARS_RE.test(raw)) return raw;
+    }
+  }
+  return undefined;
 }
 
 /** The names an assignment, loop or `with` binds. */
 function assignedBy(text: string): string[] {
-  const target =
-    /^\(?([\w\s,*]+?)\)?\s*(?::[^=]+)?=(?!=)/.exec(text)?.[1] ??
-    /^(?:async\s+)?for\s+\(?([\w\s,*]+?)\)?\s+in\b/.exec(text)?.[1];
+  const target = assignmentTarget(text);
   const named = [...text.matchAll(/\bas\s+(\w+)\s*(?=[:,)])/g)].map((m) => m[1]!);
   return [...(target?.match(/\w+/g) ?? []), ...named];
 }
@@ -165,7 +205,13 @@ export function readPythonSource(source: string): PySource {
   for (const { text, indent, offset } of statements(maskPython(source))) {
     close(indent, offset);
     const top = open.length === 0;
-    const scope = [...open].reverse().find((block) => block.scope)?.scope;
+    let scope: PyScope | undefined;
+    for (let k = open.length - 1; k >= 0; k--) {
+      if (open[k]!.scope) {
+        scope = open[k]!.scope;
+        break;
+      }
+    }
     const declared = DECLARATION.exec(text);
     if (declared) {
       const [, kind, name] = declared;

@@ -23,6 +23,34 @@ export function createExportResolver(
   records: Map<string, ModuleRecord>,
   resolve: Resolve,
 ): ExportResolver {
+  const indexCache = new WeakMap<
+    ModuleRecord,
+    {
+      exportsByName: Map<string, ModuleRecord['exports'][number]>;
+      importsByLocal: Map<string, ModuleRecord['imports'][number]>;
+      stars: ModuleRecord['exports'];
+    }
+  >();
+
+  const indexOf = (record: ModuleRecord) => {
+    let idx = indexCache.get(record);
+    if (!idx) {
+      const exportsByName = new Map<string, ModuleRecord['exports'][number]>();
+      const stars: ModuleRecord['exports'] = [];
+      for (const e of record.exports) {
+        if (e.name === '*') stars.push(e);
+        else if (!exportsByName.has(e.name)) exportsByName.set(e.name, e);
+      }
+      const importsByLocal = new Map<string, ModuleRecord['imports'][number]>();
+      for (const i of record.imports) {
+        if (!i.range && !importsByLocal.has(i.local)) importsByLocal.set(i.local, i);
+      }
+      idx = { exportsByName, importsByLocal, stars };
+      indexCache.set(record, idx);
+    }
+    return idx;
+  };
+
   const follow = (
     file: string,
     specifier: string,
@@ -41,10 +69,11 @@ export function createExportResolver(
     const record = records.get(file);
     if (!record || record.exports.length === 0) return { file, name };
 
-    const own = record.exports.find((e) => e.name === name);
+    const { exportsByName, importsByLocal, stars } = indexOf(record);
+    const own = exportsByName.get(name);
     if (own?.specifier !== undefined) return follow(file, own.specifier, own.imported!, seen);
     if (own?.local !== undefined) {
-      const bound = record.imports.find((i) => i.local === own.local && !i.range);
+      const bound = importsByLocal.get(own.local);
       return bound
         ? follow(file, bound.specifier, bound.imported, seen)
         : { file, name: own.local };
@@ -54,8 +83,7 @@ export function createExportResolver(
     const declared = new Map<string, Definition>();
     // Modules without ES exports only might export it; a declared export outranks them.
     const guessed = new Map<string, Definition>();
-    for (const star of record.exports) {
-      if (star.name !== '*') continue;
+    for (const star of stars) {
       const definition = follow(file, star.specifier!, name, seen);
       if (!definition) continue;
       const found = records.get(definition.file)?.exports.length ? declared : guessed;

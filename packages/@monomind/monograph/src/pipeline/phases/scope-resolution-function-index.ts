@@ -44,8 +44,17 @@ export function buildInterfaceIndex(ctx: PipelineContext): Map<string, Map<strin
     )
     .all() as { id: string; name: string; file_path: string }[];
   for (const row of rows) {
-    const names = byFile.get(row.file_path) ?? new Map<string, string[]>();
-    byFile.set(row.file_path, names.set(row.name, [...(names.get(row.name) ?? []), row.id]));
+    let names = byFile.get(row.file_path);
+    if (!names) {
+      names = new Map<string, string[]>();
+      byFile.set(row.file_path, names);
+    }
+    let ids = names.get(row.name);
+    if (!ids) {
+      ids = [];
+      names.set(row.name, ids);
+    }
+    ids.push(row.id);
   }
   return byFile;
 }
@@ -140,6 +149,21 @@ export function lineAtOffset(lineOffsets: number[], offset: number): number {
   return lo + 1;
 }
 
+const exactSpanCache = new WeakMap<EnclosingSymbol[], Map<string, string>>();
+
+function exactSpanIndex(enclosing: EnclosingSymbol[]): Map<string, string> {
+  let map = exactSpanCache.get(enclosing);
+  if (!map) {
+    map = new Map();
+    for (const s of enclosing) {
+      const key = `${s.startLine}:${s.endLine}`;
+      if (!map.has(key)) map.set(key, s.id);
+    }
+    exactSpanCache.set(enclosing, map);
+  }
+  return map;
+}
+
 /**
  * The innermost callable containing `offset`, or null when the call sits at
  * module top level — which is genuinely file-scoped, so the file node stays
@@ -154,9 +178,8 @@ export function findEnclosingSymbolId(
 ): string | null {
   if (!enclosing || enclosing.length === 0 || offset === undefined || within === null) return null;
   if (within) {
-    const [first, last] = within;
-    const exact = enclosing.find((s) => s.startLine === first && s.endLine === last);
-    if (exact) return exact.id;
+    const exactId = exactSpanIndex(enclosing).get(`${within[0]}:${within[1]}`);
+    if (exactId) return exactId;
   }
   const line = lineAtOffset(lineOffsets, offset);
   for (const sym of enclosing) {

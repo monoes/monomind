@@ -1,6 +1,8 @@
-import { resolve } from 'node:path';
+import { realpathSync, statSync } from 'node:fs';
+import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import type Database from 'better-sqlite3';
 import type { Application } from 'express';
+import { monomindDir } from '../setup-dir.js';
 import {
   getServerInfo,
   queryCluster,
@@ -50,9 +52,84 @@ export {
   streamGraph,
 } from './api-queries.js';
 
+// ── Repository path containment ───────────────────────────────────────────────
+
+export interface ApiRouteOptions {
+  /** Root directory of the graphed repository. Inferred from the DB path when omitted. */
+  repoRoot?: string;
+}
+
+function safeRealpath(targetPath: string): string {
+  try {
+    return realpathSync(targetPath);
+  } catch {
+    return resolve(targetPath);
+  }
+}
+
+function resolveRepoRoot(db: Database.Database, explicitRoot?: string): string {
+  if (explicitRoot) return resolve(explicitRoot);
+  const dbName = typeof db.name === 'string' ? db.name : '';
+  if (dbName && dbName !== ':memory:') {
+    const dbDir = dirname(resolve(dbName));
+    if (basename(dbDir) === '.monomind') {
+      const setupProject = process.env.MONOMIND_SETUP_PROJECT;
+      if (setupProject && safeRealpath(monomindDir(setupProject)) === safeRealpath(dbDir)) {
+        return resolve(setupProject);
+      }
+      return dirname(dbDir);
+    }
+  }
+  return process.cwd();
+}
+
+function isInsideRoot(root: string, target: string): boolean {
+  const rel = relative(root, target);
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
+function hasParentSegment(filePath: string): boolean {
+  return filePath.split(/[\\/]/).includes('..');
+}
+
+function lexicalRepoRelative(
+  filePath: string,
+  resolvedRoot: string,
+  realRoot: string,
+): string | null {
+  if (hasParentSegment(filePath)) return null;
+  if (isAbsolute(filePath)) {
+    const resolved = resolve(filePath);
+    if (isInsideRoot(realRoot, resolved)) return relative(realRoot, resolved);
+    if (isInsideRoot(resolvedRoot, resolved)) return relative(resolvedRoot, resolved);
+    return null;
+  }
+  const resolved = resolve(realRoot, filePath);
+  if (!isInsideRoot(realRoot, resolved)) return null;
+  return relative(realRoot, resolved);
+}
+
+function isTrackedInGraph(
+  db: Database.Database,
+  candidates: Iterable<string>,
+  toolAssetsOnly = false,
+): boolean {
+  const only = toolAssetsOnly ? " AND label IN ('Skill', 'Agent')" : '';
+  const stmt = db.prepare(`SELECT 1 FROM nodes WHERE file_path = ?${only} LIMIT 1`);
+  for (const candidate of candidates) {
+    if (stmt.get(candidate)) return true;
+  }
+  return false;
+}
+
 // ── Route setup ───────────────────────────────────────────────────────────────
 
-export function setupApiRoutes(app: Application, db: Database.Database): void {
+export function setupApiRoutes(
+  app: Application,
+  db: Database.Database,
+  options: ApiRouteOptions = {},
+): void {
+  const repoRoot = resolveRepoRoot(db, options.repoRoot);
   app.get('/api/graph', (req, res) => {
     try {
       if (req.query.stream === 'true') {
@@ -115,21 +192,86 @@ export function setupApiRoutes(app: Application, db: Database.Database): void {
         res.status(400).json({ error: 'path query param required' });
         return;
       }
-      // Only serve files that are indexed in the graph DB to prevent arbitrary file read.
-      const resolvedPath = resolve(filePath);
-      const tracked = db
-        .prepare('SELECT 1 FROM nodes WHERE file_path = ? LIMIT 1')
-        .get(resolvedPath);
-      if (!tracked) {
-        // Also accept the path as stored (may be relative or use different separators)
-        const trackedRelative = db
-          .prepare('SELECT 1 FROM nodes WHERE file_path = ? LIMIT 1')
-          .get(filePath);
-        if (!trackedRelative) {
+      if (filePath.includes('\0')) {
+        res.status(400).json({ error: 'Invalid file path' });
+        return;
+      }
+      const resolvedRoot = resolve(repoRoot);
+      const realRoot = safeRealpath(repoRoot);
+      const candidatePath = isAbsolute(filePath)
+        ? resolve(filePath)
+        : resolve(realRoot, filePath);
+      const lexicalRel = lexicalRepoRelative(filePath, resolvedRoot, realRoot);
+
+      let realTarget: string;
+      try {
+        realTarget = realpathSync(candidatePath);
+      } catch {
+        const insideLexical =
+          isInsideRoot(realRoot, candidatePath) ||
+          isInsideRoot(resolvedRoot, candidatePath);
+        if (!insideLexical) {
+          res.status(403).json({ error: 'Path is outside repository' });
+          return;
+        }
+        const missingCandidates = new Set<string>([filePath, candidatePath]);
+        if (isInsideRoot(realRoot, candidatePath)) {
+          const relNative = relative(realRoot, candidatePath);
+          missingCandidates.add(relNative);
+          missingCandidates.add(relNative.split(sep).join('/'));
+        }
+        if (!isTrackedInGraph(db, missingCandidates)) {
+          res.status(403).json({ error: 'File not indexed in graph' });
+          return;
+        }
+        res.status(404).json({ error: 'File not found' });
+        return;
+      }
+
+      const insideRealRoot = isInsideRoot(realRoot, realTarget);
+      let trackedByLexicalPath = false;
+      if (!insideRealRoot) {
+        if (lexicalRel !== null) {
+          const lexicalCandidates = new Set<string>([
+            lexicalRel,
+            lexicalRel.split(sep).join('/'),
+            resolve(realRoot, lexicalRel),
+            resolve(resolvedRoot, lexicalRel),
+            filePath,
+          ]);
+          // Only the skill and agent scan follows symlinks; the file scan skips them.
+          trackedByLexicalPath = isTrackedInGraph(db, lexicalCandidates, true);
+        }
+        if (!trackedByLexicalPath) {
+          res.status(403).json({ error: 'Path is outside repository' });
+          return;
+        }
+      }
+      if (!statSync(realTarget).isFile()) {
+        res.status(403).json({ error: 'Path is not a regular file' });
+        return;
+      }
+
+      if (!trackedByLexicalPath) {
+        const relNative = relative(realRoot, realTarget);
+        const lookupCandidates = new Set<string>([
+          relNative.split(sep).join('/'),
+          relNative,
+          realTarget,
+          candidatePath,
+          filePath,
+        ]);
+        if (isInsideRoot(realRoot, candidatePath)) {
+          const candRel = relative(realRoot, candidatePath);
+          lookupCandidates.add(candRel);
+          lookupCandidates.add(candRel.split(sep).join('/'));
+        }
+        if (!isTrackedInGraph(db, lookupCandidates)) {
           res.status(403).json({ error: 'File not indexed in graph' });
           return;
         }
       }
+
       const startLine = req.query.start ? parseInt(req.query.start as string, 10) : undefined;
       const endLine = req.query.end ? parseInt(req.query.end as string, 10) : undefined;
       if (startLine !== undefined && Number.isNaN(startLine)) {
@@ -140,7 +282,7 @@ export function setupApiRoutes(app: Application, db: Database.Database): void {
         res.status(400).json({ error: 'end must be a positive integer' });
         return;
       }
-      res.json(readFileContent(resolvedPath, startLine, endLine));
+      res.json(readFileContent(realTarget, startLine, endLine));
     } catch (err) {
       console.error('[api/file]', err);
       res.status(500).json({ error: 'Internal server error' });

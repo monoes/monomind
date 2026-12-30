@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { extractReExportSpecifiers } from '../../parsers/extractor.js';
 import { insertEdges } from '../../storage/edge-store.js';
 import type { MonographEdge } from '../../types.js';
 import { CONFIDENCE_SCORE, makeId } from '../../types.js';
@@ -8,15 +9,11 @@ import type { ParseOutput } from './parse.js';
 import { buildWorkspacePackageMap, resolveModuleSpecifier } from './scope-resolution.js';
 import type { StructureOutput } from './structure.js';
 
+export { extractReExportSpecifiers };
+
 export interface CrossFileOutput {
   resolvedEdges: MonographEdge[];
 }
-
-// Mirrors parsers/extractor.ts's re-export detection regex — used here to recover
-// the ORIGINAL specifier string behind a RE_EXPORTS edge's mangled placeholder id
-// (makeId('import', specifier) is lossy: '/' and '.' are collapsed to '_', so the
-// placeholder can't be reversed directly — we re-derive it from source instead).
-const RE_EXPORT_RE = /export\s+(?:\*|\{[^}]*\})\s+from\s+['"]([^'"]+)['"]/g;
 
 // monolean: IMPORTS name-matching removed — it matched import names against a
 // global symbol index (e.g. `import fs` → random Variable named `fs` in wrong file).
@@ -25,7 +22,7 @@ export const crossFilePhase: PipelinePhase<CrossFileOutput> = {
   name: 'cross-file',
   deps: ['parse', 'structure'],
   async execute(ctx, deps) {
-    const { allEdges } = deps.get('parse') as ParseOutput;
+    const { allEdges, fileContents } = deps.get('parse') as ParseOutput;
     const { fileNodes } = deps.get('structure') as StructureOutput;
 
     const reExportEdges = allEdges.filter((e) => e.relation === 'RE_EXPORTS');
@@ -58,21 +55,20 @@ export const crossFilePhase: PipelinePhase<CrossFileOutput> = {
         const filePath = fileIdToPath.get(sourceId);
         if (!filePath) continue;
 
-        let source: string;
-        try {
-          source = readFileSync(join(ctx.repoPath, filePath), 'utf-8');
-        } catch {
-          continue;
+        let source = fileContents.get(filePath);
+        if (source === undefined) {
+          try {
+            source = readFileSync(join(ctx.repoPath, filePath), 'utf-8');
+          } catch {
+            continue;
+          }
         }
 
         // Recover each `export * / { ... } from '<specifier>'` string, keyed by the
         // same mangled placeholder id the extractor used (makeId('import', specifier))
         // so it can be matched back to the corresponding edge.
         const specifierByPlaceholder = new Map<string, string>();
-        RE_EXPORT_RE.lastIndex = 0;
-        let m: RegExpExecArray | null;
-        while ((m = RE_EXPORT_RE.exec(source)) !== null) {
-          const specifier = m[1]!;
+        for (const specifier of extractReExportSpecifiers(source)) {
           specifierByPlaceholder.set(makeId('import', specifier), specifier);
         }
 
