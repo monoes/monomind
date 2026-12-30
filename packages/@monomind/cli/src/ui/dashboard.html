@@ -3199,6 +3199,9 @@ function updateAlerts() {
   }
   const all = [];
 
+  // Only surface the waiting-question alert in the rail; cost, error, anomaly,
+  // budget and loop alerts were previously hidden (#alerts-rail display:none)
+  // and stay hidden here.
   if (alertState.waiting?.count > 0) {
     const { count, blocking, newestId } = alertState.waiting;
     const safeId = String(newestId || '').replace(/[^a-zA-Z0-9_-]/g, '');
@@ -3212,28 +3215,6 @@ function updateAlerts() {
       msg,
       action: 'humaninput',
     });
-  }
-
-  if (alertState.todayCost > 50) {
-    all.push({ id: 'cost-crit', cls: 'alert-crit', ico: '⚑', msg: `Critical spend: ${fmtCost(alertState.todayCost, alertState.todayCostIncomplete)} today` });
-  } else if (alertState.todayCost > 20) {
-    all.push({ id: 'cost-warn', cls: 'alert-warn', ico: '⚠', msg: `High spend: ${fmtCost(alertState.todayCost, alertState.todayCostIncomplete)} today` });
-  }
-
-  if (alertState.errorCount >= 3) {
-    all.push({ id: 'feed-errors', cls: 'alert-warn', ico: '⚠', msg: `${alertState.errorCount} errors in current session`, action: 'errors' });
-  }
-
-  if (alertState.anomaly) {
-    all.push({ id: 'anomaly-sess', cls: 'alert-warn', ico: '◎', msg: alertState.anomaly });
-  }
-
-  if (alertState.budgetAlert) {
-    all.push({ id: alertState.budgetId, cls: alertState.budgetCls || 'alert-warn', ico: '⚑', msg: alertState.budgetAlert });
-  }
-
-  for (const l of alertState.longLoops || []) {
-    all.push({ id: `loop-${l}`, cls: 'alert-warn', ico: '↺', msg: `Long-running loop: ${l}` });
   }
 
   const visible = all.filter(a => !dismissedAlerts.has(a.id));

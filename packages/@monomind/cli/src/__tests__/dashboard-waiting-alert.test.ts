@@ -367,4 +367,44 @@ describe('USE-16: waiting human input alert across all views', () => {
     );
     expect(scheduleReload).toHaveBeenCalledTimes(3);
   });
+
+  it('shows only the waiting-question alert in the rail and keeps cost, error, anomaly, budget and loop alerts hidden', async () => {
+    const { ctx, els } = setupHilHarness([
+      { questions: [] },
+      {
+        questions: [
+          {
+            questionId: 'q-only',
+            org: 'alpha',
+            role: 'ceo',
+            question: 'Confirm?',
+            blocking: true,
+            ts: 1000,
+          },
+        ],
+      },
+    ]);
+
+    ctx.alertState.todayCost = 100;
+    ctx.alertState.errorCount = 5;
+    ctx.alertState.anomaly = 'Session unusually costly';
+    ctx.alertState.budgetAlert = 'Budget exceeded';
+    ctx.alertState.longLoops = ['loop-1'];
+
+    // With no waiting questions, the rail stays hidden even when other alertState fields are populated
+    await ctx.renderHumanInputView();
+    const rail = els['alerts-rail'];
+    expect(rail.className).toBe('');
+    expect(rail.innerHTML).toBe('');
+
+    // With a waiting question, ONLY the waiting-question alert renders in the rail
+    await ctx.renderHumanInputView();
+    expect(rail.className).toBe('has-alerts');
+    expect(rail.innerHTML).toContain('data-alert-id="hil-1-q-only"');
+    expect(rail.innerHTML).not.toContain('cost-crit');
+    expect(rail.innerHTML).not.toContain('feed-errors');
+    expect(rail.innerHTML).not.toContain('anomaly-sess');
+    expect(rail.innerHTML).not.toContain('budget-alert');
+    expect(rail.innerHTML).not.toContain('loop-loop-1');
+  });
 });
