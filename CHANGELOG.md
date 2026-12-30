@@ -31,6 +31,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Fixed
 
+- Direct-API (`vercel`) roles without a known USD price (such as DeepSeek, custom `baseUrl`, or unpriced models) now warn on `budget_usd`, `budget_window` warns on unpriced roles and records `unpricedRuns` as a lower bound, `vercel` reports `reportsCost: true`, and failed turns whose `result.usage` rejects omit `cost_usd` instead of reporting `0`.
 - Generated `GEMINI.md` now recommends `"runtime": "antigravity"` or `"kind": "vercel-api-key"` (`vendor: "google"`) instead of `"kind": "gemini"`, which routed roles to Claude.
 - Web searches are no longer charged at the fast-mode rate in token reports, and the dry-run estimate uses the current output price of Gemini 3.1 Pro. (53490330f)
 - Starting an org on macOS no longer hangs when Claude Code is installed as an app bundle, as its current versions are. The start asked macOS for write access to the bundle and waited for a permission window. (e8c5510a4)

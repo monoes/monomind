@@ -21,6 +21,7 @@ import { isSessionlessRole } from './sessionless-roles.js';
 import { type OrgDef, OrgDefSchema } from './types.js';
 import { runDefectWarnings } from './validate-run-defects.js';
 import { selectionWarnings } from './validate-selection.js';
+import { isVercelModelPriced } from './vercel-runner.js';
 
 type OrgRole = OrgDef['roles'][number];
 
@@ -193,23 +194,47 @@ export function checklistFindings(def: OrgDef): ChecklistFindings {
     );
 
   // #4 budgets.
-  const unpriced = agents.filter((r) =>
-    (UNPRICED_RUNTIMES as readonly string[]).includes(runtimeOf(def, r)),
-  );
+  const isUnpricedRuntime = (r: OrgRole): boolean =>
+    (UNPRICED_RUNTIMES as readonly string[]).includes(runtimeOf(def, r));
+  const isUnpricedVercel = (r: OrgRole): boolean =>
+    runtimeOf(def, r) === 'vercel' &&
+    !isVercelModelPriced({
+      vendor: r.provider?.vendor,
+      model: r.adapter_config?.model,
+      baseUrl: r.provider?.baseUrl,
+    });
+  const unpricedReason = (r: OrgRole): string => {
+    const rt = runtimeOf(def, r);
+    if (rt !== 'vercel') return `runtime "${rt}" reports no USD`;
+    const vendor = r.provider?.vendor ?? (r.provider?.baseUrl ? 'openai-compatible' : 'openai');
+    if (r.provider?.baseUrl) return `vercel (${vendor} with custom baseUrl) has no known USD price`;
+    const model = r.adapter_config?.model;
+    return model
+      ? `vercel (${vendor}/${model}) has no known USD price`
+      : `vercel vendor "${vendor}" has no known USD price`;
+  };
+  const unpriced = agents.filter((r) => isUnpricedRuntime(r) || isUnpricedVercel(r));
   const priced = agents.filter((r) => !unpriced.includes(r));
   for (const r of unpriced) {
     if (r.budget_usd !== undefined || r.policy?.maxUsd !== undefined) {
-      const rt = runtimeOf(def, r);
+      const reason = unpricedReason(r);
       if (r.budget_tokens === undefined && r.policy?.maxTokens === undefined) {
-        errors.push(
-          `#4 role "${r.id}": budget_usd never closes a ${rt} role (it reports no USD) and no explicit budget_tokens is set — set budget_tokens on the role or switch to a priced runtime`,
-        );
+        const msg = `#4 role "${r.id}": budget_usd cannot close this role (${reason}) and no explicit budget_tokens is set — set budget_tokens on the role or switch to a priced runtime/model`;
+        if (isUnpricedRuntime(r)) errors.push(msg);
+        else warnings.push(msg);
       } else {
         warnings.push(
-          `#4 role "${r.id}": budget_usd never closes a ${rt} role (it reports no USD); its token cap is its only enforced limit`,
+          `#4 role "${r.id}": budget_usd cannot close this role (${reason}); its token cap is its only enforced limit`,
         );
       }
     }
+  }
+  const budgetWindow = rc.budget_window as { usd?: number; per?: string } | undefined;
+  if (budgetWindow && unpriced.length > 0) {
+    const names = unpriced.map((r) => `${r.id} (${runtimeOf(def, r)})`).join(', ');
+    warnings.push(
+      `#4 run_config.budget_window counts only reported USD, but these roles have no known USD price: ${names} — the rolling-window total is a lower bound and cannot stop spend from those roles`,
+    );
   }
   if (
     priced.length > 0 &&

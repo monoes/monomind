@@ -87,6 +87,21 @@ const MAX_TOOL_RESULT_CHARS = 100_000;
 /** Vendors whose own API the pricing table's ids price. */
 const PRICED_VENDORS = new Set(['openai', 'anthropic', 'google']);
 
+/** Whether `VercelAgentRunner` can price a turn for this vendor, model and
+ *  baseUrl (same rule as `run()`: openai/anthropic/google on their own API
+ *  with an exact pricing-table entry for the resolved model). */
+export function isVercelModelPriced(args: {
+  vendor?: string;
+  model?: string;
+  baseUrl?: string;
+}): boolean {
+  const vendor = args.vendor ?? (args.baseUrl ? 'openai-compatible' : 'openai');
+  if (!PRICED_VENDORS.has(vendor) || args.baseUrl) return false;
+  const def = VERCEL_PROVIDERS[vendor];
+  const modelId = args.model ?? def?.defaultModel;
+  return !!modelId && getExactModelPrice(modelId) !== null;
+}
+
 export class VercelAgentRunner implements AgentRunner {
   async *run(args: VercelRunnerArgs): AsyncIterable<AgentMessage> {
     const cfg = args.providerConfig;
@@ -365,10 +380,16 @@ export class VercelAgentRunner implements AgentRunner {
         // the real token counts; without the await, `.inputTokens` would
         // be undefined and budgets would silently never enforce.
         // A failed stream's usage promise can reject; the failure is still reported.
-        const usage = failure ? await result.usage.catch(() => undefined) : await result.usage;
+        let usageRejected = false;
+        const usage = failure
+          ? await result.usage.catch(() => {
+              usageRejected = true;
+              return undefined;
+            })
+          : await result.usage;
         const turn = addUsage(callUsage(usage), extra);
         // Resolve per turn so a session spanning a scheduled rate change picks up the new rate.
-        const price = shouldPrice ? getExactModelPrice(modelId) : null;
+        const price = shouldPrice && !usageRejected ? getExactModelPrice(modelId) : null;
         if (price) {
           runCost +=
             turn.input * price.in +

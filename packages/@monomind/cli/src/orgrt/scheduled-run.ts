@@ -15,7 +15,10 @@ import { projectOrgsDir } from './types.js';
 export const SCHEDULE_AUDIT_FILE = 'schedule-audit.jsonl';
 
 export type ScheduleAuditEvent =
-  'scheduled-start-refused' | 'scheduled-tick-skipped' | 'scheduled-tick-deferred';
+  | 'scheduled-start-refused'
+  | 'scheduled-tick-skipped'
+  | 'scheduled-tick-deferred'
+  | 'budget-window-lower-bound';
 
 /** Best effort: an audit write that fails must never fail the tick. */
 export function auditScheduledTick(
@@ -73,6 +76,14 @@ export async function runScheduledIteration(
         check.reason ?? `budget_window exceeded for "${name}"`,
       );
       return;
+    }
+    if (check.unpricedRuns > 0) {
+      auditScheduledTick(
+        daemon,
+        name,
+        'budget-window-lower-bound',
+        `budget_window for "${name}": recorded $${check.spentUsd.toFixed(2)} of $${check.limitUsd.toFixed(2)} per ${check.per} is a lower bound (${check.unpricedRuns} run${check.unpricedRuns === 1 ? '' : 's'} in window had null or incomplete cost)`,
+      );
     }
   }
   let org: RunningOrg | undefined;

@@ -59,7 +59,8 @@ export const RUNNER_FEATURES: Record<RuntimeKind, RunnerFeatures> = {
     reportsCost: true,
     initTarget: 'opencode',
   },
-  vercel: { resume: true, effort: false, maxTurns: true, reportsCost: false, initTarget: null },
+  // cost: prices tokens for openai/anthropic/google models on their own API; omits cost_usd otherwise.
+  vercel: { resume: true, effort: false, maxTurns: true, reportsCost: true, initTarget: null },
   antigravity: {
     resume: true,
     effort: true,
