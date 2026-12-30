@@ -1,8 +1,13 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { toHtml } from '../../src/export/html.js';
 import type { MonographEdge, MonographNode } from '../../src/types.js';
 
-describe('toHtml (self-contained graph export)', () => {
+const __dirname = dirname(fileURLToPath(import.meta.url));
+
+describe('toHtml (self-contained vis-network graph export)', () => {
   const baseNodes: MonographNode[] = [
     {
       id: 'n1',
@@ -34,10 +39,13 @@ describe('toHtml (self-contained graph export)', () => {
     },
   ];
 
-  it('produces self-contained HTML with zero external CDN references', () => {
+  it('produces self-contained vis-network HTML with zero external CDN references', () => {
     const html = toHtml(baseNodes, baseEdges);
     expect(html).toContain('<!DOCTYPE html>');
     expect(html).not.toMatch(/cdn\.|cdnjs\.|unpkg\.|fonts\.googleapis/i);
+    expect(html).not.toMatch(/<script[^>]+src=/i);
+    expect(html).toContain('new vis.Network(');
+    expect(html).toContain('new vis.DataSet(');
     expect(html).toContain('id="search"');
     expect(html).toContain('id="graph"');
     expect(html).toContain('id="infocard"');
@@ -61,6 +69,14 @@ describe('toHtml (self-contained graph export)', () => {
     const html = toHtml(xssNodes, []);
     expect(html).toContain('\\u003c/script>');
     const scriptMatches = html.match(/<\/script>/gi) ?? [];
-    expect(scriptMatches).toHaveLength(1);
+    expect(scriptMatches).toHaveLength(2);
+  });
+
+  it('uses local vendor paths for web/ui/index.html Sigma viewer without CDN links', () => {
+    const uiHtml = readFileSync(join(__dirname, '../../src/web/ui/index.html'), 'utf-8');
+    expect(uiHtml).not.toMatch(/cdn\.|cdnjs\.|unpkg\.|fonts\.googleapis/i);
+    expect(uiHtml).toContain('/vendor/graphology.umd.min.js');
+    expect(uiHtml).toContain('/vendor/sigma.min.js');
+    expect(uiHtml).toContain('new Sigma(');
   });
 });

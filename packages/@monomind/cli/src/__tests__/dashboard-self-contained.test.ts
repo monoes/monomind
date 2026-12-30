@@ -40,14 +40,58 @@ describe('USE-17: dashboard and Monograph HTML have no external CDN assets', () 
     expect(hits).toEqual([]);
   });
 
-  it('removes all gsap references from dashboard.html', () => {
+  it('loads shipped GSAP locally and preserves org-chart GSAP animations', () => {
     const html = readFileSync(join(UI_DIR, 'dashboard.html'), 'utf-8');
-    expect(html).not.toMatch(/\bgsap\b/i);
+    expect(html).toContain('<script src="/vendor/gsap.min.js"></script>');
+    expect(html).toContain('gsap.fromTo(');
+    expect(html).toContain('gsap.to(');
+    expect(html).not.toMatch(/cdn\.jsdelivr\.net/i);
   });
 
-  it('escapes < as \\u003c in fallback Monograph HTML JSON embedding', () => {
+  it('serves /vendor/gsap.min.js locally and marks it as an open static route', async () => {
+    const { _isOpenRoute } = await import('../ui/server-auth.mjs');
+    expect(_isOpenRoute('/vendor/gsap.min.js', 'GET')).toBe(true);
+    let status = 0;
+    let headers: Record<string, string> = {};
+    let body = '';
+    const handled = await handleRoutesPages(
+      {
+        method: 'GET',
+        url: '/vendor/gsap.min.js',
+        headers: { host: '127.0.0.1:4242' },
+        socket: { remoteAddress: '127.0.0.1' },
+      },
+      {
+        writeHead(s: number, h: Record<string, string> = {}) {
+          status = s;
+          headers = h;
+        },
+        end(chunk = '') {
+          body += String(chunk);
+        },
+      },
+      '/vendor/gsap.min.js',
+      '',
+      {
+        __dirname: UI_DIR,
+        dashboardAuthValue: 'test-token',
+        tokenState: { path: '/tmp/tok' },
+        projectDir: REPO_ROOT,
+      },
+    );
+    expect(handled).toBe(true);
+    expect(status).toBe(200);
+    expect(headers['Content-Type']).toContain('javascript');
+    expect(body).toContain('GSAP 3.');
+  });
+
+  it('uses inlined Sigma.js + Graphology and escapes < as \\u003c in fallback Monograph HTML', () => {
     const src = readFileSync(join(UI_DIR, 'routes-monograph-html.mjs'), 'utf-8');
     expect(src).toContain('\\u003c');
+    expect(src).toContain('new graphology.Graph()');
+    expect(src).toContain('new Sigma(');
+    expect(src).toContain('sigma.min.js');
+    expect(src).toContain('graphology.umd.min.js');
   });
 });
 

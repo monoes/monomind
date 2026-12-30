@@ -4,7 +4,14 @@ import crypto from 'node:crypto';
 // (all of /api/*, GET or not) requires _checkAuth. These serve the HTML/JS
 // that embeds the token in a <meta name="mm-token"> tag on page load, so
 // they must be reachable before any fetch() call could attach the token.
-const _OPEN_ROUTES = new Set(['/', '/v2', '/markdown.js', '/favicon.ico', '/api/identity']);
+const _OPEN_ROUTES = new Set([
+  '/',
+  '/v2',
+  '/markdown.js',
+  '/vendor/gsap.min.js',
+  '/favicon.ico',
+  '/api/identity',
+]);
 // Pages that embed the token: served only to a browser with the human session.
 const _HUMAN_PAGES = new Set(['/', '/v2']);
 // Mutations that act as the human supervising an org (org-hil.mjs,

@@ -1,6 +1,7 @@
 import type { Server } from 'node:http';
 import { createServer } from 'node:http';
 import type Database from 'better-sqlite3';
+import { loadVendorScript } from '../export/vendor.js';
 import { setupApiRoutes } from './api.js';
 import { getReactUiHtml } from './react-ui.js';
 
@@ -48,6 +49,16 @@ export async function startServer(options: ServerOptions): Promise<ServerHandle>
 
   // Mount API routes
   setupApiRoutes(app, db);
+
+  // Serve shipped vendor scripts locally (used by web/ui/index.html)
+  app.get('/vendor/graphology.umd.min.js', (_req, res) => {
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    res.send(loadVendorScript('graphology.umd.min.js'));
+  });
+  app.get('/vendor/sigma.min.js', (_req, res) => {
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    res.send(loadVendorScript('sigma.min.js'));
+  });
 
   // Serve React SPA
   const reactHtml = getReactUiHtml();
