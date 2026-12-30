@@ -47,6 +47,7 @@ export const pickTool: MCPTool = {
     required: ['task'],
   },
   outputSchema: PICK_OUTPUT_SCHEMA,
+  _meta: { 'anthropic/alwaysLoad': true },
   handler: async (input) => {
     const parsed = PickInput.safeParse(input);
     if (!parsed.success) {

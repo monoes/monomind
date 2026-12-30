@@ -33,6 +33,7 @@ export const monographBriefTool: MCPTool = {
     required: ['task'],
   },
   outputSchema: MONOGRAPH_BRIEF_OUTPUT_SCHEMA,
+  _meta: { 'anthropic/alwaysLoad': true },
   handler: async (input) => {
     const dbPath = getDbPath();
     if (!_isValidDb(dbPath)) return noIndexResult();

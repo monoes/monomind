@@ -55,14 +55,26 @@ interface ServerIdentity {
   version: string;
 }
 
+/** Server-level instructions sent in `initialize` and `server/discover` so hosts
+ *  that defer tool schemas know what this server offers and which tools to start with. */
+export const MCP_SERVER_INSTRUCTIONS = [
+  'Monomind provides local codebase intelligence (Monograph), persistent memory, Second Brain document search, and agent/skill routing for this workspace.',
+  '- Code graph: start unfamiliar or multi-file tasks with `monograph_brief` (entry points, callers, tests, covering docs); use `monograph_impact` before edits to check callers and tests to run; use `monograph_query` and `monograph_context` for specific symbols.',
+  '- Routing: call `pick` to choose the best installed agent or skill for a task (`org_skill_show` reads an org skill).',
+  '- Memory & docs: use `memory_kg_search` to recall prior decisions/facts (`memory_feedback` to rate results, `memory_kg_ingest` to save durable insights) and `knowledge_search` to search indexed Second Brain docs.',
+  '- More tools: call `monomind_tool_search` to discover additional non-core tools (orgs, mesh, security, browser) on demand.',
+].join('\n');
+
 export function buildDiscoverResult(
   serverInfo: ServerIdentity,
   capabilities: Record<string, unknown>,
+  instructions?: string,
 ) {
   return withCacheHints({
     resultType: 'complete',
     supportedVersions: SUPPORTED_MODERN_VERSIONS,
     capabilities,
+    ...(instructions ? { instructions } : {}),
     _meta: { [SERVER_INFO_META_KEY]: serverInfo },
   });
 }

@@ -19,6 +19,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Added
 
+- The stdio MCP server now sends concise `instructions` in `initialize` and `server/discover` results, forwards tool `_meta` in `tools/list`, and marks `monograph_brief`, `monograph_impact`, and `pick` with `anthropic/alwaysLoad`.
 - `org validate` and org start preflight now warn on macOS when a Codex role has `policy.git` below `push`, because it cannot run shell commands there.
 - `monomind init --target codex` and `monomind init upgrade` (when Codex hooks change) now remind users to open Codex, run `/hooks`, and review and trust the monomind hooks.
 - `monomind org pending` lists everything in the project that waits for you, with the command that resolves each item. `--format json` is available. (14ecd3682)

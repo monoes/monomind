@@ -74,6 +74,7 @@ export const monographImpactTool: MCPTool = {
     required: ['name'],
   },
   outputSchema: MONOGRAPH_IMPACT_OUTPUT_SCHEMA,
+  _meta: { 'anthropic/alwaysLoad': true },
   handler: async (input) => {
     const { openDb, closeDb } = await import('@monoes/monograph');
     const { getMonographImpact, placeRank, productionFirst, symbolRefs, testCommands } =
