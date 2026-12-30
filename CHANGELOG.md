@@ -28,6 +28,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Fixed
 
+- Generated `GEMINI.md` now recommends `"runtime": "antigravity"` or `"kind": "vercel-api-key"` (`vendor: "google"`) instead of `"kind": "gemini"`, which routed roles to Claude.
 - Web searches are no longer charged at the fast-mode rate in token reports, and the dry-run estimate uses the current output price of Gemini 3.1 Pro. (53490330f)
 - Starting an org on macOS no longer hangs when Claude Code is installed as an app bundle, as its current versions are. The start asked macOS for write access to the bundle and waited for a permission window. (e8c5510a4)
 - A USD budget on a direct API role follows a price change during the run. (183053c03)

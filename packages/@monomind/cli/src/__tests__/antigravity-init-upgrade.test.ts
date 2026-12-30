@@ -6,6 +6,8 @@ import { generateGeminiMd, generateGeminiRulesMd } from '../init/geminimd-genera
 import { DEFAULT_INIT_OPTIONS, detectPlatform, type InitResult } from '../init/types.js';
 import { executeUpgrade } from '../init/upgrade.js';
 import { writeGeminiFiles } from '../init/write-antigravity.js';
+import { effectiveRoleRuntime, resolveRoleRunner } from '../orgrt/runner-resolve.js';
+import { ProviderSchema } from '../orgrt/types.js';
 
 function freshResult(): InitResult {
   return {
@@ -91,6 +93,29 @@ describe('Antigravity init writers', () => {
     expect(md).toContain('.agents/rules/monomind.md');
     expect(md).not.toContain('.gemini/rules/monomind.md');
     expect(md).toContain('~/.gemini/antigravity-cli/settings.json');
+  });
+
+  it('generateGeminiMd recommends non-Claude org role config without deprecated gemini/openai provider kinds', () => {
+    const md = generateGeminiMd(DEFAULT_INIT_OPTIONS);
+    expect(md).not.toMatch(/"kind"\s*:\s*"(gemini|openai)"/);
+    expect(md).toContain('"runtime": "antigravity"');
+
+    const jsonBlocks = [...md.matchAll(/```json\r?\n([\s\S]*?)```/g)].map((m) =>
+      JSON.parse(m[1].trim()),
+    );
+    const providerSnippet = jsonBlocks.find(
+      (b): b is { provider: Record<string, unknown> } =>
+        !!b && typeof b === 'object' && 'provider' in b,
+    );
+    expect(providerSnippet, 'expected a JSON snippet with a provider key').toBeDefined();
+    const parsedProvider = ProviderSchema.parse(providerSnippet!.provider);
+    expect(parsedProvider.kind).toBe('vercel-api-key');
+    expect(parsedProvider.vendor).toBe('google');
+    expect(parsedProvider.apiKeyEnv).toBe('GOOGLE_GENERATIVE_AI_API_KEY');
+    expect(effectiveRoleRuntime(undefined, undefined, parsedProvider.kind)).not.toBe('claude');
+    expect(
+      resolveRoleRunner(undefined, undefined, parsedProvider.kind, undefined, parsedProvider),
+    ).toBeDefined();
   });
 });
 
