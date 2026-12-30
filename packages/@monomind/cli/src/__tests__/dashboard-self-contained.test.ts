@@ -93,6 +93,13 @@ describe('USE-17: dashboard and Monograph HTML have no external CDN assets', () 
     expect(src).toContain('sigma.min.js');
     expect(src).toContain('graphology.umd.min.js');
   });
+
+  it('does not claim HTML visualization needs a CDN or that monograph_serve uses Sigma.js', async () => {
+    const { monographServeTool } = await import('../mcp-tools/monograph/visualize-tools.js');
+    const src = readFileSync(join(__dirname, '../mcp-tools/monograph/visualize-tools.ts'), 'utf-8');
+    expect(src).not.toMatch(/vis-network CDN|requires network access/i);
+    expect(monographServeTool.description).not.toMatch(/Sigma\.js/i);
+  });
 });
 
 describe('dashboard routes omit the added Content-Security-Policy header', () => {
