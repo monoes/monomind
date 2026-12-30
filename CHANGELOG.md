@@ -19,6 +19,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Added
 
+- `monomind init --target codex` and `monomind init upgrade` (when Codex hooks change) now remind users to open Codex, run `/hooks`, and review and trust the monomind hooks.
 - `monomind org pending` lists everything in the project that waits for you, with the command that resolves each item. `--format json` is available. (14ecd3682)
 - A system notification when an org opens a blocking question, and one more before the wait ends. It never contains the question. `MONOMIND_ORG_NOTIFY=off` turns it off and `MONOMIND_ORG_NOTIFY_CMD` names your own command. (d6ed5b76e)
 - When the coordinator reaches its budget, the org asks you at once whether to raise it. (fab0ed2d0)

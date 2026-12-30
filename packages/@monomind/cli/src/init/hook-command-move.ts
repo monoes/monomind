@@ -191,6 +191,9 @@ export function moveHookCommands(targetDir: string, result: UpgradeResult, guard
   const toml = readSmall(codexPath);
   if (toml === undefined) return;
   const { content, kept } = moveCodexCommands(toml);
-  if (content !== toml) write(codexPath, content);
+  if (content !== toml) {
+    write(codexPath, content);
+    result.codexHooksChanged = true;
+  }
   if (kept.length > 0) guard.warnings.push(keptWarning('.codex/config.toml', kept));
 }

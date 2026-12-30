@@ -77,6 +77,7 @@ export const upgradeCommand: Command = {
       output.writeln();
       let succeeded = 0;
       let failed = 0;
+      let codexHooksChanged = false;
 
       // Try to read control URL for dashboard progress events (best-effort)
       let controlUrl = 'http://localhost:4242';
@@ -127,6 +128,7 @@ export const upgradeCommand: Command = {
           if (res.success) {
             spinner.succeed(`${projDir} (${res.updated.length} updated)`);
             succeeded++;
+            if (res.codexHooksChanged) codexHooksChanged = true;
             emitUpgradeProgress(projDir, 'success', projIdx, projects.length);
           } else {
             spinner.fail(`${projDir} — ${res.errors[0] || 'unknown error'}`);
@@ -143,6 +145,11 @@ export const upgradeCommand: Command = {
       output.printInfo(
         `Done: ${succeeded} upgraded, ${failed} failed out of ${projects.length} projects.`,
       );
+      if (codexHooksChanged) {
+        output.printInfo(
+          `Codex hooks changed: open Codex, run ${output.highlight('/hooks')}, review and trust the monomind hooks`,
+        );
+      }
       for (const stale of staleRuntimes()) {
         output.printWarning(`Downloaded runtime out of date: ${staleRuntimeNotice(stale)}`);
       }
@@ -286,6 +293,12 @@ export const upgradeCommand: Command = {
 
       if (upgradeSettings && result.settingsUpdated && result.settingsUpdated.length > 0) {
         output.printSuccess('Settings.json updated');
+      }
+
+      if (result.codexHooksChanged) {
+        output.printInfo(
+          `Codex hooks changed: open Codex, run ${output.highlight('/hooks')}, review and trust the monomind hooks`,
+        );
       }
 
       if (addMissing) {
