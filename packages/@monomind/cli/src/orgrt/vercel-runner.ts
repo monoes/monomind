@@ -389,7 +389,7 @@ export class VercelAgentRunner implements AgentRunner {
           : await result.usage;
         const turn = addUsage(callUsage(usage), extra);
         // Resolve per turn so a session spanning a scheduled rate change picks up the new rate.
-        const price = shouldPrice && !usageRejected ? getExactModelPrice(modelId) : null;
+        const price = shouldPrice ? getExactModelPrice(modelId) : null;
         if (price) {
           runCost +=
             turn.input * price.in +
@@ -397,14 +397,11 @@ export class VercelAgentRunner implements AgentRunner {
             turn.cacheRead * price.cr +
             turn.cacheWrite * price.cw;
         }
+        const reportCost = price !== null && (!usageRejected || extra !== undefined);
 
-        // `result.usage` resolves to `totalUsage` (every step of the turn).
-        // input_tokens is the uncached remainder, with cache reads and writes
-        // as siblings (ADR-O001 D1). cost_usd is this run()'s running total,
-        // and absent when the model is not priced (unknown, not $0).
-        // A failed turn is reported like the claude runner's failed result
-        // (error_during_execution, is_error); agent exec maps `text` to its
-        // error code (rate-limited, auth, quota, runner-error).
+        // `result.usage` is `totalUsage`; input_tokens is uncached (ADR-O001 D1).
+        // cost_usd is this run()'s running total, omitted when unpriced or when
+        // usage rejected with no known extra spend (e.g. compaction).
         yield {
           type: 'result',
           session_id: store.sessionId,
@@ -413,7 +410,7 @@ export class VercelAgentRunner implements AgentRunner {
           output_tokens: turn.output,
           ...(turn.cacheRead ? { cache_read_input_tokens: turn.cacheRead } : {}),
           ...(turn.cacheWrite ? { cache_creation_input_tokens: turn.cacheWrite } : {}),
-          ...(price ? { cost_usd: runCost } : {}),
+          ...(reportCost ? { cost_usd: runCost } : {}),
           is_error: failure !== undefined,
           ...(failure ? { text: failure } : {}),
         };

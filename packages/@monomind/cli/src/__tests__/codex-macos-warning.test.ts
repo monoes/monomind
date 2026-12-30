@@ -3,8 +3,10 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { validateAction } from '../commands/org-observe-config.js';
+import { computeAccessAckHash } from '../orgrt/access-ack.js';
+import { ensureFullAccessGrantKey, signAccessAck } from '../orgrt/access-grant-key.js';
 import { hostPreflight } from '../orgrt/documents/preflight.js';
-import { gitEnforcementFindings } from '../orgrt/role-sandbox.js';
+import { codexMacOsBelowPushWarnings, gitEnforcementFindings } from '../orgrt/role-sandbox.js';
 import { type OrgDef, OrgDefSchema, projectOrgsDir } from '../orgrt/types.js';
 import { collectOrgValidation } from '../orgrt/validate-org.js';
 import { output } from '../output.js';
@@ -12,8 +14,11 @@ import type { CommandContext } from '../types.js';
 
 const MSG = 'codex below push cannot run shell commands on macOS';
 const tempDirs: string[] = [];
+const origOperatorDir = process.env.MONOMIND_ORGRT_OPERATOR_DIR;
 
 afterEach(() => {
+  if (origOperatorDir === undefined) delete process.env.MONOMIND_ORGRT_OPERATOR_DIR;
+  else process.env.MONOMIND_ORGRT_OPERATOR_DIR = origOperatorDir;
   for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -135,4 +140,78 @@ describe('USE-22: codex below push macOS warning', () => {
       expect(captured.join('\n')).toContain(MSG);
     },
   );
+
+  it('skips the macOS codex warning when host_isolation is off', () => {
+    const def = makeOrg(
+      [{ id: 'lead', type: 'boss', runtime: 'codex', policy: { git: 'read' } }],
+      { run_config: { host_isolation: 'off' } },
+    );
+    expect(codexMacOsBelowPushWarnings(def, 'darwin')).toEqual([]);
+    expect(
+      gitEnforcementFindings(def, { available: true }, 'darwin').warnings.filter((w) =>
+        w.includes(MSG),
+      ),
+    ).toEqual([]);
+    expect(
+      hostPreflight(def, { mask: { available: true }, sandbox: { available: true } }, 'darwin')
+        .warnings.filter((w) => w.includes(MSG)),
+    ).toEqual([]);
+  });
+
+  it('skips the macOS codex warning for an active full-access grant, but still warns when suspended', () => {
+    const keyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'monomind-codex-grant-'));
+    tempDirs.push(keyDir);
+    process.env.MONOMIND_ORGRT_OPERATOR_DIR = keyDir;
+
+    const granted = makeOrg([
+      { id: 'lead', type: 'boss', runtime: 'codex', policy: { git: 'read', access: 'full' } },
+    ]);
+    const role = granted.roles[0];
+    const at = '2026-01-01T00:00:00.000Z';
+    const by = 'human' as const;
+    const hash = computeAccessAckHash(granted, role);
+    const key = ensureFullAccessGrantKey(keyDir);
+    const sig = signAccessAck({ org: granted.name, role: role.id, hash, at, by, key });
+    role.policy = { ...role.policy, access: 'full', access_ack: { by, at, hash, sig } };
+
+    // Active grant: no authority mask and codex sandbox bypassed -> no warning.
+    expect(codexMacOsBelowPushWarnings(granted, 'darwin')).toEqual([]);
+    expect(
+      gitEnforcementFindings(granted, { available: true }, 'darwin').warnings.filter((w) =>
+        w.includes(MSG),
+      ),
+    ).toEqual([]);
+    expect(
+      hostPreflight(granted, { mask: { available: true }, sandbox: { available: true } }, 'darwin')
+        .warnings.filter((w) => w.includes(MSG)),
+    ).toEqual([]);
+
+    // Suspended grant (missing access_ack): falls back to scoped -> still warns.
+    const missingAck = makeOrg([
+      { id: 'lead', type: 'boss', runtime: 'codex', policy: { git: 'read', access: 'full' } },
+    ]);
+    expect(codexMacOsBelowPushWarnings(missingAck, 'darwin')).toHaveLength(1);
+
+    // Suspended grant (invalid signature): falls back to scoped -> still warns.
+    const badSig = makeOrg([
+      {
+        id: 'lead',
+        type: 'boss',
+        runtime: 'codex',
+        policy: { git: 'read', access: 'full', access_ack: { by, at, hash, sig: '00'.repeat(32) } },
+      },
+    ]);
+    expect(codexMacOsBelowPushWarnings(badSig, 'darwin')).toHaveLength(1);
+
+    // Unattended-blocked grant (scheduled without allow_unattended_full_access): still warns.
+    const scheduled = makeOrg(
+      [{ id: 'lead', type: 'boss', runtime: 'codex', policy: { git: 'read', access: 'full' } }],
+      { schedule: '1h' },
+    );
+    const sRole = scheduled.roles[0];
+    const sHash = computeAccessAckHash(scheduled, sRole);
+    const sSig = signAccessAck({ org: scheduled.name, role: sRole.id, hash: sHash, at, by, key });
+    sRole.policy = { ...sRole.policy, access: 'full', access_ack: { by, at, hash: sHash, sig: sSig } };
+    expect(codexMacOsBelowPushWarnings(scheduled, 'darwin')).toHaveLength(1);
+  });
 });

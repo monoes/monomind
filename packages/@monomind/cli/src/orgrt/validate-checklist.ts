@@ -11,14 +11,17 @@
  * Each message names its checklist item (`#N`) and a remedy.
  */
 
+import { resolveRoleCostTier } from './cost-tier.js';
 import { completionIsObject } from './documents/completion-accessor.js';
 import { sectionsDefinitionFindings } from './documents/definition.js';
 import { BUDGET_REFUSED_RUN_CONFIG_KEYS } from './documents/section-budget-wire.js';
 import { sectionsSurface } from './documents/surface.js';
 import { outdatedModelWarnings, validateOrgModels } from './org-model-guard.js';
+import { lookupConfiguredProvider } from './provider.js';
+import { roleModel } from './role-model.js';
 import { effectiveRoleRuntime, UNPRICED_RUNTIMES } from './runner-specs.js';
 import { isSessionlessRole } from './sessionless-roles.js';
-import { type OrgDef, OrgDefSchema } from './types.js';
+import { type OrgDef, OrgDefSchema, type ProviderConfig } from './types.js';
 import { runDefectWarnings } from './validate-run-defects.js';
 import { selectionWarnings } from './validate-selection.js';
 import { isVercelModelPriced } from './vercel-runner.js';
@@ -89,7 +92,55 @@ const WRITE_VERB = /\b(write|writes|create|creates|save|saves|append|appends|upd
 const SHELL_WORK = /`\s*(gh|npm|npx|pnpm|git|curl|node|python3?|make|docker)\s[^`]*`|\bshell\b/i;
 const ISO_DATE = /\b20\d{2}-\d{2}-\d{2}\b/;
 
-export function checklistFindings(def: OrgDef): ChecklistFindings {
+interface ResolvedVercelTarget {
+  vendor?: string;
+  model?: string;
+  baseUrl?: string;
+}
+
+/** Resolve the effective vendor, model, and baseUrl a vercel role will run on,
+ *  following explicit provider > named adapter_config.provider and
+ *  explicit adapter_config.model > cost tier > named-provider default > runtime default. */
+function resolveVercelTarget(def: OrgDef, r: OrgRole, cwd?: string): ResolvedVercelTarget {
+  let provider: ProviderConfig | undefined = r.provider;
+  let providerDefault: string | undefined;
+  if (!provider && r.adapter_config?.provider) {
+    const entry = lookupConfiguredProvider(r.adapter_config.provider, cwd);
+    if (entry) {
+      providerDefault = entry.model;
+      provider = entry.baseUrl
+        ? { kind: 'base-url', baseUrl: entry.baseUrl }
+        : entry.apiKey
+          ? { kind: 'api-key' }
+          : undefined;
+    }
+  }
+  let tierModel: string | undefined;
+  try {
+    tierModel = resolveRoleCostTier({
+      role: r,
+      def,
+      vendor: provider?.vendor,
+    })?.model;
+  } catch {
+    /* invalid/missing tier is already reported by validateCostTiers */
+  }
+  let model: string | undefined;
+  try {
+    model = roleModel(r, {
+      tierModel,
+      providerDefault,
+      provider,
+      runtime: r.runtime ?? def.runtime,
+      cwd,
+    }).model;
+  } catch {
+    model = r.adapter_config?.model ?? tierModel ?? providerDefault;
+  }
+  return { vendor: provider?.vendor, model, baseUrl: provider?.baseUrl };
+}
+
+export function checklistFindings(def: OrgDef, opts?: { cwd?: string }): ChecklistFindings {
   const errors: string[] = [];
   const warnings: string[] = [];
   const raw = def as unknown as Record<string, unknown>;
@@ -194,23 +245,27 @@ export function checklistFindings(def: OrgDef): ChecklistFindings {
     );
 
   // #4 budgets.
+  const vercelTargets = new Map<string, ResolvedVercelTarget>();
+  const vercelTargetOf = (r: OrgRole): ResolvedVercelTarget => {
+    let target = vercelTargets.get(r.id);
+    if (!target) {
+      target = resolveVercelTarget(def, r, opts?.cwd);
+      vercelTargets.set(r.id, target);
+    }
+    return target;
+  };
   const isUnpricedRuntime = (r: OrgRole): boolean =>
     (UNPRICED_RUNTIMES as readonly string[]).includes(runtimeOf(def, r));
   const isUnpricedVercel = (r: OrgRole): boolean =>
-    runtimeOf(def, r) === 'vercel' &&
-    !isVercelModelPriced({
-      vendor: r.provider?.vendor,
-      model: r.adapter_config?.model,
-      baseUrl: r.provider?.baseUrl,
-    });
+    runtimeOf(def, r) === 'vercel' && !isVercelModelPriced(vercelTargetOf(r));
   const unpricedReason = (r: OrgRole): string => {
     const rt = runtimeOf(def, r);
     if (rt !== 'vercel') return `runtime "${rt}" reports no USD`;
-    const vendor = r.provider?.vendor ?? (r.provider?.baseUrl ? 'openai-compatible' : 'openai');
-    if (r.provider?.baseUrl) return `vercel (${vendor} with custom baseUrl) has no known USD price`;
-    const model = r.adapter_config?.model;
-    return model
-      ? `vercel (${vendor}/${model}) has no known USD price`
+    const target = vercelTargetOf(r);
+    const vendor = target.vendor ?? (target.baseUrl ? 'openai-compatible' : 'openai');
+    if (target.baseUrl) return `vercel (${vendor} with custom baseUrl) has no known USD price`;
+    return target.model
+      ? `vercel (${vendor}/${target.model}) has no known USD price`
       : `vercel vendor "${vendor}" has no known USD price`;
   };
   const unpriced = agents.filter((r) => isUnpricedRuntime(r) || isUnpricedVercel(r));

@@ -319,7 +319,7 @@ export async function prepareOrgStart(
   // Org sections spec 7.3: the same checklist `org validate` runs. Errors
   // stop the start; advice is printed to stderr and recorded on the bus below.
   const { checklistFindings } = await import('./validate-checklist.js');
-  const checklist = checklistFindings(def);
+  const checklist = checklistFindings(def, { cwd: daemon.root });
   if (checklist.errors.length) {
     throw new Error(`org ${name}: ${checklist.errors.join('; ')}`);
   }

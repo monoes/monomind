@@ -87,7 +87,7 @@ export function collectOrgValidation(
     errors.push(...scopeFindings.errors);
     warnings.push(...scopeFindings.warnings);
 
-    const checklist = checklistFindings(def);
+    const checklist = checklistFindings(def, { cwd });
     errors.push(...checklist.errors);
     warnings.push(...checklist.warnings);
 

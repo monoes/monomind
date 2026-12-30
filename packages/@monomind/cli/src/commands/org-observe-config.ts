@@ -214,7 +214,7 @@ export const createAction = async (ctx: CommandContext, name: string): Promise<C
   // Org sections spec 7.3: the saved definition gets the same checklist as
   // `org validate`. A template never configures a deferred feature, so an
   // error here is a template bug and nothing is written; advice is shown.
-  const checklist = checklistFindings(def);
+  const checklist = checklistFindings(def, { cwd: ctx.cwd });
   for (const e of checklist.errors) log(output.error(`${name}: ${e}`));
   if (checklist.errors.length)
     return { success: false, message: 'template fails the org checklist' };

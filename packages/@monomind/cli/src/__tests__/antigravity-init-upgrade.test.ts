@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { generateGeminiMd, generateGeminiRulesMd } from '../init/geminimd-generator.js';
 import { DEFAULT_INIT_OPTIONS, detectPlatform, type InitResult } from '../init/types.js';
@@ -116,6 +117,44 @@ describe('Antigravity init writers', () => {
     expect(
       resolveRoleRunner(undefined, undefined, parsedProvider.kind, undefined, parsedProvider),
     ).toBeDefined();
+  });
+
+  it('repository GEMINI.md only points to files that exist in the repo and that init creates for users', async () => {
+    const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../..');
+    const geminiMd = readFileSync(join(repoRoot, 'GEMINI.md'), 'utf-8');
+
+    // Collect repo-relative paths pointed to by GEMINI.md (skip ~/... and "(not project `.gemini/settings.json`)").
+    const pointedPaths = new Set<string>();
+    for (const line of geminiMd.split(/\r?\n/)) {
+      for (const m of line.matchAll(/(?:^|[\s`('"])(\.[a-z0-9_-]+\/[a-z0-9_./-]+)/gi)) {
+        const rel = m[1];
+        if (line.includes(`not project \`${rel}\``)) continue;
+        pointedPaths.add(rel);
+      }
+    }
+
+    expect(pointedPaths.size).toBeGreaterThanOrEqual(3);
+    expect(pointedPaths.has('.agents/rules/monomind.md')).toBe(true);
+    expect(pointedPaths.has('.gemini/helpers/statusline.sh')).toBe(true);
+    expect(pointedPaths.has('.gemini/helpers/statusline.cjs')).toBe(true);
+
+    // Every pointed file must exist in this repository.
+    for (const rel of pointedPaths) {
+      expect(existsSync(join(repoRoot, rel)), `missing in repo: ${rel}`).toBe(true);
+    }
+
+    // Every pointed file must also be created by init (`writeGeminiFiles`) for users.
+    const dir = makeTempDir();
+    const options = {
+      ...DEFAULT_INIT_OPTIONS,
+      targetDir: dir,
+      sourceBaseDir: repoRoot,
+      components: { ...DEFAULT_INIT_OPTIONS.components, helpers: false, antigravity: true },
+    };
+    await writeGeminiFiles(dir, options, freshResult());
+    for (const rel of pointedPaths) {
+      expect(existsSync(join(dir, rel)), `not created by init: ${rel}`).toBe(true);
+    }
   });
 });
 

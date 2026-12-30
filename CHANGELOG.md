@@ -20,7 +20,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 ### Added
 
 - The stdio MCP server now sends concise `instructions` in `initialize` and `server/discover` results, forwards tool `_meta` in `tools/list`, and marks `monograph_brief`, `monograph_impact`, and `pick` with `anthropic/alwaysLoad`.
-- `org validate` and org start preflight now warn on macOS when a Codex role has `policy.git` below `push`, because it cannot run shell commands there.
+- `org validate` and org start preflight now warn on macOS when a scoped Codex role under the authority mask has `policy.git` below `push`, because it cannot run shell commands there (skipped when `run_config.host_isolation` is `"off"` or the role has an active full-access grant).
 - `monomind init --target codex` and `monomind init upgrade` (when Codex hooks change) now remind users to open Codex, run `/hooks`, and review and trust the monomind hooks.
 - `monomind org pending` lists everything in the project that waits for you, with the command that resolves each item. `--format json` is available. (14ecd3682)
 - A system notification when an org opens a blocking question, and one more before the wait ends. It never contains the question. `MONOMIND_ORG_NOTIFY=off` turns it off and `MONOMIND_ORG_NOTIFY_CMD` names your own command. (d6ed5b76e)
@@ -31,7 +31,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Fixed
 
-- Direct-API (`vercel`) roles without a known USD price (such as DeepSeek, custom `baseUrl`, or unpriced models) now warn on `budget_usd`, `budget_window` warns on unpriced roles and records `unpricedRuns` as a lower bound, `vercel` reports `reportsCost: true`, and failed turns whose `result.usage` rejects omit `cost_usd` instead of reporting `0`.
+- Direct-API (`vercel`) roles without a known USD price (including models/endpoints resolved via cost tiers or named `adapter_config.provider`) now warn on `budget_usd`, `budget_window` warns on unpriced roles and records `unpricedRuns` as a lower bound, `vercel` reports `reportsCost: true`, and failed turns whose `result.usage` rejects omit `cost_usd` only when there is no known spend (such as compaction).
 - Generated `GEMINI.md` now recommends `"runtime": "antigravity"` or `"kind": "vercel-api-key"` (`vendor: "google"`) instead of `"kind": "gemini"`, which routed roles to Claude.
 - Web searches are no longer charged at the fast-mode rate in token reports, and the dry-run estimate uses the current output price of Gemini 3.1 Pro. (53490330f)
 - Starting an org on macOS no longer hangs when Claude Code is installed as an app bundle, as its current versions are. The start asked macOS for write access to the bundle and waited for a permission window. (e8c5510a4)

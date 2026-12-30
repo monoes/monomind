@@ -35,10 +35,12 @@
 
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { resolveRoleAccess } from './access-grant.js';
 import { authorityMaskArgs, authorityMaskAvailability } from './authority-mask.js';
 import type { OrgBus } from './bus.js';
 import { CLI_SANDBOX_MODES } from './cli-sandbox.js';
 import { type GitLevel, gitCommonDir, prepareGitGuard } from './git-guard.js';
+import { hostIsolationOff } from './host-isolation.js';
 import { ORG_DISALLOWED_HARNESS_TOOLS } from './org-harness-tools.js';
 import {
   buildClaudeRestrictions,
@@ -303,7 +305,7 @@ export function codexMacOsBelowPushWarnings(
   def: OrgDef,
   platform: NodeJS.Platform = process.platform,
 ): string[] {
-  if (platform !== 'darwin') return [];
+  if (platform !== 'darwin' || hostIsolationOff(def)) return [];
   const warnings: string[] = [];
   for (const role of def.roles) {
     if (isSessionlessRole(role)) continue;
@@ -311,6 +313,7 @@ export function codexMacOsBelowPushWarnings(
     if (level === 'push') continue;
     const runtime = effectiveRoleRuntime(role.runtime, def.runtime, role.provider?.kind);
     if (runtime !== 'codex') continue;
+    if (resolveRoleAccess(def, role).access === 'full') continue;
     warnings.push(`role "${role.id}": ${CODEX_MACOS_BELOW_PUSH_MSG}`);
   }
   return warnings;
