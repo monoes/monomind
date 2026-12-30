@@ -183,6 +183,21 @@ describe('reclaimInFlight (#203: crash-retry parking the session forever)', () =
     mb.reclaimInFlight();
     expect(mb.consumedRealCount).toBe(0); // still 0 — nothing to undo
   });
+
+  it('reclaimInFlight and serialize still work after close() for stuck-respawn retries', async () => {
+    const mb = new Mailbox();
+    mb.push('in-flight-before-stuck');
+    const gen1 = mb.stream('s1');
+    const pulled = await gen1.next();
+    expect(pulled.value.message.content).toBe('in-flight-before-stuck');
+    mb.close('respawn-stuck');
+    expect(mb.isClosed).toBe(true);
+    expect(mb.reclaimInFlight()).toBe(1);
+    const snap = mb.serialize();
+    expect(snap.closed).toBe(true);
+    expect(snap.closeReason).toBe('respawn-stuck');
+    expect(snap.queue).toEqual(['in-flight-before-stuck']);
+  });
 });
 
 describe('closeReason (#205: budget-exhausted boss vs. genuinely unreachable)', () => {

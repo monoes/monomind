@@ -1011,4 +1011,112 @@ describe('OrgDaemon.respawnRole — invariants', () => {
     expect(receipt.success).toBe(true);
     await daemon.stopOrg('concurrency-reservation-org');
   });
+
+  it('stuck respawn closes the old mailbox, preserves respawnsRemaining, rejects delivery/dispatch, and delivers swept mail on retry', async () => {
+    const def = OrgDefSchema.parse({
+      name: 'stuck-respawn-org',
+      roles: [{ id: 'boss' }, { id: 'worker', reports_to: 'boss' }],
+      run_config: {
+        idle_minutes: 0,
+        max_role_respawns: 2,
+        respawn_drain_timeout_ms: 40,
+        respawn_force_stop_timeout_ms: 40,
+        respawn_start_timeout_ms: 80,
+      },
+    });
+    writeFileSync(
+      join(testRoot, '.monomind', 'orgs', 'stuck-respawn-org.json'),
+      JSON.stringify(def),
+    );
+    let rejectOldSession: ((err: Error) => void) | null = null;
+    let workerRuns = 0;
+    const replacementReceived: string[] = [];
+    const fakeRunner = {
+      run: async function* (args: any) {
+        const isWorker = /agent "worker"/.test(args.systemPrompt ?? '');
+        const runNo = isWorker ? ++workerRuns : 0;
+        for await (const m of args.prompt) {
+          const text = String(m?.message?.content ?? '');
+          if (isWorker && runNo === 1) {
+            // Ignore args.signal so both drain and force-stop time out and reach 'stuck'.
+            await new Promise<void>((_resolve, reject) => {
+              rejectOldSession = reject;
+            });
+          } else if (isWorker && runNo >= 2) {
+            replacementReceived.push(text);
+          }
+        }
+      },
+    };
+    const daemon = new OrgDaemon(testRoot, {
+      stopWaitMs: 100,
+      crossProcess: false,
+      crashBackoffsMs: [],
+      runner: fakeRunner as any,
+    });
+    const running = await daemon.startOrg('stuck-respawn-org');
+    await daemon.deliver('stuck-respawn-org', 'boss', 'worker', 'go', 'in-flight-work');
+    await vi.waitFor(() => expect(rejectOldSession).not.toBeNull(), { timeout: 3000, interval: 10 });
+
+    // Queue a second message while the first turn is wedged — beginDrain() sweeps it.
+    await daemon.deliver('stuck-respawn-org', 'boss', 'worker', 'queued', 'swept-mail-body');
+
+    const slot = running.roleSlots.get('worker')!;
+    const oldRuntime = slot.runtime!;
+    const failed = await daemon.respawnRole('stuck-respawn-org', 'boss', {
+      roleId: 'worker',
+      reason: 'wedged',
+      briefing: 'take over',
+    });
+    expect(failed.success).toBe(false);
+    expect(failed.respawnCount).toBe(0);
+    expect(failed.respawnsRemaining).toBe(2);
+    expect(failed.error).toMatch(/no mail/i);
+    expect(failed.error).toMatch(/retry/i);
+    expect(slot.phase).toBe('stuck');
+    expect(oldRuntime.mailbox.isClosed).toBe(true);
+    expect(oldRuntime.mailbox.closeReason).toBeTruthy();
+
+    // A later deliver() must not claim delivery; it queues to the inbox instead.
+    const lateReceipt = await daemon.deliver(
+      'stuck-respawn-org',
+      'boss',
+      'worker',
+      'after-stuck',
+      'should-queue-not-deliver',
+    );
+    expect(lateReceipt).not.toMatch(/^delivered/i);
+    expect(lateReceipt).toMatch(/^queued to inbox/i);
+
+    // A new task for the stuck role must stay ready (not marked running).
+    const created = JSON.parse(
+      daemon.dagCreateTask('stuck-respawn-org', 'boss', 'task while stuck', 'worker', []),
+    );
+    expect(running.taskDag!.get(created.id)?.status).toBe('ready');
+
+    // Once the old session ends, a retry succeeds and the replacement receives the swept mail
+    // (and reclaimed in-flight mail from the closed old mailbox).
+    rejectOldSession!(new Error('old session finally exited'));
+    await oldRuntime.done;
+
+    const retry = await daemon.respawnRole('stuck-respawn-org', 'boss', {
+      roleId: 'worker',
+      reason: 'retry after old session ended',
+      briefing: 'resume work',
+    });
+    expect(retry.success).toBe(true);
+    expect(retry.respawnCount).toBe(1);
+    expect(retry.respawnsRemaining).toBe(1);
+    expect(slot.phase).toBe('running');
+
+    await vi.waitFor(
+      () => {
+        expect(replacementReceived.some((m) => m.includes('swept-mail-body'))).toBe(true);
+        expect(replacementReceived.some((m) => m.includes('in-flight-work'))).toBe(true);
+      },
+      { timeout: 3000, interval: 10 },
+    );
+
+    await daemon.stopOrg('stuck-respawn-org');
+  });
 });

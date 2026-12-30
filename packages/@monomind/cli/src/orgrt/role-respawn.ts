@@ -349,6 +349,8 @@ export async function replaceRole(
     ]);
     if (!stillOwned()) return abandonedReceipt();
     if (!stopped) {
+      mode.bump(slot, -1);
+      oldRuntime.mailbox.close('respawn-stuck');
       slot.phase = 'stuck';
       running.respawning.delete(input.roleId);
       running.bus.emit({
@@ -359,7 +361,8 @@ export async function replaceRole(
       });
       return buildRespawnReceipt(slot, maxRespawns, false, {
         roleId: input.roleId,
-        error: `role "${input.roleId}" could not be confirmed stopped; not replaced`,
+        drainTimedOut,
+        error: `role "${input.roleId}" could not be confirmed stopped; not replaced — it takes no mail until a retry succeeds`,
       });
     }
   }
