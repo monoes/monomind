@@ -22,6 +22,8 @@ export interface BudgetWindowCheckResult {
   limitUsd: number;
   per: BudgetWindowPeriod;
   windowMs: number;
+  /** Runs in the window whose recorded cost was null or incomplete (`costComplete === false`). */
+  unpricedRuns: number;
   reason?: string;
 }
 
@@ -55,22 +57,32 @@ export function checkBudgetWindow(
   // A resumed run appends its summary again, holding the whole run's cost.
   const runs = new Map(history.map((run, i) => [run.run ?? i, run]));
   let spentUsd = 0;
+  let unpricedRuns = 0;
   for (const run of runs.values()) {
     const ts = run.endedAt ?? run.startedAt;
     if (ts === null || ts === undefined || ts < cutoff) continue;
-    if (typeof run.totalCostUsd === 'number' && Number.isFinite(run.totalCostUsd)) {
-      spentUsd += run.totalCostUsd;
+    const hasCost = typeof run.totalCostUsd === 'number' && Number.isFinite(run.totalCostUsd);
+    if (hasCost) {
+      spentUsd += run.totalCostUsd as number;
+    }
+    if (!hasCost || run.costComplete === false) {
+      unpricedRuns++;
     }
   }
 
   if (spentUsd >= config.usd) {
+    const unpricedNote =
+      unpricedRuns > 0
+        ? ` (lower bound; ${unpricedRuns} run${unpricedRuns === 1 ? '' : 's'} had null or incomplete cost)`
+        : '';
     return {
       allowed: false,
       spentUsd,
       limitUsd: config.usd,
       per: config.per,
       windowMs,
-      reason: `budget_window exceeded for "${org}": spent $${spentUsd.toFixed(2)} of $${config.usd.toFixed(2)} per ${config.per} (rolling window)`,
+      unpricedRuns,
+      reason: `budget_window exceeded for "${org}": spent $${spentUsd.toFixed(2)} of $${config.usd.toFixed(2)} per ${config.per} (rolling window)${unpricedNote}`,
     };
   }
 
@@ -80,6 +92,7 @@ export function checkBudgetWindow(
     limitUsd: config.usd,
     per: config.per,
     windowMs,
+    unpricedRuns,
   };
 }
 

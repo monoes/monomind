@@ -56,9 +56,9 @@ monomind org questions <name>          # pending human questions
 monomind org answer <name> <q-id> "…" # answer an agent question
 \`\`\`
 
-Org role provider can be set to \`gemini\` in the org JSON:
+To run org roles on Antigravity (using your \`agy\` login), set \`"runtime": "antigravity"\` on the role in the org JSON. For a direct Google API key instead, set:
 \`\`\`json
-{ "provider": { "kind": "gemini", "apiKeyEnv": "GEMINI_API_KEY" } }
+{ "provider": { "kind": "vercel-api-key", "vendor": "google", "apiKeyEnv": "GOOGLE_GENERATIVE_AI_API_KEY" } }
 \`\`\`
 `;
 }

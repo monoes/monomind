@@ -55,7 +55,7 @@ export function reloadOrgDef(
   const newDef = expandOrgPolicyPathVars(bp.def, promptVarsFor(daemon.root));
   // Org sections spec 6.14: run the checklist on the proposed definition
   // before applying anything; a failing one leaves the running org as is.
-  const checklist = checklistFindings(newDef);
+  const checklist = checklistFindings(newDef, { cwd: daemon.root });
   if (checklist.errors.length) throw new Error(`org ${name}: ${checklist.errors.join('; ')}`);
   // P4.10: a structural change of the sections surface is not reloadable; refuse the whole file, apply nothing.
   const structural = structuralReloadChanges(running.def, newDef);

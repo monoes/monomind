@@ -124,6 +124,7 @@ export async function listToolsForToolsets(
       inputSchema: tool.inputSchema,
       ...(tool.outputSchema ? { outputSchema: tool.outputSchema } : {}),
       annotations: resolveToolAnnotations(tool),
+      ...(tool._meta ? { _meta: tool._meta } : {}),
       category: tool.category,
       tags: tool.tags,
       version: tool.version,

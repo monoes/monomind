@@ -24,6 +24,8 @@ Plain `monomind init` sets up the coding systems it finds installed (`codex` on 
 
 Codex loads `.codex/config.toml` only for trusted projects. If Codex does not show Monomind tools, trust the project and restart Codex.
 
+Codex skips new or updated project hooks until you approve them: open Codex, run `/hooks`, review and trust the monomind hooks.
+
 ## Persistent organizations
 
 Set `runtime` to `codex` in an org definition to run roles through the local Codex CLI:

@@ -171,6 +171,7 @@ export async function handleMCPMessage(
       checkRequestedVersion,
       buildDiscoverResult,
       isModernRequest,
+      MCP_SERVER_INSTRUCTIONS,
       negotiateProtocolVersion,
       withCacheHints,
     } = await import('./mcp-tools/mcp-modern.js');
@@ -195,6 +196,7 @@ export async function handleMCPMessage(
               tools: { listChanged: false },
               resources: { subscribe: false, listChanged: false },
             },
+            MCP_SERVER_INSTRUCTIONS,
           ),
         );
 
@@ -212,6 +214,7 @@ export async function handleMCPMessage(
             tools: { listChanged: false },
             resources: { subscribe: false, listChanged: false },
           },
+          instructions: MCP_SERVER_INSTRUCTIONS,
         });
 
       case 'tools/list': {
@@ -241,6 +244,7 @@ export async function handleMCPMessage(
               inputSchema: tool.inputSchema,
               ...(tool.outputSchema ? { outputSchema: tool.outputSchema } : {}),
               ...(tool.annotations ? { annotations: tool.annotations } : {}),
+              ...(tool._meta ? { _meta: tool._meta } : {}),
             })),
           }),
         };

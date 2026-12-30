@@ -23,6 +23,7 @@
  * unprotected. The SDK sandbox gap is still reported like in "best-effort".
  */
 import { authorityMaskAvailability } from '../authority-mask.js';
+import { codexMacOsBelowPushWarnings } from '../role-sandbox.js';
 import { sandboxAvailability } from '../role-sandbox-restrictions.js';
 import { effectiveRoleRuntime } from '../runner-specs.js';
 import { isSessionlessRole } from '../sessionless-roles.js';
@@ -95,9 +96,14 @@ export function hostPreflight(
 ): PreflightResult {
   const isolation = (def.run_config as { host_isolation?: string } | undefined)?.host_isolation;
   const off = isolation === 'off';
+  const codexMacWarnings = codexMacOsBelowPushWarnings(def, platform);
   // "off" applies to any org (the mask wraps every role), so its warning does too.
   if (!sectionsSurface(def).enabled)
-    return { ok: true, refusals: [], warnings: off ? [OFF_WARNING] : [] };
+    return {
+      ok: true,
+      refusals: [],
+      warnings: [...(off ? [OFF_WARNING] : []), ...codexMacWarnings],
+    };
   const evalMode =
     (def.run_config as { experimental?: string } | undefined)?.experimental === 'eval';
   const gaps: string[] = [];
@@ -137,7 +143,7 @@ export function hostPreflight(
   return {
     ok: refusals.length === 0,
     refusals,
-    warnings: [...hostWarnings, ...macNote, ...winNote, ...inventory.warnings],
+    warnings: [...hostWarnings, ...macNote, ...winNote, ...codexMacWarnings, ...inventory.warnings],
   };
 }
 

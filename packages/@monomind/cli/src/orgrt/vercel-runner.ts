@@ -87,6 +87,21 @@ const MAX_TOOL_RESULT_CHARS = 100_000;
 /** Vendors whose own API the pricing table's ids price. */
 const PRICED_VENDORS = new Set(['openai', 'anthropic', 'google']);
 
+/** Whether `VercelAgentRunner` can price a turn for this vendor, model and
+ *  baseUrl (same rule as `run()`: openai/anthropic/google on their own API
+ *  with an exact pricing-table entry for the resolved model). */
+export function isVercelModelPriced(args: {
+  vendor?: string;
+  model?: string;
+  baseUrl?: string;
+}): boolean {
+  const vendor = args.vendor ?? (args.baseUrl ? 'openai-compatible' : 'openai');
+  if (!PRICED_VENDORS.has(vendor) || args.baseUrl) return false;
+  const def = VERCEL_PROVIDERS[vendor];
+  const modelId = args.model ?? def?.defaultModel;
+  return !!modelId && getExactModelPrice(modelId) !== null;
+}
+
 export class VercelAgentRunner implements AgentRunner {
   async *run(args: VercelRunnerArgs): AsyncIterable<AgentMessage> {
     const cfg = args.providerConfig;
@@ -365,7 +380,13 @@ export class VercelAgentRunner implements AgentRunner {
         // the real token counts; without the await, `.inputTokens` would
         // be undefined and budgets would silently never enforce.
         // A failed stream's usage promise can reject; the failure is still reported.
-        const usage = failure ? await result.usage.catch(() => undefined) : await result.usage;
+        let usageRejected = false;
+        const usage = failure
+          ? await result.usage.catch(() => {
+              usageRejected = true;
+              return undefined;
+            })
+          : await result.usage;
         const turn = addUsage(callUsage(usage), extra);
         // Resolve per turn so a session spanning a scheduled rate change picks up the new rate.
         const price = shouldPrice ? getExactModelPrice(modelId) : null;
@@ -376,14 +397,11 @@ export class VercelAgentRunner implements AgentRunner {
             turn.cacheRead * price.cr +
             turn.cacheWrite * price.cw;
         }
+        const reportCost = price !== null && (!usageRejected || extra !== undefined);
 
-        // `result.usage` resolves to `totalUsage` (every step of the turn).
-        // input_tokens is the uncached remainder, with cache reads and writes
-        // as siblings (ADR-O001 D1). cost_usd is this run()'s running total,
-        // and absent when the model is not priced (unknown, not $0).
-        // A failed turn is reported like the claude runner's failed result
-        // (error_during_execution, is_error); agent exec maps `text` to its
-        // error code (rate-limited, auth, quota, runner-error).
+        // `result.usage` is `totalUsage`; input_tokens is uncached (ADR-O001 D1).
+        // cost_usd is this run()'s running total, omitted when unpriced or when
+        // usage rejected with no known extra spend (e.g. compaction).
         yield {
           type: 'result',
           session_id: store.sessionId,
@@ -392,7 +410,7 @@ export class VercelAgentRunner implements AgentRunner {
           output_tokens: turn.output,
           ...(turn.cacheRead ? { cache_read_input_tokens: turn.cacheRead } : {}),
           ...(turn.cacheWrite ? { cache_creation_input_tokens: turn.cacheWrite } : {}),
-          ...(price ? { cost_usd: runCost } : {}),
+          ...(reportCost ? { cost_usd: runCost } : {}),
           is_error: failure !== undefined,
           ...(failure ? { text: failure } : {}),
         };

@@ -55,6 +55,8 @@ export interface UpgradeResult {
   kept?: string[];
   /** Things the user must be told even though the upgrade succeeded. */
   warnings?: string[];
+  /** True when `.codex/config.toml` hook block or command changed during upgrade. */
+  codexHooksChanged?: boolean;
 }
 
 /** Rebuilds the agent registry and skill index, recording them in `result`. */

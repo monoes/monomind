@@ -51,6 +51,7 @@ import { pushCredentialWarning } from './push-credentials.js';
 import * as questionOps from './questions.js';
 import { isReleaseLockEnabled } from './release-guard.js';
 import { claimReleaseLock } from './release-lock-watch.js';
+import { CODEX_MACOS_BELOW_PUSH_MSG } from './role-sandbox.js';
 import { ownStartId } from './run-liveness.js';
 import { resolveRoleRunner } from './runner-resolve.js';
 import { requeueUndelivered } from './scheduler-integration.js';
@@ -126,8 +127,15 @@ export async function prepareOrgStart(
   // Sections spec 9.2: a sections org starts only through the eval harness.
   assertEvalGate(def, name, options);
   // GA row R6: the host probes validation cannot run, before a lock or a session exists.
-  for (const w of assertHostPreflight(def, name, options?.resume ? 'resume' : 'start'))
-    if (w.startsWith('run_config.host_isolation')) console.warn(`[orgrt] org ${name}: ${w}`);
+  const codexMacPreflightWarnings: string[] = [];
+  for (const w of assertHostPreflight(def, name, options?.resume ? 'resume' : 'start')) {
+    if (w.startsWith('run_config.host_isolation')) {
+      console.warn(`[orgrt] org ${name}: ${w}`);
+    } else if (w.includes(CODEX_MACOS_BELOW_PUSH_MSG)) {
+      console.warn(`[orgrt] org ${name}: ${w}`);
+      codexMacPreflightWarnings.push(w);
+    }
+  }
   const pushWarning = pushCredentialWarning(def, daemon.root);
   if (pushWarning) console.warn(`[orgrt] org ${name}: ${pushWarning}`);
   // GA row R1: a sections org has one OS-held owner per root. Held until the org
@@ -311,7 +319,7 @@ export async function prepareOrgStart(
   // Org sections spec 7.3: the same checklist `org validate` runs. Errors
   // stop the start; advice is printed to stderr and recorded on the bus below.
   const { checklistFindings } = await import('./validate-checklist.js');
-  const checklist = checklistFindings(def);
+  const checklist = checklistFindings(def, { cwd: daemon.root });
   if (checklist.errors.length) {
     throw new Error(`org ${name}: ${checklist.errors.join('; ')}`);
   }
@@ -369,7 +377,7 @@ export async function prepareOrgStart(
     dir,
     cwd,
     worktreePath,
-    checklistWarnings: checklist.warnings,
+    checklistWarnings: [...codexMacPreflightWarnings, ...checklist.warnings],
     pushWarning,
     keptWorktreeSummary: startSweep.summaryLine,
     documents,

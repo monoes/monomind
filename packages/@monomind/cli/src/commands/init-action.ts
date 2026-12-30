@@ -527,6 +527,9 @@ export const initAction = async (ctx: CommandContext): Promise<CommandResult> =>
       output.writeln(
         `  ${step++}. Codex: ${output.highlight('.codex/config.toml')} configured — trust this project when Codex prompts`,
       );
+      output.writeln(
+        `     Codex skips new hooks until approved: open Codex, run ${output.highlight('/hooks')}, review and trust the monomind hooks`,
+      );
       output.writeln('');
     }
     if (hasOpencode) {

@@ -35,10 +35,12 @@
 
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { resolveRoleAccess } from './access-grant.js';
 import { authorityMaskArgs, authorityMaskAvailability } from './authority-mask.js';
 import type { OrgBus } from './bus.js';
 import { CLI_SANDBOX_MODES } from './cli-sandbox.js';
 import { type GitLevel, gitCommonDir, prepareGitGuard } from './git-guard.js';
+import { hostIsolationOff } from './host-isolation.js';
 import { ORG_DISALLOWED_HARNESS_TOOLS } from './org-harness-tools.js';
 import {
   buildClaudeRestrictions,
@@ -294,11 +296,35 @@ export function resolveRoleGitEnforcement(args: {
   };
 }
 
+export const CODEX_MACOS_BELOW_PUSH_MSG = 'codex below push cannot run shell commands on macOS';
+
+/** USE-22: On macOS, a codex role below `push` fails at its first shell command
+ *  because codex's Seatbelt sandbox cannot run inside the authority mask's
+ *  Seatbelt profile. Warn per affected role; never refuse. */
+export function codexMacOsBelowPushWarnings(
+  def: OrgDef,
+  platform: NodeJS.Platform = process.platform,
+): string[] {
+  if (platform !== 'darwin' || hostIsolationOff(def)) return [];
+  const warnings: string[] = [];
+  for (const role of def.roles) {
+    if (isSessionlessRole(role)) continue;
+    const level = role.policy?.git ?? 'read';
+    if (level === 'push') continue;
+    const runtime = effectiveRoleRuntime(role.runtime, def.runtime, role.provider?.kind);
+    if (runtime !== 'codex') continue;
+    if (resolveRoleAccess(def, role).access === 'full') continue;
+    warnings.push(`role "${role.id}": ${CODEX_MACOS_BELOW_PUSH_MSG}`);
+  }
+  return warnings;
+}
+
 /** `monomind org validate` findings: roles whose policy.git will not have the
  *  OS sandbox behind it on this host. */
 export function gitEnforcementFindings(
   def: OrgDef,
   availability: SandboxAvailability = sandboxAvailability(),
+  platform: NodeJS.Platform = process.platform,
 ): { warnings: string[]; errors: string[] } {
   const warnings: string[] = [];
   const errors: string[] = [];
@@ -338,5 +364,6 @@ export function gitEnforcementFindings(
     warnings.push(
       `policy.sandbox.mode 'off' for ${off.join(', ')} — policy.git runs without the OS sandbox`,
     );
+  warnings.push(...codexMacOsBelowPushWarnings(def, platform));
   return { warnings, errors };
 }

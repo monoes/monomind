@@ -55,6 +55,7 @@ export interface MCPTool {
   inputSchema: MCPToolInputSchema;
   outputSchema?: MCPToolOutputSchema;
   annotations?: MCPToolAnnotations;
+  _meta?: Record<string, unknown>;
   category?: string;
   tags?: string[];
   version?: string;
