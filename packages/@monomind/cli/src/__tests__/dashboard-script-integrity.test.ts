@@ -38,7 +38,7 @@ const PAGES = {
 } as const;
 
 /** Globals the pages get from a CDN `<script src>`, not from their own scripts. */
-const CDN_GLOBALS = ['gsap'];
+const CDN_GLOBALS: string[] = [];
 
 const biomeBin = join(
   createRequire(import.meta.url).resolve('@biomejs/biome/package.json'),
@@ -164,10 +164,13 @@ describe('script integrity checks — negative controls', () => {
     expect(f).toEqual([expect.objectContaining({ rule: 'const-assign', name: 'allOrgs' })]);
   });
 
-  it('accepts a name published on window, and a CDN global', () => {
+  it('accepts a name published on window and rejects removed CDN globals', () => {
     const src =
-      'window.openX = () => {};\nObject.assign(window, {\n  closeX: _closeX,\n});\nfunction _closeX() {}\nfunction a() { openX(); closeX(); gsap.to("#a", {}); }\n';
+      'window.openX = () => {};\nObject.assign(window, {\n  closeX: _closeX,\n});\nfunction _closeX() {}\nfunction a() { openX(); closeX(); }\n';
     expect(scriptFindings(src)).toEqual([]);
+    expect(scriptFindings('function b() { gsap.to("#a", {}); }\n')).toEqual([
+      expect.objectContaining({ rule: 'undeclared', name: 'gsap' }),
+    ]);
   });
 
   it('flags an inline handler assigning to a top-level const', () => {

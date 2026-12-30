@@ -15,6 +15,19 @@ import { runGit } from './server-git.mjs';
 /** Port of the browse (monobrowse) dashboard the playbook builder talks to.
  *  Nothing persists the port a running browse server chose (it takes `--port`,
  *  default 4243), so MONOMIND_BROWSE_DASHBOARD_PORT is the override. */
+const DASHBOARD_CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "frame-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join('; ');
+
 export function resolveBrowsePort(env = process.env) {
   const n = Number(env.MONOMIND_BROWSE_DASHBOARD_PORT);
   return Number.isInteger(n) && n >= 1 && n <= 65535 ? n : 4243;
@@ -70,6 +83,7 @@ export async function handleRoutesPages(req, res, url, corsOrigin, ctx) {
       res.writeHead(401, {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'no-store',
+        'Content-Security-Policy': DASHBOARD_CSP,
       });
       res.end(loginRequiredPage());
       return true;
@@ -107,6 +121,7 @@ export async function handleRoutesPages(req, res, url, corsOrigin, ctx) {
       res.writeHead(200, {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'no-cache, no-store, must-revalidate',
+        'Content-Security-Policy': DASHBOARD_CSP,
       });
       res.end(html);
     } catch (err) {
@@ -165,7 +180,10 @@ export async function handleRoutesPages(req, res, url, corsOrigin, ctx) {
 
   // ----------------------------------------------------------------- GET /v2 (alias → /)
   if (req.method === 'GET' && url === '/v2') {
-    res.writeHead(301, { Location: '/' });
+    res.writeHead(301, {
+      Location: '/',
+      'Content-Security-Policy': DASHBOARD_CSP,
+    });
     res.end();
     return true;
   }

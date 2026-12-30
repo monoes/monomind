@@ -6,6 +6,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ### Changed
 
+- The dashboard and Monograph HTML graph views are now self-contained with zero CDN scripts or Google Fonts, escape `<` as `\u003c` in embedded graph JSON, and send a strict `Content-Security-Policy` on `/` and `/v2`.
 - **`monomind status` reports the project**: MCP config, code graph, memory, orgs and how many items wait for you, instead of `Monomind [STOPPED]` with empty tables. `--format json` keeps its fields and adds `project`. (0bf73d8dc)
 - **`org run --dry-run` prints a short preflight**: signature, validation warnings, runtime and model per role, estimated cost and what will wait for approval. `--prompts` prints the full prompts, which it showed before. (2030a865b)
 - A role that takes its next message gets everything already queued for it as one delivery, so a coordinator wakes less often. Nothing is merged for task-scoped sessions, and a batch whose turn fails goes back and is delivered one message at a time. Claude roles still get most mail that arrives during a turn singly. (d08c12cda, 818105efb)

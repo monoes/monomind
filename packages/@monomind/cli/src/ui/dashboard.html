@@ -1490,7 +1490,6 @@ textarea.sess-note-input:focus { border-color:var(--accent); }
 }
 @media (max-width: 760px) and (prefers-reduced-motion: reduce) { #sidebar { transition: none; } }
 </style>
-<script src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 </head>
 <body>
 <div id="app">
@@ -6618,30 +6617,11 @@ function v2RenderOrgChart() {
       <div class="ocl-item"><span style="display:inline-block;width:20px;height:2px;background:oklch(65% 0.15 150);vertical-align:middle;margin-right:3px;border-radius:1px"></span>Handoff</div>
     </div>`;
 
-  // ── GSAP entrance animation ───────────────────────────
-  if (typeof gsap !== 'undefined') {
-    const nodes = pane.querySelectorAll('.v2oc-node');
-    const edges = pane.querySelectorAll('.v2oc-edge');
-    // Nodes: scale + fade in, staggered
-    gsap.fromTo(nodes,
-      { scale: 0, autoAlpha: 0 },
-      { scale: 1, autoAlpha: 1, duration: 0.5, ease: 'back.out(1.7)', stagger: 0.08 }
-    );
-    // Edges: draw along path after nodes appear
-    edges.forEach((path, i) => {
-      const pathLen = path.getTotalLength ? path.getTotalLength() : 200;
-      gsap.fromTo(path,
-        { strokeDasharray: pathLen, strokeDashoffset: pathLen, autoAlpha: 0 },
-        { strokeDashoffset: 0, autoAlpha: 1, duration: 0.65, ease: 'power2.out', delay: 0.3 + i * 0.04 }
-      );
-    });
-  } else {
-    // CSS fallback: simple fade-in stagger
-    pane.querySelectorAll('.v2oc-node').forEach((el, i) => {
-      el.style.animation = `v2nodeIn 0.45s cubic-bezier(0.16,1,0.3,1) ${(i * 0.08).toFixed(2)}s forwards`;
-      el.style.opacity = '0';
-    });
-  }
+  // ── Node entrance animation ───────────────────────────
+  pane.querySelectorAll('.v2oc-node').forEach((el, i) => {
+    el.style.animation = `v2nodeIn 0.45s cubic-bezier(0.16,1,0.3,1) ${(i * 0.08).toFixed(2)}s forwards`;
+    el.style.opacity = '0';
+  });
 
   const edgeIdByPair = new Map();
   comms.forEach((edge, ei) => {
@@ -6751,19 +6731,10 @@ function v2SpawnLetter(fromId, toId) {
   letter.appendChild(anim);
   group.appendChild(letter);
 
-  if (typeof gsap !== 'undefined') {
-    gsap.fromTo(letter, { scale: 0, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: 0.15, delay: Number(delay), ease: 'back.out(1.7)' });
-  }
-
   const totalMs = (Number(delay) + 0.8) * 1000;
   setTimeout(() => {
-    function cleanup() {
-      letter.remove();
-      if (synthesizedPath) synthesizedPath.remove();
-    }
-    if (typeof gsap !== 'undefined') {
-      gsap.to(letter, { autoAlpha: 0, duration: 0.15, onComplete: cleanup });
-    } else cleanup();
+    letter.remove();
+    if (synthesizedPath) synthesizedPath.remove();
   }, totalMs);
 }
 
@@ -6775,12 +6746,8 @@ function v2OrgActivityReset() {
 }
 
 function _v2FadeOutBubble(fo) {
-  if (typeof gsap !== 'undefined') {
-    gsap.to(fo, { autoAlpha: 0, duration: 0.4, ease: 'power2.in', onComplete: () => { fo.style.visibility = 'hidden'; } });
-  } else {
-    fo.style.opacity = '0';
-    fo.style.visibility = 'hidden';
-  }
+  fo.style.opacity = '0';
+  fo.style.visibility = 'hidden';
 }
 
 function v2ShowActivityBubble(roleId, text) {
@@ -6789,16 +6756,8 @@ function v2ShowActivityBubble(roleId, text) {
   if (fo.dataset.questionPending === '1') return; // a pending question owns this bubble until answered
   const inner = fo.querySelector('.v2-bubble-inner');
   inner.textContent = text;
-  if (typeof gsap !== 'undefined') {
-    gsap.killTweensOf(fo);
-    gsap.fromTo(fo, { scale: 0.8, autoAlpha: 0 }, {
-      scale: 1, autoAlpha: 1, duration: 0.3, ease: 'back.out(1.7)',
-      transformOrigin: '50% 100%',
-    });
-  } else {
-    fo.style.visibility = 'visible';
-    fo.style.opacity = '1';
-  }
+  fo.style.visibility = 'visible';
+  fo.style.opacity = '1';
   const existing = _v2BubbleTimers.get(roleId);
   if (existing) clearTimeout(existing);
   _v2BubbleTimers.set(roleId, setTimeout(() => {
@@ -6825,13 +6784,8 @@ function v2ShowQuestionBubble(roleId, questionText) {
   const inner = fo.querySelector('.v2-bubble-inner');
   inner.textContent = `❓ ${_v2TruncateText(questionText, 40)}`;
   inner.classList.add('v2-bubble-question');
-  if (typeof gsap !== 'undefined') {
-    gsap.killTweensOf(fo);
-    gsap.fromTo(fo, { scale: 0.8, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: 0.3, ease: 'back.out(1.7)', transformOrigin: '50% 100%' });
-  } else {
-    fo.style.visibility = 'visible';
-    fo.style.opacity = '1';
-  }
+  fo.style.visibility = 'visible';
+  fo.style.opacity = '1';
 }
 
 function v2ClearQuestionBubble(roleId) {
@@ -6843,7 +6797,7 @@ function v2ClearQuestionBubble(roleId) {
   _v2FadeOutBubble(fo);
 }
 
-// ── in-place running dot updater (avoids full re-render + GSAP flicker on SSE events) ──
+// ── in-place running dot updater (avoids full re-render + animation flicker on SSE events) ──
 function v2UpdateChartRunningDots() {
   if (!_v2OrgData) return;
   const R = 42;

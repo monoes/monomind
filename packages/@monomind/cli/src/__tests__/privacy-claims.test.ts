@@ -401,10 +401,6 @@ describe('privacy-claims (i-078)', () => {
       'monoes.me', // monoes.me connect
       'huggingface.co', // embedding/reranker model download
       'sql.js.org', // sql.js WASM fallback
-      'fonts.googleapis.com', // dashboard / Monograph HTML CDN row
-      'unpkg.com', // dashboard / Monograph HTML CDN row
-      'cdnjs.cloudflare.com', // dashboard / Monograph HTML CDN row
-      'cdn.jsdelivr.net', // dashboard / Monograph HTML CDN row (this revision's finding 1)
       'api.typesafe.ai', // Jev decision model (hosted) — opt-in via TYPESAFE_API_KEY + MONOMIND_JEV_HOSTED=1
       // Not a request: the ACP spec URL in comments and the `acp` runtime's install hint.
       'agentclientprotocol.com',

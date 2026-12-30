@@ -7,6 +7,11 @@ import fs from './project-fs.mjs';
 const sqliteArgs = (dbPath) => ['-readonly', '-json', dbPath];
 const sqliteInput = (sql) => `PRAGMA trusted_schema=OFF;\n${sql};`;
 
+const GRAPH_CSP =
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
+
+const safeJson = (v) => JSON.stringify(v).replace(/</g, '\\u003c');
+
 // Monograph dashboard routes (extracted from routes-monograph.mjs).
 // Registered, in order, by handleMonographRoutes in routes-monograph.mjs.
 export async function handleMonographHtmlRoutes(req, res, url, corsOrigin, ctx) {
@@ -108,7 +113,7 @@ export async function handleMonographHtmlRoutes(req, res, url, corsOrigin, ctx) 
             '#9C755F',
             '#BAB0AC',
           ];
-          const nodesJson = JSON.stringify(
+          const nodesJson = safeJson(
             topNodes.map((n, i) => {
               const d = degree.get(n.id) || 1;
               const c =
@@ -125,7 +130,7 @@ export async function handleMonographHtmlRoutes(req, res, url, corsOrigin, ctx) 
               };
             }),
           );
-          const edgesJson = JSON.stringify(
+          const edgesJson = safeJson(
             filteredEdges.map((e, i) => ({
               id: `e${i}`,
               source: e.source_id,
@@ -133,20 +138,28 @@ export async function handleMonographHtmlRoutes(req, res, url, corsOrigin, ctx) 
             })),
           );
           html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Monograph</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/sigma.js/2.4.0/sigma.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/graphology/0.25.4/graphology.umd.min.js"></script>
-<style>*{margin:0;padding:0}body{background:#0f0f1a;overflow:hidden}#g{width:100vw;height:100vh}</style></head>
-<body><div id="g"></div><script>
-const g=new graphology.Graph();
-${nodesJson}.forEach(n=>g.addNode(n.id,{label:n.label,x:n.x,y:n.y,size:n.size,color:n.color}));
-${edgesJson}.forEach(e=>{try{g.addEdge(e.source,e.target,{size:0.5,color:'#333'})}catch{}});
-new Sigma(g,document.getElementById('g'),{renderEdgeLabels:false,labelColor:{color:'#ccc'},labelSize:10});
+<style>*{margin:0;padding:0;box-sizing:border-box}body{background:#0f0f1a;overflow:hidden;font-family:ui-monospace,Menlo,Consolas,monospace;color:#ccc}#g{width:100vw;height:100vh;display:block}#tip{position:fixed;display:none;pointer-events:none;background:rgba(15,15,26,0.94);border:1px solid rgba(255,255,255,0.14);padding:4px 8px;border-radius:3px;font-size:11px;color:#e2e8f0}</style></head>
+<body><canvas id="g"></canvas><div id="tip"></div><script>
+const NODES=${nodesJson};
+const EDGES=${edgesJson};
+const byId=new Map(NODES.map(n=>[n.id,n]));
+const cv=document.getElementById('g'),ctx=cv.getContext('2d'),tip=document.getElementById('tip');
+let W=0,H=0,camX=0,camY=0,scale=1,drag=null;
+function resize(){const dpr=window.devicePixelRatio||1;W=innerWidth;H=innerHeight;cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);draw();}
+function toScreen(x,y){return[(x-camX)*scale+W/2,(y-camY)*scale+H/2];}
+function draw(){ctx.fillStyle='#0f0f1a';ctx.fillRect(0,0,W,H);ctx.strokeStyle='rgba(148,163,184,0.22)';ctx.lineWidth=0.7;ctx.beginPath();for(const e of EDGES){const a=byId.get(e.source),b=byId.get(e.target);if(!a||!b)continue;const[x1,y1]=toScreen(a.x,a.y),[x2,y2]=toScreen(b.x,b.y);ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);}ctx.stroke();ctx.font='10px ui-monospace,Menlo,monospace';ctx.textBaseline='middle';for(const n of NODES){const[sx,sy]=toScreen(n.x,n.y),r=Math.max(2,n.size*0.55*Math.sqrt(scale));ctx.fillStyle=n.color;ctx.beginPath();ctx.arc(sx,sy,r,0,Math.PI*2);ctx.fill();if(scale>0.7||n.size>9){ctx.fillStyle='#cbd5e1';ctx.fillText(n.label,sx+r+3,sy);}}}
+cv.addEventListener('wheel',e=>{e.preventDefault();const f=e.deltaY<0?1.12:1/1.12;scale=Math.max(0.15,Math.min(8,scale*f));draw();},{passive:false});
+cv.addEventListener('mousedown',e=>{drag={x:e.clientX,y:e.clientY,cx:camX,cy:camY};});
+window.addEventListener('mouseup',()=>{drag=null;});
+window.addEventListener('mousemove',e=>{if(drag){camX=drag.cx-(e.clientX-drag.x)/scale;camY=drag.cy-(e.clientY-drag.y)/scale;draw();return;}const hit=NODES.find(n=>{const[sx,sy]=toScreen(n.x,n.y);const r=Math.max(5,n.size*0.6*Math.sqrt(scale));return Math.hypot(e.clientX-sx,e.clientY-sy)<=r;});if(hit){tip.textContent=hit.label;tip.style.left=(e.clientX+10)+'px';tip.style.top=(e.clientY+10)+'px';tip.style.display='block';}else tip.style.display='none';});
+window.addEventListener('resize',resize);resize();
 </script></body></html>`;
         }
         res.writeHead(200, {
           'Content-Type': 'text/html; charset=utf-8',
           ...(corsOrigin ? { 'Access-Control-Allow-Origin': corsOrigin } : {}),
           'Cache-Control': 'no-cache',
+          'Content-Security-Policy': GRAPH_CSP,
         });
         res.end(html);
         return true;

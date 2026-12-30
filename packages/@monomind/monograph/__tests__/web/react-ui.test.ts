@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { getReactUiHtml } from '../../src/web/react-ui.js';
 
 describe('getReactUiHtml', () => {
@@ -15,10 +15,10 @@ describe('getReactUiHtml', () => {
     expect(html).toContain('</html>');
   });
 
-  it('includes React CDN scripts', () => {
+  it('loads no external CDN scripts or fonts', () => {
     const html = getReactUiHtml();
-    expect(html).toContain('react@18');
-    expect(html).toContain('react-dom@18');
+    expect(html).not.toMatch(/cdn\.|cdnjs\.|unpkg\.|fonts\.googleapis/i);
+    expect(html).not.toMatch(/<script[^>]+src=/i);
   });
 
   it('includes the root mount point', () => {
@@ -35,9 +35,9 @@ describe('getReactUiHtml', () => {
     expect(html).toContain('progress');
   });
 
-  it('includes Babel standalone for JSX', () => {
+  it('wires search and analyze endpoints inline without external runtimes', () => {
     const html = getReactUiHtml();
-    expect(html).toContain('babel');
-    expect(html).toContain('text/babel');
+    expect(html).toContain('/api/search?q=');
+    expect(html).toContain('/api/analyze?repoPath=');
   });
 });
