@@ -374,8 +374,7 @@ const ENDINGS: MatrixRow[] = [
   },
   {
     ending: 'stuck respawn',
-    failsToday: true,
-    pendingFix: 'close a stuck slot so new mail and tasks are not accepted into a dead mailbox',
+    failsToday: false,
     async run() {
       const { daemon, model, startSpy, boot } = setup(
         async function* ({ roleId, turn, tools, sessionId }) {

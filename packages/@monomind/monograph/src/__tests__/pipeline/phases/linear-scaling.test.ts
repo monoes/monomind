@@ -87,7 +87,13 @@ describe('linear-time source scanning on long lines and tokens', () => {
     ).toBeLessThan(1000);
 
     const goValid = 'import (\n\n\t"pkg"\n)\n';
-    const goMap = packageImports('/repo', 'main.go', goValid, known, () => '\n\n  package helper\n');
+    const goMap = packageImports(
+      '/repo',
+      'main.go',
+      goValid,
+      known,
+      () => '\n\n  package helper\n',
+    );
     expect(goMap.get('helper')?.file).toBe('pkg/helper.go');
 
     const goBlankLines = `import (${'\n'.repeat(100_000)})`;
@@ -172,7 +178,9 @@ describe('linear-time source scanning on long lines and tokens', () => {
     expect(timeMs(() => extractMarkdownBody(['[x]('.repeat(750_000)]))).toBeLessThan(1000);
 
     const manyComments = [...Array(30_000).fill('// note'), 'export function f() {}'];
-    expect(timeMs(() => extractLeadingComment(manyComments, manyComments.length))).toBeLessThan(500);
+    expect(timeMs(() => extractLeadingComment(manyComments, manyComments.length))).toBeLessThan(
+      500,
+    );
   });
 
   it('re-export scanning stays linear on unclosed blocks and shared closing braces', () => {

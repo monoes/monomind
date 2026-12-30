@@ -197,7 +197,11 @@ describe('org memory search graph cap, text indentation, JSON empty context, and
     }));
     const nodes = [
       { name: 'Gateway0', type: 'Service', description: 'Primary Gateway0 hub' },
-      ...edges.map((e) => ({ name: e.target, type: 'Service', description: `Service ${e.target}` })),
+      ...edges.map((e) => ({
+        name: e.target,
+        type: 'Service',
+        description: `Service ${e.target}`,
+      })),
     ];
 
     await learnOrgKnowledge(daemon, 'alpha', 'r1', { nodes, edges }, 'researcher');
@@ -256,7 +260,9 @@ describe('org memory search graph cap, text indentation, JSON empty context, and
 
     // org_recall still enforces its 1024-char graph cap
     const recalled = await recallOrgMemory(daemon, 'alpha', DEF, 'Gateway0', 'boss');
-    const graphSectionMatch = recalled.text.match(/Knowledge graph:\n([\s\S]*?)\n<\/knowledge-data/);
+    const graphSectionMatch = recalled.text.match(
+      /Knowledge graph:\n([\s\S]*?)\n<\/knowledge-data/,
+    );
     expect(graphSectionMatch).toBeTruthy();
     expect(graphSectionMatch![1].length).toBeLessThanOrEqual(1024);
     expect(graphSectionMatch![1]).not.toContain('END-7');

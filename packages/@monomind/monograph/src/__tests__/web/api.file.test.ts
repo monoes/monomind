@@ -202,7 +202,6 @@ describe('GET /api/file repository containment', () => {
       `${baseUrl}/api/file?path=${encodeURIComponent(join(repoDir, '.claude', 'skills', 'shared', 'SKILL.md'))}`,
     );
     expect(absSkillRes.status).toBe(200);
-
   });
 
   it('does not follow an indexed source file that became a symlink to outside', async () => {

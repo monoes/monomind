@@ -35,8 +35,9 @@ describe('DEF-10: MCP server instructions and alwaysLoad tool metadata', () => {
       { jsonrpc: '2.0', id: 3, method: 'tools/list', params: {} },
       'def10-list',
     );
-    const tools = (res?.result as { tools?: Array<{ name: string; _meta?: Record<string, unknown> }> })
-      ?.tools;
+    const tools = (
+      res?.result as { tools?: Array<{ name: string; _meta?: Record<string, unknown> }> }
+    )?.tools;
     expect(Array.isArray(tools)).toBe(true);
 
     const alwaysLoaded = (tools ?? [])

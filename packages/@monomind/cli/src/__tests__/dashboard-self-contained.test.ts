@@ -76,7 +76,7 @@ describe('USE-17: dashboard and Monograph HTML have no external CDN assets', () 
       {
         __dirname: UI_DIR,
         dashboardAuthValue: 'test-token',
-        tokenState: { path: '/tmp/tok' },
+        tokenState: { path: '/example/tok' },
         projectDir: REPO_ROOT,
       },
     );
@@ -144,7 +144,7 @@ describe('dashboard routes omit the added Content-Security-Policy header', () =>
     await handleRoutesPages(makeReq('/'), unauth.res, '/', '', {
       __dirname: UI_DIR,
       dashboardAuthValue: 'test-token',
-      tokenState: { path: '/tmp/tok' },
+      tokenState: { path: '/example/tok' },
       projectDir: REPO_ROOT,
     });
     expect(unauth.status).toBe(401);
@@ -160,7 +160,7 @@ describe('dashboard routes omit the added Content-Security-Policy header', () =>
     const handled = await handleRoutesPages(req, m.res, '/', '', {
       __dirname: UI_DIR,
       dashboardAuthValue: 'test-token',
-      tokenState: { path: '/tmp/tok' },
+      tokenState: { path: '/example/tok' },
       projectDir: REPO_ROOT,
     });
     expect(handled).toBe(true);
@@ -179,7 +179,7 @@ describe('dashboard routes omit the added Content-Security-Policy header', () =>
     const handled = await handleRoutesPages(req, m.res, '/v2', '', {
       __dirname: UI_DIR,
       dashboardAuthValue: 'test-token',
-      tokenState: { path: '/tmp/tok' },
+      tokenState: { path: '/example/tok' },
       projectDir: REPO_ROOT,
     });
     expect(handled).toBe(true);

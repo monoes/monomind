@@ -2,8 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
 import { closeDb, insertNode, openDb } from '@monoes/monograph';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const serveCalls: Array<{ repoRoot?: string }> = [];
 let stopActive: (() => Promise<void>) | undefined;
@@ -14,9 +14,7 @@ vi.mock('@monoes/monograph', async (importOriginal) => {
     ...actual,
     serveMonograph: async (options: Parameters<typeof actual.serveMonograph>[0]) => {
       serveCalls.push({ repoRoot: options.repoRoot });
-      const { startServer } = await import(
-        '../../../monograph/src/web/server.js'
-      );
+      const { startServer } = await import('../../../monograph/src/web/server.js');
       const handle = await startServer({
         port: options.port,
         db: options.db,

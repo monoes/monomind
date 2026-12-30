@@ -22,7 +22,10 @@ afterEach(() => {
   for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-function makeOrg(roles: Array<Record<string, unknown>>, extra: Record<string, unknown> = {}): OrgDef {
+function makeOrg(
+  roles: Array<Record<string, unknown>>,
+  extra: Record<string, unknown> = {},
+): OrgDef {
   return OrgDefSchema.parse({
     name: 'codex-test',
     goal: 'test macos codex warning',
@@ -85,6 +88,7 @@ describe('USE-22: codex below push macOS warning', () => {
     expect(pushPf.warnings.some((w) => w.includes(MSG))).toBe(false);
   });
 
+  // reason: the finding is macOS only
   it.skipIf(process.platform !== 'darwin')(
     'org validate prints the finding on macOS for a codex role below push and not for push or claude',
     async () => {
@@ -114,12 +118,12 @@ describe('USE-22: codex below push macOS warning', () => {
 
       const lowRes = collectOrgValidation(cwd, 'low-codex', lowPriv);
       expect(lowRes.warnings.some((w) => w.includes(MSG))).toBe(true);
-      expect(collectOrgValidation(cwd, 'push-codex', pushCodex).warnings.some((w) => w.includes(MSG))).toBe(
-        false,
-      );
-      expect(collectOrgValidation(cwd, 'low-claude', claudeOrg).warnings.some((w) => w.includes(MSG))).toBe(
-        false,
-      );
+      expect(
+        collectOrgValidation(cwd, 'push-codex', pushCodex).warnings.some((w) => w.includes(MSG)),
+      ).toBe(false);
+      expect(
+        collectOrgValidation(cwd, 'low-claude', claudeOrg).warnings.some((w) => w.includes(MSG)),
+      ).toBe(false);
 
       const captured: string[] = [];
       const origLog = console.log;
@@ -142,10 +146,9 @@ describe('USE-22: codex below push macOS warning', () => {
   );
 
   it('skips the macOS codex warning when host_isolation is off', () => {
-    const def = makeOrg(
-      [{ id: 'lead', type: 'boss', runtime: 'codex', policy: { git: 'read' } }],
-      { run_config: { host_isolation: 'off' } },
-    );
+    const def = makeOrg([{ id: 'lead', type: 'boss', runtime: 'codex', policy: { git: 'read' } }], {
+      run_config: { host_isolation: 'off' },
+    });
     expect(codexMacOsBelowPushWarnings(def, 'darwin')).toEqual([]);
     expect(
       gitEnforcementFindings(def, { available: true }, 'darwin').warnings.filter((w) =>
@@ -153,8 +156,11 @@ describe('USE-22: codex below push macOS warning', () => {
       ),
     ).toEqual([]);
     expect(
-      hostPreflight(def, { mask: { available: true }, sandbox: { available: true } }, 'darwin')
-        .warnings.filter((w) => w.includes(MSG)),
+      hostPreflight(
+        def,
+        { mask: { available: true }, sandbox: { available: true } },
+        'darwin',
+      ).warnings.filter((w) => w.includes(MSG)),
     ).toEqual([]);
   });
 
@@ -182,8 +188,11 @@ describe('USE-22: codex below push macOS warning', () => {
       ),
     ).toEqual([]);
     expect(
-      hostPreflight(granted, { mask: { available: true }, sandbox: { available: true } }, 'darwin')
-        .warnings.filter((w) => w.includes(MSG)),
+      hostPreflight(
+        granted,
+        { mask: { available: true }, sandbox: { available: true } },
+        'darwin',
+      ).warnings.filter((w) => w.includes(MSG)),
     ).toEqual([]);
 
     // Suspended grant (missing access_ack): falls back to scoped -> still warns.
@@ -211,7 +220,11 @@ describe('USE-22: codex below push macOS warning', () => {
     const sRole = scheduled.roles[0];
     const sHash = computeAccessAckHash(scheduled, sRole);
     const sSig = signAccessAck({ org: scheduled.name, role: sRole.id, hash: sHash, at, by, key });
-    sRole.policy = { ...sRole.policy, access: 'full', access_ack: { by, at, hash: sHash, sig: sSig } };
+    sRole.policy = {
+      ...sRole.policy,
+      access: 'full',
+      access_ack: { by, at, hash: sHash, sig: sSig },
+    };
     expect(codexMacOsBelowPushWarnings(scheduled, 'darwin')).toHaveLength(1);
   });
 });

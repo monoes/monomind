@@ -40,7 +40,6 @@ vi.mock('@ai-sdk/openai', () => ({ createOpenAI: () => () => ({}) }));
 
 import type { AgentMessage } from '../orgrt/agent-runner.js';
 import { checkBudgetWindow } from '../orgrt/budget-window.js';
-import { UNPRICED_RUNNERS } from '../orgrt/documents/section-budget-findings.js';
 import { RUNNER_FEATURES } from '../orgrt/runner-features.js';
 import { UNPRICED_RUNTIMES } from '../orgrt/runner-specs.js';
 import { runScheduledIteration, SCHEDULE_AUDIT_FILE } from '../orgrt/scheduled-run.js';
@@ -86,7 +85,11 @@ describe('MOD-6: unpriced budget warnings, vercel pricing, and budget-window acc
 
     const helper = (
       vercelRunnerMod as unknown as {
-        isVercelModelPriced?: (args: { vendor?: string; model?: string; baseUrl?: string }) => boolean;
+        isVercelModelPriced?: (args: {
+          vendor?: string;
+          model?: string;
+          baseUrl?: string;
+        }) => boolean;
       }
     ).isVercelModelPriced;
     expect(typeof helper).toBe('function');
@@ -114,9 +117,9 @@ describe('MOD-6: unpriced budget warnings, vercel pricing, and budget-window acc
     });
     const dsFindings = checklistFindings(deepseekOrg);
     const dsAll = [...dsFindings.errors, ...dsFindings.warnings];
-    expect(dsAll.some((m) => m.includes('#4') && m.includes('worker') && m.includes('deepseek'))).toBe(
-      true,
-    );
+    expect(
+      dsAll.some((m) => m.includes('#4') && m.includes('worker') && m.includes('deepseek')),
+    ).toBe(true);
 
     const openaiOrg = OrgDefSchema.parse({
       name: 'oa-org',
@@ -132,7 +135,9 @@ describe('MOD-6: unpriced budget warnings, vercel pricing, and budget-window acc
       ],
     });
     const oaFindings = checklistFindings(openaiOrg);
-    expect([...oaFindings.errors, ...oaFindings.warnings].filter((m) => m.includes('#4'))).toEqual([]);
+    expect([...oaFindings.errors, ...oaFindings.warnings].filter((m) => m.includes('#4'))).toEqual(
+      [],
+    );
 
     const bwOrg = OrgDefSchema.parse({
       name: 'bw-org',
@@ -219,6 +224,18 @@ describe('MOD-6: unpriced budget warnings, vercel pricing, and budget-window acc
     expect(auditText).toMatch(/lower bound/i);
     expect(auditText).toContain('1');
   });
+
+  // The section budget core may not be imported here, so its list is read as text.
+  const UNPRICED_RUNNERS = [
+    ...(/UNPRICED_RUNNERS[^=]*=\s*\[([^\]]*)\]/
+      .exec(
+        fs.readFileSync(
+          new URL('../orgrt/documents/section-budget-findings.ts', import.meta.url),
+          'utf-8',
+        ),
+      )?.[1]
+      ?.matchAll(/'([^']+)'/g) ?? []),
+  ].map((m) => m[1]!);
 
   it('fixes vercel.reportsCost and keeps UNPRICED_RUNTIMES, UNPRICED_RUNNERS, and RUNNER_FEATURES in parity', () => {
     expect(RUNNER_FEATURES.vercel.reportsCost).toBe(true);
@@ -363,7 +380,9 @@ describe('MOD-6: unpriced budget warnings, vercel pricing, and budget-window acc
     const tierFindings = checklistFindings(tieredUnpriced);
     const tierAll = [...tierFindings.errors, ...tierFindings.warnings];
     expect(
-      tierAll.some((m) => m.includes('#4') && m.includes('worker') && m.includes('my-unpriced-model')),
+      tierAll.some(
+        (m) => m.includes('#4') && m.includes('worker') && m.includes('my-unpriced-model'),
+      ),
     ).toBe(true);
 
     // Cost tier resolving to a priced model should not warn.
@@ -389,9 +408,9 @@ describe('MOD-6: unpriced budget warnings, vercel pricing, and budget-window acc
       ],
     });
     const pricedFindings = checklistFindings(tieredPriced);
-    expect([...pricedFindings.errors, ...pricedFindings.warnings].filter((m) => m.includes('#4'))).toEqual(
-      [],
-    );
+    expect(
+      [...pricedFindings.errors, ...pricedFindings.warnings].filter((m) => m.includes('#4')),
+    ).toEqual([]);
 
     // Named adapter_config.provider with a baseUrl resolves to an unpriced custom endpoint.
     const cwd = makeTempDir('monomind-named-prov-');
@@ -432,7 +451,9 @@ describe('MOD-6: unpriced budget warnings, vercel pricing, and budget-window acc
     };
     const proxyValidation = collectOrgValidation(cwd, 'named-proxy', namedBaseUrlRaw);
     expect(
-      proxyValidation.warnings.some((m) => m.includes('#4') && m.includes('worker') && m.includes('baseUrl')),
+      proxyValidation.warnings.some(
+        (m) => m.includes('#4') && m.includes('worker') && m.includes('baseUrl'),
+      ),
     ).toBe(true);
 
     // Named adapter_config.provider without baseUrl but with an unpriced default model also warns.

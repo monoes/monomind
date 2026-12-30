@@ -1,7 +1,7 @@
-import fs from './project-fs.mjs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import fs from './project-fs.mjs';
 
 const { existsSync, readFileSync } = fs;
 

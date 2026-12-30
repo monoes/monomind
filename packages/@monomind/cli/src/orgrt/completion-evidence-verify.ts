@@ -306,10 +306,13 @@ function defaultRunner(mask: string[]): EvidenceCommandRunner {
         signal.addEventListener('abort', onAbort, { once: true });
       }
 
-      timer = setTimeout(() => {
-        timedOut = true;
-        forceFinishAfterKill();
-      }, Math.max(0, timeoutMs));
+      timer = setTimeout(
+        () => {
+          timedOut = true;
+          forceFinishAfterKill();
+        },
+        Math.max(0, timeoutMs),
+      );
       timer.unref?.();
 
       child.once('error', (err) => finish(null, err));
@@ -361,8 +364,7 @@ export async function verifyTaskEvidenceCommands(
   if (opts.signal?.aborted) {
     return refuse('evidence verification aborted because the org is stopping.', true);
   }
-  const release =
-    evidence.checks.length > 0 ? await acquireCwdLock(cwd, opts.signal) : () => {};
+  const release = evidence.checks.length > 0 ? await acquireCwdLock(cwd, opts.signal) : () => {};
   if (!release) {
     return refuse('evidence verification aborted because the org is stopping.', true);
   }

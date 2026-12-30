@@ -198,9 +198,7 @@ export function setupApiRoutes(
       }
       const resolvedRoot = resolve(repoRoot);
       const realRoot = safeRealpath(repoRoot);
-      const candidatePath = isAbsolute(filePath)
-        ? resolve(filePath)
-        : resolve(realRoot, filePath);
+      const candidatePath = isAbsolute(filePath) ? resolve(filePath) : resolve(realRoot, filePath);
       const lexicalRel = lexicalRepoRelative(filePath, resolvedRoot, realRoot);
 
       let realTarget: string;
@@ -208,8 +206,7 @@ export function setupApiRoutes(
         realTarget = realpathSync(candidatePath);
       } catch {
         const insideLexical =
-          isInsideRoot(realRoot, candidatePath) ||
-          isInsideRoot(resolvedRoot, candidatePath);
+          isInsideRoot(realRoot, candidatePath) || isInsideRoot(resolvedRoot, candidatePath);
         if (!insideLexical) {
           res.status(403).json({ error: 'Path is outside repository' });
           return;
