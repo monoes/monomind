@@ -108,14 +108,14 @@ function evidenceSummary(ev: TaskEvidence): string {
   return `evidence @ ${ev.headSha}:\n${lines}`;
 }
 
-export function dagCompleteTask(
+export async function dagCompleteTask(
   daemon: OrgDaemon,
   org: string,
   role: string,
   taskId: string,
   result?: string,
   evidence?: TaskEvidence,
-): string {
+): Promise<string> {
   const running = daemon.orgs.get(org) ?? drainingOrg(daemon, org);
   if (!running?.taskDag) return JSON.stringify({ error: 'org not running' });
   // ADR-O001 D5: refuse a close that carries no checkable proof. Only when
@@ -205,7 +205,22 @@ export function dagCompleteTask(
         running.worktreePath ??
         workspace;
       const options = roleVerifyOptions({ running, org, root: daemon.root, roleId: role, cwd });
-      const verified = verifyTaskEvidenceCommands(pinned, cwd, options);
+      const signals = [
+        running.stopAbort?.signal,
+        running.roleSlots?.get(role)?.abort?.signal,
+      ].filter((s): s is AbortSignal => s !== undefined);
+      const signal = signals.length > 1 ? AbortSignal.any(signals) : signals[0];
+      const verified = await verifyTaskEvidenceCommands(pinned, cwd, { ...options, signal });
+      if (verified.aborted || signal?.aborted) {
+        return JSON.stringify({
+          error: verified.refusal ?? 'org_task_done aborted: org is stopping',
+        });
+      }
+      if (isTerminalStatus(task.status)) {
+        return JSON.stringify({
+          error: `org_task_done refused: task ${taskId} became ${task.status} while evidence verification was running`,
+        });
+      }
       if (!verified.ok) refusal = verified.refusal;
     }
     if (refusal) {

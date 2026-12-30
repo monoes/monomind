@@ -112,7 +112,7 @@ export async function runScripted(tmp: string): Promise<ScriptedRun> {
     await until(() => turns('coder') >= 2 && seen('task-dispatched'), 'coder dispatch turn, nudge turn, dispatch event');
     closeStep('2-dispatch');
 
-    dagCompleteTask(d, 'alpha', 'coder', id, 'done it');
+    await dagCompleteTask(d, 'alpha', 'coder', id, 'done it');
     await until(() => turns('boss') >= 2, 'boss DONE turn');
     closeStep('3-done');
 

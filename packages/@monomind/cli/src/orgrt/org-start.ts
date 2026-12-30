@@ -248,6 +248,7 @@ async function startOrgInner(
     busEvents: () => [...collected],
     workdir: cwd,
     credential: randomUUID(),
+    stopAbort: new AbortController(),
     ...(documents ? { documents } : {}),
   };
   daemon.orgs.set(name, running);

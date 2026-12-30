@@ -241,7 +241,7 @@ export function buildOrgTools(opts: SessionOpts): OrgToolDef[] {
           : undefined;
         if (tooLong) return text(JSON.stringify({ error: tooLong }));
         return text(
-          completeTask(
+          await completeTask(
             role.id,
             args.taskId as string,
             args.result as string | undefined,

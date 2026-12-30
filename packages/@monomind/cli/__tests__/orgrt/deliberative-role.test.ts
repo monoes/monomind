@@ -70,8 +70,8 @@ describe('deliberative roles — the evidence gate does not apply', () => {
     await daemon.startOrg('alpha');
     const dev = JSON.parse((daemon as any).dagCreateTask('alpha', 'boss', 'build it', 'dev', []));
     const critic = JSON.parse((daemon as any).dagCreateTask('alpha', 'boss', 'argue against it', 'critic', []));
-    expect((daemon as any).dagCompleteTask('alpha', 'dev', dev.id, 'done')).toMatch(/refused/);
-    const out = JSON.parse((daemon as any).dagCompleteTask('alpha', 'critic', critic.id, 'my position: ...'));
+    expect(await (daemon as any).dagCompleteTask('alpha', 'dev', dev.id, 'done')).toMatch(/refused/);
+    const out = JSON.parse(await (daemon as any).dagCompleteTask('alpha', 'critic', critic.id, 'my position: ...'));
     expect(out.done).toBe(critic.id);
   });
 

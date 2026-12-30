@@ -44,8 +44,8 @@ async function boot(runConfig: Record<string, unknown> = {}) {
   await d.deliver('alpha', 'boss', 'coder', 'hi', 'start');
   const newTask = (title = 'write answers'): string =>
     (JSON.parse(dagCreateTask(d, 'alpha', 'boss', title, 'coder', [])) as { id: string }).id;
-  const done = (id: string, result = 'written'): any =>
-    JSON.parse(d.dagCompleteTask('alpha', 'coder', id, result));
+  const done = async (id: string, result = 'written'): Promise<any> =>
+    JSON.parse(await d.dagCompleteTask('alpha', 'coder', id, result));
   /** The bus events the policy engine and the session loop emit for one Write. */
   const write = (path: string, callId: string, outcome: 'deny' | 'ok' | 'error', output = '') => {
     const base = { from: 'coder', tool: 'Write' };
@@ -80,7 +80,7 @@ describe('write verification', () => {
     const path = join(t.root, 'out/m12/answers.json');
     const id = t.newTask();
     t.write(path, 'c1', 'deny', 'path escapes every root this role may use');
-    const res = t.done(id);
+    const res = await t.done(id);
     expect(res.error).toContain(path);
     expect(res.error).toContain('was refused');
     expect(res.error).toContain('blocked');
@@ -93,7 +93,7 @@ describe('write verification', () => {
     const path = join(t.root, 'out/answers.json');
     const id = t.newTask();
     t.write(path, 'c1', 'error', 'EACCES: sandbox denied write');
-    expect(t.done(id).error).toContain(path);
+    expect((await t.done(id)).error).toContain(path);
     await t.d.stopAll();
   });
 
@@ -103,7 +103,7 @@ describe('write verification', () => {
     const id = t.newTask();
     t.write(path, 'c1', 'error', 'sandbox refused');
     t.write(path, 'c2', 'ok');
-    expect(t.done(id).error).toBeUndefined();
+    expect((await t.done(id)).error).toBeUndefined();
     expect(t.running.taskDag!.get(id)!.status).toBe('done');
     await t.d.stopAll();
   });
@@ -114,7 +114,7 @@ describe('write verification', () => {
     const id = t.newTask();
     t.write(path, 'c1', 'error', 'sandbox refused');
     writeFileSync(path, '{"ok":true}'); // e.g. written later through Bash
-    expect(t.done(id).error).toBeUndefined();
+    expect((await t.done(id)).error).toBeUndefined();
     await t.d.stopAll();
   });
 
@@ -124,7 +124,7 @@ describe('write verification', () => {
     const id = t.newTask();
     t.write(path, 'c1', 'deny', 'denied');
     const report = `BLOCKED: could not write ${path}, sandbox refused it`;
-    expect(t.done(id, report).error).toBeUndefined();
+    expect((await t.done(id, report)).error).toBeUndefined();
     await t.d.stopAll();
   });
 
@@ -132,8 +132,8 @@ describe('write verification', () => {
     const t = await boot();
     const id = t.newTask();
     t.write(join(t.root, 'out/x.json'), 'c1', 'deny', 'denied');
-    for (let i = 0; i < MAX_REFUSALS; i++) expect(t.done(id).error).toBeDefined();
-    expect(t.done(id).error).toBeUndefined();
+    for (let i = 0; i < MAX_REFUSALS; i++) expect((await t.done(id)).error).toBeDefined();
+    expect((await t.done(id)).error).toBeUndefined();
     await t.d.stopAll();
   });
 
@@ -141,7 +141,7 @@ describe('write verification', () => {
     const t = await boot();
     const id = t.newTask();
     t.write(join(t.root, 'out/x.json'), 'c1', 'deny', 'denied');
-    const res = JSON.parse(t.d.dagCompleteTask('alpha', 'boss', id, 'done'));
+    const res = JSON.parse(await t.d.dagCompleteTask('alpha', 'boss', id, 'done'));
     expect(res.error ?? '').not.toContain('x.json');
     await t.d.stopAll();
   });
@@ -151,7 +151,7 @@ describe('write verification', () => {
     const id = t.newTask();
     t.write(join(t.root, 'out/x.json'), 'c1', 'deny', 'denied');
     expect(t.running.writeLedger).toBeUndefined();
-    expect(t.done(id).error).toBeUndefined();
+    expect((await t.done(id)).error).toBeUndefined();
     await t.d.stopAll();
   });
 });

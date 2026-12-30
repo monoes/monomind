@@ -237,6 +237,7 @@ async function finishStop(
   for (const held of org.pendingDispatch?.values() ?? []) clearTimeout(held.timer);
   org.pendingDispatch?.clear();
   for (const a of org.agents.values()) a.mailbox.close();
+  org.stopAbort?.abort();
   // Closing the mailbox stops new work being handed to a session, but does
   // NOT cancel a turn already in flight (e.g. mid provider call) — that
   // session can keep running, and eventually crash/finish, well past this

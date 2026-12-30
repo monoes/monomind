@@ -66,20 +66,20 @@ describe('notify_task_creator', () => {
     expect(child.createdBy).toBe('boss');
   });
 
-  it('is off by default: the creator hears nothing', () => {
+  it('is off by default: the creator hears nothing', async () => {
     const { daemon, boxes, drain } = setup({});
     const t = JSON.parse(dagCreateTask(daemon, 'o', 'boss', 'build', 'dev', []));
     vi.advanceTimersByTime(DISPATCH_COALESCE_MS + 1);
     drain(boxes.dev);
-    dagCompleteTask(daemon, 'o', 'dev', t.id, 'shipped it');
+    await dagCompleteTask(daemon, 'o', 'dev', t.id, 'shipped it');
     vi.advanceTimersByTime(DISPATCH_COALESCE_MS + 1);
     expect(drain(boxes.boss)).toEqual([]);
   });
 
-  it('when on, sends the creator one tagged notice with the result and evidence', () => {
+  it('when on, sends the creator one tagged notice with the result and evidence', async () => {
     const { daemon, boxes, drain } = setup({ notify_task_creator: true });
     const t = JSON.parse(dagCreateTask(daemon, 'o', 'boss', 'build', 'dev', []));
-    dagCompleteTask(daemon, 'o', 'dev', t.id, 'shipped it', {
+    await dagCompleteTask(daemon, 'o', 'dev', t.id, 'shipped it', {
       headSha: 'abc1234',
       checks: [{ command: 'npm test', exitCode: 0 }],
     });
@@ -92,12 +92,12 @@ describe('notify_task_creator', () => {
     expect(got[0]).toContain('npm test → exit 0');
   });
 
-  it('does not notify a creator who closed the task itself', () => {
+  it('does not notify a creator who closed the task itself', async () => {
     const { daemon, boxes, drain } = setup({ notify_task_creator: true });
     const t = JSON.parse(dagCreateTask(daemon, 'o', 'boss', 'self', 'boss', []));
     vi.advanceTimersByTime(DISPATCH_COALESCE_MS + 1);
     drain(boxes.boss);
-    dagCompleteTask(daemon, 'o', 'boss', t.id, 'done');
+    await dagCompleteTask(daemon, 'o', 'boss', t.id, 'done');
     vi.advanceTimersByTime(DISPATCH_COALESCE_MS + 1);
     expect(drain(boxes.boss)).toEqual([]);
   });

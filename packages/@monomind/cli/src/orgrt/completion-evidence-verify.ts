@@ -17,7 +17,7 @@
  * writable, and the redirection check stops mistakes, not a nested shell.
  */
 
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import {
   closeSync,
   fstatSync,
@@ -37,7 +37,7 @@ import { expectedExit } from './completion-gate.js';
 import { redactSecrets } from './policy-secrets.js';
 
 export const DEFAULT_EVIDENCE_VERIFY_TIMEOUT_MS = 30_000;
-/** All checks of one close together: the re-run blocks the daemon. */
+/** All checks of one close together. */
 const TOTAL_TIMEOUT_MS = 120_000;
 const DEFAULT_MAX_OUTPUT_CHARS = 1_000;
 
@@ -45,12 +45,13 @@ export interface EvidenceCommandRunResult {
   exitCode: number;
   output: string;
   timedOut?: boolean;
+  aborted?: boolean;
 }
 
 export type EvidenceCommandRunner = (
   command: string,
-  opts: { cwd: string; timeoutMs: number; env?: NodeJS.ProcessEnv },
-) => EvidenceCommandRunResult;
+  opts: { cwd: string; timeoutMs: number; env?: NodeJS.ProcessEnv; signal?: AbortSignal },
+) => EvidenceCommandRunResult | Promise<EvidenceCommandRunResult>;
 
 export interface VerifyEvidenceOptions {
   timeoutMs?: number;
@@ -62,6 +63,8 @@ export interface VerifyEvidenceOptions {
   blocked?: (command: string) => string | undefined;
   /** Injectable command runner for unit testing. */
   runner?: EvidenceCommandRunner;
+  /** Aborts any in-flight verification command (e.g. on org stop). */
+  signal?: AbortSignal;
 }
 
 export interface VerifiedCheckResult {
@@ -71,6 +74,7 @@ export interface VerifiedCheckResult {
   actualExit: number;
   passed: boolean;
   timedOut: boolean;
+  aborted?: boolean;
   output: string;
 }
 
@@ -78,6 +82,7 @@ export interface EvidenceVerifyResult {
   ok: boolean;
   refusal: string | null;
   results: VerifiedCheckResult[];
+  aborted?: boolean;
 }
 
 /** Keeps the end, where test runners print what failed. */
@@ -115,10 +120,20 @@ export function outsideRedirect(command: string, cwd: string): string | undefine
   return undefined;
 }
 
+function killProcessGroup(pid: number | undefined, win: boolean): void {
+  if (!pid) return;
+  try {
+    process.kill(win ? pid : -pid, 'SIGKILL');
+  } catch {
+    /* nothing left in the group */
+  }
+}
+
 function defaultRunner(mask: string[]): EvidenceCommandRunner {
   // bwrap: take the command's whole process tree down with it.
   const args = isSeatbeltMask(mask) || isWinMask(mask) ? mask : ['--die-with-parent', ...mask];
-  return (command, { cwd, timeoutMs, env }) => {
+  return (command, { cwd, timeoutMs, env, signal }) => {
+    if (signal?.aborted) return Promise.resolve({ exitCode: 130, output: '', aborted: true });
     const win = process.platform === 'win32';
     const [bin, argv] = maskedCommand(
       args,
@@ -126,42 +141,102 @@ function defaultRunner(mask: string[]): EvidenceCommandRunner {
       win ? ['/d', '/s', '/c', command] : ['-c', command],
     );
     // Output goes to a file: a pipe held open by a grandchild would outlast
-    // the timeout, and a noisy suite would overflow spawnSync's buffer.
+    // the timeout, and a noisy suite would overflow an in-memory buffer.
     const dir = mkdtempSync(join(tmpdir(), 'orgrt-evidence-'));
     const file = join(dir, 'output');
     const fd = openSync(file, 'w+');
-    try {
-      const options = {
-        cwd,
-        timeout: timeoutMs,
-        killSignal: 'SIGKILL' as const,
-        stdio: ['ignore', fd, fd] as ['ignore', number, number],
-        env,
-        // Its own process group, so what it leaves running can be killed.
-        detached: !win,
-      };
-      const res = spawnSync(bin, argv, options);
-      if (!win && res.pid) {
+    return new Promise<EvidenceCommandRunResult>((resolveResult) => {
+      let settled = false;
+      let timedOut = false;
+      let aborted = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let grace: ReturnType<typeof setTimeout> | undefined;
+      let child: ReturnType<typeof spawn> | undefined;
+
+      const finish = (status: number | null, err?: Error): void => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        if (grace) clearTimeout(grace);
+        signal?.removeEventListener('abort', onAbort);
+        killProcessGroup(child?.pid, win);
+        let output = '';
         try {
-          process.kill(-res.pid, 'SIGKILL');
+          const size = fstatSync(fd).size;
+          const tail = Buffer.alloc(Math.min(size, 64 * 1024));
+          readSync(fd, tail, 0, tail.length, size - tail.length);
+          output = tail.toString('utf8');
         } catch {
-          /* nothing left in the group */
+          /* best-effort tail read */
+        } finally {
+          try {
+            closeSync(fd);
+          } catch {
+            /* ignore */
+          }
+          try {
+            unlinkSync(file);
+          } catch {
+            /* ignore */
+          }
+          try {
+            rmdirSync(dir);
+          } catch {
+            /* ignore */
+          }
         }
-      }
-      const timedOut = (res.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT';
-      const size = fstatSync(fd).size;
-      const tail = Buffer.alloc(Math.min(size, 64 * 1024));
-      readSync(fd, tail, 0, tail.length, size - tail.length);
-      return {
-        exitCode: timedOut ? 124 : (res.status ?? 1),
-        output: tail.toString('utf8'),
-        timedOut,
+        if (!output && err && !timedOut && !aborted) output = err.message;
+        resolveResult({
+          exitCode: aborted ? 130 : timedOut ? 124 : (status ?? 1),
+          output,
+          ...(timedOut ? { timedOut: true } : {}),
+          ...(aborted ? { aborted: true } : {}),
+        });
       };
-    } finally {
-      closeSync(fd);
-      unlinkSync(file);
-      rmdirSync(dir);
-    }
+
+      const forceFinishAfterKill = (): void => {
+        killProcessGroup(child?.pid, win);
+        if (!grace) {
+          grace = setTimeout(() => finish(null), 200);
+          grace.unref?.();
+        }
+      };
+
+      const onAbort = (): void => {
+        aborted = true;
+        forceFinishAfterKill();
+      };
+
+      try {
+        child = spawn(bin, argv, {
+          cwd,
+          stdio: ['ignore', fd, fd],
+          env,
+          // Its own process group, so what it leaves running can be killed.
+          detached: !win,
+        });
+      } catch (err) {
+        finish(null, err instanceof Error ? err : new Error(String(err)));
+        return;
+      }
+
+      if (signal) {
+        if (signal.aborted) {
+          onAbort();
+          return;
+        }
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+
+      timer = setTimeout(() => {
+        timedOut = true;
+        forceFinishAfterKill();
+      }, Math.max(0, timeoutMs));
+      timer.unref?.();
+
+      child.once('error', (err) => finish(null, err));
+      child.once('close', (code) => finish(code));
+    });
   };
 }
 
@@ -173,10 +248,11 @@ function formatFailure(r: VerifiedCheckResult, cwd: string, timeoutMs: number): 
   return `  $ ${r.command}\n  claimed exit ${r.claimedExit} (expected ${r.expectedExit}), daemon re-run in ${cwd} got exit ${r.actualExit}${outLine}`;
 }
 
-const refuse = (why: string): EvidenceVerifyResult => ({
+const refuse = (why: string, aborted = false): EvidenceVerifyResult => ({
   ok: false,
   refusal: `org_task_done refused (run_config.completion_evidence_verify): ${why}`,
   results: [],
+  ...(aborted ? { aborted: true } : {}),
 });
 
 /**
@@ -184,11 +260,11 @@ const refuse = (why: string): EvidenceVerifyResult => ({
  * worktree) and verify its exit code matches both the role's claimed
  * `exitCode` and `expectedExit(check)`.
  */
-export function verifyTaskEvidenceCommands(
+export async function verifyTaskEvidenceCommands(
   evidence: TaskEvidence,
   cwd: string,
   opts: VerifyEvidenceOptions = {},
-): EvidenceVerifyResult {
+): Promise<EvidenceVerifyResult> {
   const timeoutMs = opts.timeoutMs ?? DEFAULT_EVIDENCE_VERIFY_TIMEOUT_MS;
   const maxOutputChars = opts.maxOutputChars ?? DEFAULT_MAX_OUTPUT_CHARS;
   if (!opts.runner && !opts.mask?.length)
@@ -210,12 +286,23 @@ export function verifyTaskEvidenceCommands(
   const failures: VerifiedCheckResult[] = [];
 
   for (const check of evidence.checks as EvidenceCheck[]) {
+    if (opts.signal?.aborted) {
+      return refuse('evidence verification aborted because the org is stopping.', true);
+    }
     const exp = expectedExit(check);
     const left = deadline - Date.now();
     const out =
       left > 0
-        ? run(check.command, { cwd, timeoutMs: Math.min(timeoutMs, left), env })
+        ? await run(check.command, {
+            cwd,
+            timeoutMs: Math.min(timeoutMs, left),
+            env,
+            signal: opts.signal,
+          })
         : { exitCode: 124, output: '', timedOut: true };
+    if (out.aborted || opts.signal?.aborted) {
+      return refuse('evidence verification aborted because the org is stopping.', true);
+    }
     const timedOut = out.timedOut === true;
     const passed = !timedOut && out.exitCode === check.exitCode && out.exitCode === exp;
     const entry: VerifiedCheckResult = {

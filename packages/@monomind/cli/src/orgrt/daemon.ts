@@ -351,7 +351,7 @@ export class OrgDaemon {
     return decisionOps.dagCreateTask(this, ...args);
   }
   /** @internal */
-  dagCompleteTask(...args: DaemonArgs<typeof decisionOps.dagCompleteTask>): string {
+  dagCompleteTask(...args: DaemonArgs<typeof decisionOps.dagCompleteTask>): Promise<string> {
     return decisionOps.dagCompleteTask(this, ...args);
   }
   /** ADR-O001 D6 — see decisions.ts's dagRequestReview. */
