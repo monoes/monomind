@@ -76,7 +76,7 @@ Switches, all read when the server starts:
 | `MONOMIND_MCP_READ_ONLY=1` | Advertises only read-only tools (`annotations.readOnlyHint === true`) and blocks mutating `tools/call` requests; also available as `--read-only` on `monomind mcp start`. |
 | `MONOMIND_MCP_QUERY_SCRIPT=1` | Registers the opt-in read-only `monomind_query_script` tool (also enabled by including `query-script` or `codemode` in `MONOMIND_MCP_TOOLSETS`), which runs a short JS query snippet in a disposable child process (no fs/network access, empty env, 2 s timeout, 4 KB output cap) with typed read-only helpers over Monograph, Second Brain, and Memory KG. |
 
-Tools carry MCP annotations (`readOnlyHint`, etc.), key graph and query tools declare `outputSchema` and return `structuredContent` alongside text, and interactive confirmation prompts use capability-gated MCP elicitation when the connected client advertises support.
+Tools carry MCP annotations (`readOnlyHint`, etc.), key graph and query tools declare `outputSchema` and return `structuredContent` alongside text, and interactive confirmation prompts use capability-gated MCP elicitation when the connected client advertises support. The stdio server also sends concise `instructions` in `initialize` and `server/discover` results, forwards tool `_meta` in `tools/list`, and marks `monograph_brief`, `monograph_impact`, and `pick` with `anthropic/alwaysLoad`.
 
 ### Token cost by profile
 

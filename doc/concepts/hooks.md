@@ -79,10 +79,10 @@ Claude Code reads a hook's `timeout` in seconds. Generated settings used to writ
 
 ### `PreToolUse(Bash)` → `pre-bash`
 
-Safety validation in `handlers/gates-handler.cjs` — blocks dangerous patterns (the built-in table, unless `.monomind/guidance/active-gates.json` overrides it):
-- recursive `rm` (`-rf`, `-r`, `--recursive --force`, any target), `DROP DATABASE/TABLE/SCHEMA/INDEX`, `TRUNCATE TABLE`, `DELETE FROM`, `ALTER TABLE … DROP`, `git push --force`, `git reset --hard`, `git clean -f`, `format X:`, `del /s`, `kubectl`/`helm delete --all|namespace`
-- the monofence threat scan blocks a flagged command when that command pipes network content into a shell; other findings are reported as warnings
-- Writes `{"decision": "block", "reason": …}` to stderr and exits with code 2
+Safety validation in `handlers/gates-handler.cjs` — guards dangerous patterns (the built-in table, unless `.monomind/guidance/active-gates.json` overrides it):
+- **Hard-blocked (exit code 2, `{"decision": "block", "reason": …}` on stderr):** high-risk recursive `rm` targeting `/`, `~`, shell variables, `.git`, or paths outside the project working directory; `DROP DATABASE/TABLE/SCHEMA/INDEX`, `TRUNCATE TABLE`, `DELETE FROM`, `ALTER TABLE … DROP`; `format X:`, `del /s`, `kubectl`/`helm delete --all|namespace`.
+- **Interactive Claude Code confirmation (`permissionDecision: "ask"`):** in interactive Claude Code sessions (`MONOMIND_HOOK_HOST=claude`), recoverable commands — plain recursive `rm` inside the project working directory, `git reset --hard`, `git clean -f`, and `git push --force` — prompt for confirmation instead of hard-blocking, while plain `git push --force-with-lease` and `--force-if-includes` are allowed. Headless runs, org roles, `agent exec`, other hosts, and custom `active-gates.json` overrides still hard-block with exit code 2.
+- The monofence threat scan blocks a flagged command when that command pipes network content into a shell; other findings are reported as warnings.
 
 It also runs the graph gate (`pre-search` does the same for `Grep`/`Glob`). The gate never blocks. The first source-code grep, rg or find of a session, when the monograph graph is fresh and non-empty and no monograph tool has been called yet, gets a one-time reminder to try `monograph_query`/`monograph_suggest`, delivered as PreToolUse `additionalContext`. Piped greps (`… | grep x`) and searches over dependencies, build output, logs, docs/data files or paths outside the project get no reminder.
 
