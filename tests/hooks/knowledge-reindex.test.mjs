@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -313,7 +313,7 @@ describe('when the session-start reindex runs', () => {
     expect(fs.existsSync(missingFile)).toBe(false);
   });
 
-  it('does not scan named paths against present records (stays fast at 2667 records and 300 named paths)', () => {
+  it('does not scan named paths against present records (linear work at 2667 records and 300 named paths)', () => {
     const dir = path.join(root, 'other');
     fs.mkdirSync(dir, { recursive: true });
     const records = [];
@@ -341,10 +341,30 @@ describe('when the session-start reindex runs', () => {
     }
     write('.monomind/knowledge/named-paths.jsonl', `${namedLines.join('\n')}\n`);
 
-    const t0 = performance.now();
-    expect(starts()).toBe(false);
-    const elapsed = performance.now() - t0;
-    expect(elapsed).toBeLessThan(100);
+    const docIgnore = require(path.join(helpers, 'utils/doc-ignore.cjs'));
+    const cjsPath = require('node:path');
+    const namedSpy = vi.spyOn(docIgnore, 'namedPaths');
+    const resolveSpy = vi.spyOn(cjsPath, 'resolve');
+    try {
+      // With all 2667 records present, hasOtherMissing exits immediately without
+      // reading namedPaths (only knowledgeIngestCommand calls ignore.namedPaths)
+      // or scanning 2667 x 300 = 800,100 pairs via path.resolve.
+      expect(starts()).toBe(false);
+      expect(namedSpy).toHaveBeenCalledTimes(1);
+      expect(resolveSpy.mock.calls.length).toBeLessThan(20_000);
+
+      // With one missing record outside docs/, hasOtherMissing pre-resolves the
+      // 300 named paths once (O(records + namedPaths), not O(records * namedPaths)).
+      namedSpy.mockClear();
+      resolveSpy.mockClear();
+      fs.unlinkSync(path.join(dir, 'f0.md'));
+      expect(starts()).toBe(true);
+      expect(namedSpy).toHaveBeenCalledTimes(2);
+      expect(resolveSpy.mock.calls.length).toBeLessThan(20_000);
+    } finally {
+      namedSpy.mockRestore();
+      resolveSpy.mockRestore();
+    }
   });
 
   it('runs when docs/ itself is gone', () => {
