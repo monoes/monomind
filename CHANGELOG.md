@@ -4,6 +4,8 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+## [2.38.0] — 2026-12-31
+
 ### Changed
 
 - The dashboard and Monograph HTML graph views now ship `vis-network` 9.1.9, `sigma` 2.4.0, `graphology` 0.25.4, and `gsap` 3.15.1 inside the package (inlined or served locally) with no CDN scripts (the exported graph page still links its web fonts), and escape `<` as `\u003c` in embedded graph JSON.
