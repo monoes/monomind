@@ -90,7 +90,7 @@ describe('monograph_serve in a linked git worktree', () => {
         content: Array<{ text?: string }>;
       };
       const message = result.content[0]?.text ?? '';
-      const urlMatch = /http:\/\/localhost:\d+\/\?[^\s]+/.exec(message);
+      const urlMatch = /http:\/\/127\.0\.0\.1:\d+\/\?[^\s]+/.exec(message);
       expect(urlMatch).not.toBeNull();
       const parsedUrl = new URL(urlMatch![0]);
       const token = parsedUrl.searchParams.get('token') ?? '';

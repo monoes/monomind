@@ -70,7 +70,8 @@ const FIXTURE_FILE_SHAS: Record<string, string> = {
 };
 // Pin of the wide net (the sha of the fixture text).
 // re-pin (was ae46775e...): the observer of the three Phase 3 orgs is in section `watch`
-const FIXTURE_SHA = '7b6da44974e23a77b1cc01646b42b7b88e85b0388e9505a06f5d77f872f0faab';
+// Recaptured: org_learn is offered to the coordinator only, so other roles' tool lists changed.
+const FIXTURE_SHA = '100dda6a75b5a6263fdb2c887bfa84afa1a0eae36a7dfaaa9519e424fb998c25';
 
 // The same fixture org as documents-wiring.test.ts: the session options a role is given, as a plain object.
 const def = {
