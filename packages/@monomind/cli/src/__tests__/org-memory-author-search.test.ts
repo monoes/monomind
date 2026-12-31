@@ -204,7 +204,7 @@ describe('org memory search graph cap, text indentation, JSON empty context, and
       })),
     ];
 
-    await learnOrgKnowledge(daemon, 'alpha', 'r1', { nodes, edges }, 'researcher');
+    await learnOrgKnowledge(daemon, 'alpha', 'r1', { nodes, edges }, 'boss');
 
     // memory_kg_search must return all 7 authored edges without cutting at 1024 chars
     const mcpRes = (await memoryKgSearch.handler({
@@ -214,7 +214,9 @@ describe('org memory search graph cap, text indentation, JSON empty context, and
     })) as Record<string, any>;
     expect(mcpRes.success).toBe(true);
     const mcpContext = String(mcpRes.context);
-    expect(mcpContext).toMatch(/^Written by role: researcher\n<knowledge-data id="/);
+    expect(mcpContext).toMatch(
+      /^Written by role: boss \(coordinator, git: read\)\n<knowledge-data id="/,
+    );
     for (let i = 1; i <= 7; i++) {
       expect(mcpContext).toContain(`END-${i}`);
     }
@@ -295,7 +297,7 @@ describe('org memory search graph cap, text indentation, JSON empty context, and
 
     const lines = logged.join('\n').split('\n');
     expect(lines.length).toBe(4);
-    expect(lines[0]).toMatch(/^\[0\.90\] mem-\d+ \(by role: intern\): zebra note$/);
+    expect(lines[0]).toMatch(/^\[0\.90\] mem-\d+ \(by role: intern \(git: read\)\): zebra note$/);
     expect(lines[1]).toBe('  [0.99] mem-1 (by role: boss): zebra ship');
     expect(lines[2]).toBe('  [0.98] mem-2 (by role: boss): crlf');
     expect(lines[3]).toBe('  [0.97] mem-3: cr');

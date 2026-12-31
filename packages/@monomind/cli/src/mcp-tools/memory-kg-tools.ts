@@ -388,7 +388,7 @@ export const memoryKgIngest: MCPTool = {
 /** The `org` read parameter of memory_kg_search and memory_kg_stats (#904). */
 const orgProperty = { org: { type: 'string', description: 'Org graph to read' } };
 
-type OrgGraph = { org: string; dbPath: string; scope: { org?: string } };
+type OrgGraph = { org: string; dbPath: string; scope: { org?: string }; root: string };
 
 /** Where an org's graph lives, for a read that asked for it by name. Null:
  *  no org was asked for. Never creates the store. */
@@ -408,7 +408,7 @@ async function orgGraph(value: unknown): Promise<OrgGraph | { error: string } | 
   const known = existsSync(orgsDir) && listOrgConfigFiles(orgsDir).includes(`${value}.json`);
   if (!known || !existsSync(dbPath) || !(await orgMemoryUsable(root)))
     return { error: `No org memory for org ${value} in this project` };
-  return { org: value, dbPath, scope: orgKgScope(value) };
+  return { org: value, dbPath, scope: orgKgScope(value), root };
 }
 
 export const memoryKgSearch: MCPTool = {
@@ -448,8 +448,11 @@ export const memoryKgSearch: MCPTool = {
         if (params.unverified === true)
           return { success: false, error: 'org and unverified cannot be combined' };
         const found = await kg.kgSearch({ ...search, dbPath: org.dbPath, scope: org.scope });
-        const { formatOrgGraphContext } = await import('../orgrt/org-memory-format.js');
-        return { ...found, context: formatOrgGraphContext(found), org: org.org };
+        const { formatOrgGraphContext, loadOrgDefIfValid } = await import(
+          '../orgrt/org-memory-format.js'
+        );
+        const orgDef = loadOrgDefIfValid(org.root, org.org);
+        return { ...found, context: formatOrgGraphContext(found, orgDef), org: org.org };
       }
       if (params.unverified !== true) return await kg.kgSearch(search);
       const distill = await import('../memory/memory-kg-distill.js');

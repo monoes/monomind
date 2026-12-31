@@ -6,6 +6,7 @@ import { decisionBriefingLines } from './decision-roles.js';
 import { documentGuidance } from './documents/guidance.js';
 import { endpointBriefingLines } from './endpoint-roles.js';
 import { readVerifiedInstructions } from './instructions-file.js';
+import { coordinatorRoleId } from './org-memory-format.js';
 import { expandRolePromptVars, promptVarsFor } from './prompt-vars.js';
 import { isThirdPartyProvider } from './run-model.js';
 import type { SessionOpts } from './session-types.js';
@@ -111,8 +112,10 @@ export function buildRolePrompt(
   /** The run's task text (`org run --task`), when it differs from the goal. Only the coordinator is sent it as a
    *  message; every role gets it here, so a worker does not have to ask for it or dig it out of the bus. */
   runTask?: string,
+  /** Explicit coordinator flag when the daemon selected a specific boss role. */
+  coordinatorOverride?: boolean,
 ): string {
-  const isCoordinator = role.reports_to == null;
+  const isCoordinator = coordinatorOverride ?? role.reports_to == null;
   return [
     `You are agent "${role.id}" (${role.title || role.type}) in the org "${def.name}".`,
     `Org goal: ${def.goal}`,
@@ -151,6 +154,13 @@ export function buildRolePrompt(
 
 /** The system prompt one session of this role is built with. */
 export function rolePromptFor(opts: SessionOpts): string {
+  const selectedBoss = opts.def ? coordinatorRoleId(opts.def) : undefined;
+  const coordinatorOverride =
+    opts.learn !== undefined || opts.onComplete !== undefined
+      ? true
+      : selectedBoss !== undefined
+        ? opts.role.id === selectedBoss
+        : undefined;
   return buildRolePrompt(
     expandRolePromptVars(opts.role, promptVarsFor(opts.orgRoot ?? opts.cwd)),
     (opts.def ?? { name: opts.org, goal: '' }) as OrgDef,
@@ -170,5 +180,6 @@ export function rolePromptFor(opts: SessionOpts): string {
       ? [...endpointBriefingLines(opts.def), ...decisionBriefingLines(opts.def)]
       : undefined,
     opts.runTask,
+    coordinatorOverride,
   );
 }

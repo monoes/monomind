@@ -4,7 +4,9 @@
  * kgStats. Split out of memory-kg.ts, which re-exports the public symbols.
  */
 
-import { bridgeCountEntries } from './memory-bridge.js';
+import { basename, dirname } from 'node:path';
+import { checkOrgKnowledgeWriteRole } from '../orgrt/org-memory-format.js';
+import { bridgeCountEntries, getProjectRoot } from './memory-bridge.js';
 import type { KgExtractionMethod } from './memory-kg-claims.js';
 import { claimFor } from './memory-kg-claims.js';
 import { kgIngest } from './memory-kg-ingest.js';
@@ -53,6 +55,14 @@ export async function kgPromote(options: {
    *  no-op and is refused rather than silently duplicating. */
   from: KgScope;
   dbPath?: string;
+  /** Calling org role id, when invoked on behalf of a role. */
+  role?: string;
+  /** Coordinator role id for `from.org`, when already resolved by the caller. */
+  bossRoleId?: string;
+  /** Project root holding `.monomind/orgs/<from.org>.json`. */
+  orgRoot?: string;
+  /** Environment used to detect an org role process (defaults to process.env). */
+  env?: NodeJS.ProcessEnv;
 }): Promise<KgPromoteResult> {
   const empty = { nodes: 0, edges: 0, rules: 0 };
   if (!options.from?.org?.trim())
@@ -62,6 +72,29 @@ export async function kgPromote(options: {
       promotedAs: '',
       error: 'promotion needs an owning org to promote from',
     };
+
+  const inferredRoot =
+    options.orgRoot ??
+    (options.dbPath &&
+    basename(options.dbPath) === 'org-memory' &&
+    basename(dirname(options.dbPath)) === '.monomind'
+      ? dirname(dirname(options.dbPath))
+      : getProjectRoot());
+  const roleRefusal = checkOrgKnowledgeWriteRole({
+    org: options.from.org.trim(),
+    role: options.role,
+    bossRoleId: options.bossRoleId,
+    root: inferredRoot,
+    env: options.env,
+  });
+  if (roleRefusal) {
+    return {
+      success: false,
+      ...empty,
+      promotedAs: '',
+      error: roleRefusal,
+    };
+  }
 
   const ns = kgNamespaces(options.from);
   const sourceRef = kgQualifyOrigin(options.originRef, options.from);

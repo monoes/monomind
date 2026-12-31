@@ -44,6 +44,14 @@ export const memorySubcommand: Command = {
     const kg = await import('../memory/memory-kg.js');
     const bridge = await import('../memory/memory-bridge.js');
     const { orgKgScope, orgMemoryNamespace } = await import('../orgrt/org-memory.js');
+    const {
+      checkOrgKnowledgeWriteRole,
+      describeRoleCapabilities,
+      formatOrgGraphContext,
+      formatRoleAuthor,
+      loadOrgDefIfValid,
+      lookupEntryAuthor,
+    } = await import('../orgrt/org-memory-format.js');
     // Every KG operation below is scoped to the requested org, so the org
     // name in the output describes what was actually read, not just what
     // was asked for. Reads of the shared store are unchanged.
@@ -53,9 +61,12 @@ export const memorySubcommand: Command = {
     // resolve it the way the runtime writes it (B4), so a configured
     // `memory_namespace` is searched instead of a guessed `org:<name>`.
     const defPath = join(projectOrgsDir(cwd), `${v.name}.json`);
-    const flatNs = existsSync(defPath)
-      ? orgMemoryNamespace(v.name, OrgDefSchema.parse(JSON.parse(readFileSync(defPath, 'utf8'))))
-      : `org:${v.name}`;
+    const orgDef = loadOrgDefIfValid(cwd, v.name);
+    const flatNs = orgDef
+      ? orgMemoryNamespace(v.name, orgDef)
+      : existsSync(defPath)
+        ? orgMemoryNamespace(v.name, OrgDefSchema.parse(JSON.parse(readFileSync(defPath, 'utf8'))))
+        : `org:${v.name}`;
     try {
       if (sub === 'stats') {
         const [stats, glossary, backend] = await Promise.all([
@@ -107,16 +118,19 @@ export const memorySubcommand: Command = {
           }),
           kg.kgSearch({ query: q, dbPath, limit: 8, scope, includeHistory: wantsHistory(ctx) }),
         ]);
-        const { formatOrgGraphContext, lookupEntryAuthor } = await import(
-          '../orgrt/org-memory-format.js'
-        );
         const memResults = await Promise.all(
           (mem?.results ?? []).map(async (r) => {
             const author = await lookupEntryAuthor(bridge, r.key, flatNs, dbPath);
-            return author ? { ...r, author } : r;
+            if (!author) return r;
+            const authorCapabilities = describeRoleCapabilities(orgDef, author);
+            return {
+              ...r,
+              author,
+              ...(authorCapabilities ? { authorCapabilities } : {}),
+            };
           }),
         );
-        const kgContext = formatOrgGraphContext(graph);
+        const kgContext = formatOrgGraphContext(graph, orgDef);
         if (ctx.flags.format === 'json') {
           const payload = {
             v: 1,
@@ -132,7 +146,9 @@ export const memorySubcommand: Command = {
         for (const r of memResults) {
           const by =
             'author' in r && r.author
-              ? ` (by role: ${r.author.replace(/[\r\n]+/g, ' ').trim()})`
+              ? ` (by ${formatRoleAuthor(r.author, orgDef)
+                  .replace(/[\r\n]+/g, ' ')
+                  .trim()})`
               : '';
           const snippet = r.content.slice(0, 160).replace(/\r\n|\r|\n|\u2028|\u2029/g, '\n  ');
           log(output.info(`[${r.score.toFixed(2)}] ${r.key}${by}: ${snippet}`));
@@ -154,6 +170,11 @@ export const memorySubcommand: Command = {
         return { success: true, message: `${rules.length} rules`, data: { rules } };
       }
       if (sub === 'rollback') {
+        const refusal = checkOrgKnowledgeWriteRole({ org: v.name, root: cwd });
+        if (refusal) {
+          log(output.error(refusal));
+          return { success: false, message: refusal };
+        }
         const ref = ctx.args[2];
         if (!ref)
           return {
@@ -177,13 +198,18 @@ export const memorySubcommand: Command = {
         return { success: res.success, message: `rollback ${ref}`, data: res };
       }
       if (sub === 'promote') {
+        const refusal = checkOrgKnowledgeWriteRole({ org: v.name, root: cwd });
+        if (refusal) {
+          log(output.error(refusal));
+          return { success: false, message: refusal };
+        }
         const ref = ctx.args[2];
         if (!ref)
           return {
             success: false,
             message: 'usage: org memory <org> promote <origin-ref> (e.g. run:m4x2)',
           };
-        const res = await kg.kgPromote({ originRef: ref, from: scope, dbPath });
+        const res = await kg.kgPromote({ originRef: ref, from: scope, dbPath, orgRoot: cwd });
         if (ctx.flags.format === 'json') {
           const payload = { v: 1, org: v.name, ref, ...res };
           process.stdout.write(`${JSON.stringify(payload)}\n`);

@@ -330,24 +330,27 @@ export function buildRoleSessionOpts(
       });
       return text;
     },
-    learn: async (
-      r: string,
-      payload: { nodes?: unknown[]; edges?: unknown[]; rules?: unknown[] },
-    ) => {
-      const text = await daemon.learnOrgKnowledge(name, run, payload, r);
-      bus.emit({
-        type: 'status',
-        from: r,
-        reason: 'org-learn',
-        msg: `learn: ${text.slice(0, 120)}`,
-        data: {
-          nodes: payload.nodes?.length ?? 0,
-          edges: payload.edges?.length ?? 0,
-          rules: payload.rules?.length ?? 0,
-        },
-      });
-      return text;
-    },
+    learn:
+      role.id === running.bossRoleId
+        ? async (
+            r: string,
+            payload: { nodes?: unknown[]; edges?: unknown[]; rules?: unknown[] },
+          ) => {
+            const text = await daemon.learnOrgKnowledge(name, run, payload, r);
+            bus.emit({
+              type: 'status',
+              from: r,
+              reason: 'org-learn',
+              msg: `learn: ${text.slice(0, 120)}`,
+              data: {
+                nodes: payload.nodes?.length ?? 0,
+                edges: payload.edges?.length ?? 0,
+                rules: payload.rules?.length ?? 0,
+              },
+            });
+            return text;
+          }
+        : undefined,
     createTask: (
       r: string,
       title: string,

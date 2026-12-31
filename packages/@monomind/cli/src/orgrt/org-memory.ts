@@ -7,7 +7,11 @@ import type { KgScope } from '../memory/memory-kg.js';
 import { cleanStoredString, wrapQuotedBlock } from '../utils/quoted-material.js';
 import { monomindDir } from '../utils/setup-dir.mjs';
 import type { OrgDaemon } from './daemon.js';
-import { formatOrgRecallBlocks, lookupEntryAuthor } from './org-memory-format.js';
+import {
+  checkOrgKnowledgeWriteRole,
+  formatOrgRecallBlocks,
+  lookupEntryAuthor,
+} from './org-memory-format.js';
 import type { RunSummary } from './reporting.js';
 import type { OrgDef } from './types.js';
 
@@ -212,6 +216,7 @@ export async function recallOrgMemory(
       })),
       graph: graphContext ? graph : null,
       ruleHits: ruleHits.map((r, i) => ({ content: r.content, author: ruleAuthors[i] })),
+      def,
     });
     if (quotedBlocks.length) sections.push(quotedBlocks.join('\n\n'));
     if (graph?.truncated)
@@ -284,6 +289,18 @@ export async function learnOrgKnowledge(
   role?: string,
 ): Promise<string> {
   try {
+    const running = daemon.orgs?.get(name);
+    const refusal = checkOrgKnowledgeWriteRole({
+      org: name,
+      role,
+      bossRoleId: running?.bossRoleId,
+      root: daemon.root,
+      requireRole: Boolean(running),
+    });
+    if (refusal) {
+      running?.bus.emit({ type: 'audit', from: role, reason: 'org-learn-refused', msg: refusal });
+      return `org_learn ${refusal}`;
+    }
     if (!(await orgMemoryUsable(daemon.root)))
       return 'org memory is not available in this environment.';
     const kg = await import('../memory/memory-kg.js');
