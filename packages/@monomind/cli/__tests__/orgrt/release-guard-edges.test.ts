@@ -28,7 +28,7 @@ import {
 import { finishOriginDrift } from '../../src/orgrt/release-guard-cleanup.js';
 import { summarizeRun } from '../../src/orgrt/reporting.js';
 import { UNPRICED_RUNTIMES } from '../../src/orgrt/runner-specs.js';
-import type { TaskDag } from '../../src/orgrt/task-dag.js';
+import { TaskDag } from '../../src/orgrt/task-dag.js';
 import { type BusEvent, OrgDefSchema } from '../../src/orgrt/types.js';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '../../../../..');
@@ -384,6 +384,100 @@ describe('origin drift watch edges', () => {
       await bus.seal();
     },
   );
+
+  it('does not stop the run when a PUBLISH task was cancelled after starting, even if no check ran while active', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'release-publish-cancel-started-'));
+    temps.push(dir);
+    const bus = new OrgBus('release', 'run-pcs', dir);
+    const def = OrgDefSchema.parse({
+      name: 'release',
+      goal: 'g',
+      roles: [{ id: 'boss', title: 'Boss', type: 'boss', reports_to: null }],
+    });
+    const stopOrg = vi.fn().mockResolvedValue(undefined);
+    const taskDag = new TaskDag();
+    const pub = taskDag.add('PUBLISH r1 2.38.0', 'boss');
+    taskDag.markRunning(pub.id);
+    taskDag.cancel(pub.id, 'CI failed after push');
+
+    let call = 0;
+    const stop = startOriginDriftWatch(
+      { root: dir, stopOrg } as unknown as OrgDaemon,
+      'release',
+      { def, bus, taskDag } as unknown as RunningOrg,
+      {
+        intervalMs: 10,
+        probe: () => ({ mainSha: String(call++), versionTags: new Set<string>() }),
+      },
+    );
+    await new Promise((r) => setTimeout(r, 60));
+    stop?.();
+    expect(stopOrg).not.toHaveBeenCalled();
+    await bus.seal();
+  });
+
+  it('keeps ignoring origin drift for the rest of the run once PUBLISH was seen active', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'release-publish-latch-'));
+    temps.push(dir);
+    const bus = new OrgBus('release', 'run-pl', dir);
+    const def = OrgDefSchema.parse({
+      name: 'release',
+      goal: 'g',
+      roles: [{ id: 'boss', title: 'Boss', type: 'boss', reports_to: null }],
+    });
+    const stopOrg = vi.fn().mockResolvedValue(undefined);
+    let taskStatus: 'running' | 'cancelled' = 'running';
+    const taskDag = {
+      all: () => [{ id: 't1', title: 'PUBLISH r1 2.38.0', status: taskStatus }],
+    } as unknown as TaskDag;
+
+    let call = 0;
+    const stop = startOriginDriftWatch(
+      { root: dir, stopOrg } as unknown as OrgDaemon,
+      'release',
+      { def, bus, taskDag } as unknown as RunningOrg,
+      {
+        intervalMs: 10,
+        probe: () => ({ mainSha: String(call++), versionTags: new Set<string>() }),
+      },
+    );
+    await new Promise((r) => setTimeout(r, 25));
+    taskStatus = 'cancelled';
+    await new Promise((r) => setTimeout(r, 45));
+    stop?.();
+    expect(stopOrg).not.toHaveBeenCalled();
+    await bus.seal();
+  });
+
+  it('still stops the run when a PUBLISH task was cancelled before it ever started', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'release-publish-cancel-unstarted-'));
+    temps.push(dir);
+    const bus = new OrgBus('release', 'run-pcu', dir);
+    const def = OrgDefSchema.parse({
+      name: 'release',
+      goal: 'g',
+      roles: [{ id: 'boss', title: 'Boss', type: 'boss', reports_to: null }],
+    });
+    const stopOrg = vi.fn().mockResolvedValue(undefined);
+    const taskDag = new TaskDag();
+    const pub = taskDag.add('PUBLISH r1 2.38.0', 'boss');
+    taskDag.cancel(pub.id, 'cancelled before start');
+
+    let call = 0;
+    const stop = startOriginDriftWatch(
+      { root: dir, stopOrg } as unknown as OrgDaemon,
+      'release',
+      { def, bus, taskDag } as unknown as RunningOrg,
+      {
+        intervalMs: 10,
+        probe: () => ({ mainSha: String(call++), versionTags: new Set<string>() }),
+      },
+    );
+    await new Promise((r) => setTimeout(r, 60));
+    stop?.();
+    expect(stopOrg).toHaveBeenCalledWith('release', { closedBy: 'origin-drift' });
+    await bus.seal();
+  });
 });
 
 it('the section budget list of unpriced runners matches the runner specs', () => {

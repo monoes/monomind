@@ -538,16 +538,6 @@ describe('KimiCodeAgentRunner subprocess lifecycle', () => {
     const killSpy = vi.spyOn(process, 'kill');
     try {
       const abort = new AbortController();
-      let onFinally!: () => void;
-      const finallyReached = new Promise<void>((res) => {
-        onFinally = res;
-      });
-      const origRemove = abort.signal.removeEventListener.bind(abort.signal);
-      abort.signal.removeEventListener = ((...a: Parameters<typeof origRemove>) => {
-        origRemove(...a);
-        if (a[0] === 'abort') onFinally();
-      }) as typeof abort.signal.removeEventListener;
-
       const runner = new KimiCodeAgentRunner(bin);
       const gen = runner.run(
         makeRunArgs(bin, tmpDir, {
@@ -561,6 +551,20 @@ describe('KimiCodeAgentRunner subprocess lifecycle', () => {
       await gen.next(); // liveness
       await gen.next(); // 'ready'
       const pending = gen.next();
+
+      // Hook removeEventListener only after detectPromptMode (--help) has
+      // finished, so finallyReached resolves on streamTurn's unsubscribeAbort
+      // rather than execFile's --help cleanup.
+      let onFinally!: () => void;
+      const finallyReached = new Promise<void>((res) => {
+        onFinally = res;
+      });
+      const origRemove = abort.signal.removeEventListener.bind(abort.signal);
+      abort.signal.removeEventListener = ((...a: Parameters<typeof origRemove>) => {
+        origRemove(...a);
+        if (a[0] === 'abort' && abort.signal.aborted) onFinally();
+      }) as typeof abort.signal.removeEventListener;
+
       const countSigterms = () =>
         killSpy.mock.calls.filter(
           ([pid, sig]) => (pid === childPid || pid === -childPid!) && sig === 'SIGTERM',

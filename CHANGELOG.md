@@ -63,6 +63,8 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 - Org resume and coordinator crash restarts restore from checkpoints, preserving the run task and full task DAG metadata, keeping verified human mail origins in memory across coordinator restarts, reviving crashed workers in fresh sessions, and requeuing unassigned running tasks once when falling back to fresh sessions. (344b71ddd, 7524cb76e, dd8776ed3, b6b732fdf, 6bcd5740b, 1089da597)
 - Open human questions from the same role are deduplicated across restarts, and promoting an open non-blocking question to blocking emits the blocking question event and notification. (39afc6f73, 98f73fb07)
 - Org runtime mail delivery no longer blocks inline on capacity waits, closes in-flight MCP provider startups on shutdown, isolates scheduled runs by run identity, validates DAG plans before inserting tasks, and demotes merged `ready` tasks with unmet dependencies to `pending`. (4a22f8f99)
+- `monomind browse` drag-and-drop waits for pending pre-press scroll events to flush before dispatching `mousedown` so pages do not observe a pre-press scroll during the drag.
+- Release org origin-drift watch keeps treating origin changes as the run's own after a started `PUBLISH` task is cancelled, while still stopping on drift if `PUBLISH` was cancelled before starting.
 
 ## [2.37.0] — 2026-12-29
 

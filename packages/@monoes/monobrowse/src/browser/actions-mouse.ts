@@ -223,6 +223,25 @@ async function cancelPressedDrag(client: CdpClient, sessionId: string): Promise<
     .catch(() => undefined);
 }
 
+async function flushPendingScrollEvents(client: CdpClient, sessionId: string): Promise<void> {
+  // scrollIntoView updates scroll offsets synchronously, but browsers dispatch
+  // the corresponding scroll event asynchronously at the next rendering frame.
+  // Flush pending frames before mousePressed so a pre-press scroll cannot be
+  // delivered after mousedown as if the page scrolled during the drag.
+  await client
+    .send(
+      'Runtime.evaluate',
+      {
+        expression:
+          'new Promise((resolve) => { const timer = setTimeout(resolve, 100); requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timer); resolve(); })); })',
+        awaitPromise: true,
+        returnByValue: true,
+      },
+      sessionId,
+    )
+    .catch(() => undefined);
+}
+
 export async function dragAndDrop(
   client: CdpClient,
   sessionId: string,
@@ -281,6 +300,8 @@ export async function dragAndDrop(
       scroll: false,
     }).catch(() => null);
   }
+
+  await flushPendingScrollEvents(client, sessionId);
 
   await client.send(
     'Input.dispatchMouseEvent',

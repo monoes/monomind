@@ -328,13 +328,35 @@ export function startOriginDriftWatch(
   let baseline: OriginSnapshot | null = null;
   let stopped = false;
   let busy = false;
+  let publishStarted = false;
 
-  // Once this org's own PUBLISH task has started, origin changes are ours, also
-  // when it then failed or blocked after pushing.
-  const publishing = (): boolean =>
-    (running.taskDag?.all() ?? []).some(
-      (t) => /\bPUBLISH\b/i.test(t.title) && !['pending', 'ready', 'cancelled'].includes(t.status),
+  const isPublishTask = (t: { title: string }): boolean => /\bPUBLISH\b/i.test(t.title);
+  const unsubDag =
+    typeof running.taskDag?.onTransition === 'function'
+      ? running.taskDag.onTransition((evt) => {
+          if (evt.op === 'markRunning' && evt.taskId) {
+            const task = running.taskDag?.get(evt.taskId);
+            if (task && isPublishTask(task)) publishStarted = true;
+          }
+        })
+      : undefined;
+
+  // Once this org's own PUBLISH task has started, origin changes are ours for
+  // the rest of the run — also when it later failed, blocked, or was cancelled
+  // after starting. A PUBLISH task cancelled before it ever started (no
+  // startedAt) must not switch the guard off.
+  const publishing = (): boolean => {
+    if (publishStarted) return true;
+    const active = (running.taskDag?.all() ?? []).some(
+      (t) =>
+        isPublishTask(t) &&
+        (t.status === 'cancelled'
+          ? t.startedAt !== undefined
+          : !['pending', 'ready'].includes(t.status)),
     );
+    if (active) publishStarted = true;
+    return active;
+  };
 
   const check = async (): Promise<void> => {
     if (stopped || busy || publishing()) return;
@@ -352,6 +374,7 @@ export function startOriginDriftWatch(
 
     stopped = true;
     clearInterval(timer);
+    unsubDag?.();
     const msg = `stopping release org "${name}": ${drift.message} — aborting to avoid colliding with a concurrent release`;
     console.error(`[orgrt] ${msg}`);
     running.bus.emit({
@@ -382,5 +405,6 @@ export function startOriginDriftWatch(
   return () => {
     stopped = true;
     clearInterval(timer);
+    unsubDag?.();
   };
 }
