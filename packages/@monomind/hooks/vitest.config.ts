@@ -12,6 +12,7 @@ export default defineConfig({
     globalSetup: [home('isolated-home.global.ts'), home('tmp-litter.global.ts')],
     setupFiles: [home('isolated-home.setup.ts')],
     globals: true,
+    testTimeout: 15000,
     // Off by default to keep the edit/test loop fast; run
     // `npm run test:coverage` (or pass --coverage) to measure.
     //

@@ -252,6 +252,9 @@ importers:
 
   packages/@monomind/hooks:
     devDependencies:
+      '@monoes/monograph':
+        specifier: workspace:*
+        version: link:../monograph
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
