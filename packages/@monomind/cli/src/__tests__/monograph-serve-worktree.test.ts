@@ -90,15 +90,26 @@ describe('monograph_serve in a linked git worktree', () => {
         content: Array<{ text?: string }>;
       };
       const message = result.content[0]?.text ?? '';
-      const urlMatch = /http:\/\/localhost:\d+/.exec(message);
+      const urlMatch = /http:\/\/localhost:\d+\/\?[^\s]+/.exec(message);
       expect(urlMatch).not.toBeNull();
+      const parsedUrl = new URL(urlMatch![0]);
+      const token = parsedUrl.searchParams.get('token') ?? '';
+      expect(token).toMatch(/^[0-9a-f]{64}$/);
 
       expect(serveCalls).toHaveLength(1);
       expect(serveCalls[0]?.repoRoot && realpathSync(serveCalls[0].repoRoot)).toBe(
         realpathSync(wtDir),
       );
 
-      const res = await fetch(`${urlMatch![0]}/api/file?path=${encodeURIComponent('src/a.ts')}`);
+      const unauth = await fetch(
+        `${parsedUrl.origin}/api/file?path=${encodeURIComponent('src/a.ts')}`,
+      );
+      expect(unauth.status).toBe(401);
+
+      const res = await fetch(
+        `${parsedUrl.origin}/api/file?path=${encodeURIComponent('src/a.ts')}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
       expect(res.status).toBe(200);
       const body = (await res.json()) as { lines: Array<{ number: number; content: string }> };
       expect(body.lines[0]?.content).toBe('export const origin = "worktree";');

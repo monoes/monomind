@@ -13,6 +13,37 @@ export interface ServeResult {
   status: 'started' | 'already_running';
 }
 
+function getBrowserOpenCommand(
+  targetUrl: string,
+  platform: NodeJS.Platform = process.platform,
+): { bin: string; args: string[] } {
+  if (platform === 'win32') {
+    return { bin: 'cmd', args: ['/c', 'start', '', targetUrl] };
+  }
+  if (platform === 'darwin') {
+    return { bin: 'open', args: [targetUrl] };
+  }
+  return { bin: 'xdg-open', args: [targetUrl] };
+}
+
+/**
+ * Open a single-use browser launch URL in the default browser.
+ * Failures to start the browser are ignored so the caller still receives the URL.
+ */
+async function openBrowser(targetUrl: string): Promise<void> {
+  try {
+    const { spawn } = await import('node:child_process');
+    const { bin, args } = getBrowserOpenCommand(targetUrl);
+    const child = spawn(bin, args, { stdio: 'ignore', detached: true, windowsHide: true });
+    child.on?.('error', () => {
+      // Ignore asynchronous browser launch failures
+    });
+    child.unref?.();
+  } catch {
+    // Ignore synchronous browser launch failures
+  }
+}
+
 /**
  * Start the Monograph web UI server.
  * If the server is already running, returns the existing URL.
@@ -21,22 +52,14 @@ export async function serveMonograph(options: ServeOptions): Promise<ServeResult
   const { port = 7374, open = false, db, repoRoot } = options;
 
   if (isServerRunning()) {
-    const url = getActiveUrl() ?? `http://localhost:${port}`;
+    const url = getActiveUrl() ?? `http://127.0.0.1:${port}`;
     return { url, status: 'already_running' };
   }
 
   const handle = await startServer({ port, db, repoRoot });
 
   if (open) {
-    // Use spawn with an argument array to avoid shell injection via URL characters
-    const { spawn } = await import('node:child_process');
-    const [bin, ...args] =
-      process.platform === 'win32'
-        ? ['cmd', '/c', 'start', '', handle.url]
-        : process.platform === 'darwin'
-          ? ['open', handle.url]
-          : ['xdg-open', handle.url];
-    spawn(bin as string, args, { stdio: 'ignore', detached: true }).unref();
+    await openBrowser(handle.createLaunchUrl());
   }
 
   return { url: handle.url, status: 'started' };

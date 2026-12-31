@@ -165,17 +165,23 @@ describe('queryStats', () => {
 describe('server lifecycle', () => {
   it('starts and stops cleanly on port 0', async () => {
     const handle = await startServer({ port: 0, db });
-    expect(handle.url).toMatch(/^http:\/\/localhost:\d+$/);
+    const parsed = new URL(handle.url);
+    expect(parsed.origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    expect(parsed.pathname).toBe('/');
+    expect(parsed.searchParams.get('token')).toBe(handle.token);
+    expect(handle.token).toMatch(/^[0-9a-f]{64}$/);
     await handle.stop();
   });
 
   it('serves /api/stats endpoint', async () => {
     const handle = await startServer({ port: 0, db });
     try {
-      const url = handle.url;
-      const res = await fetch(`${url}/api/stats`);
+      const origin = new URL(handle.url).origin;
+      const res = await fetch(`${origin}/api/stats`, {
+        headers: { Authorization: `Bearer ${handle.token}` },
+      });
       expect(res.ok).toBe(true);
-      const json = await res.json() as { nodeCount: number };
+      const json = (await res.json()) as { nodeCount: number };
       expect(typeof json.nodeCount).toBe('number');
     } finally {
       await handle.stop();
@@ -185,9 +191,12 @@ describe('server lifecycle', () => {
   it('serves /api/graph endpoint', async () => {
     const handle = await startServer({ port: 0, db });
     try {
-      const res = await fetch(`${handle.url}/api/graph`);
+      const origin = new URL(handle.url).origin;
+      const res = await fetch(`${origin}/api/graph`, {
+        headers: { Authorization: `Bearer ${handle.token}` },
+      });
       expect(res.ok).toBe(true);
-      const json = await res.json() as { nodes: unknown[]; edges: unknown[]; communities: unknown };
+      const json = (await res.json()) as { nodes: unknown[]; edges: unknown[]; communities: unknown };
       expect(Array.isArray(json.nodes)).toBe(true);
       expect(Array.isArray(json.edges)).toBe(true);
     } finally {
@@ -198,9 +207,12 @@ describe('server lifecycle', () => {
   it('serves /api/search?q=build returns ≥1 result', async () => {
     const handle = await startServer({ port: 0, db });
     try {
-      const res = await fetch(`${handle.url}/api/search?q=build`);
+      const origin = new URL(handle.url).origin;
+      const res = await fetch(`${origin}/api/search?q=build`, {
+        headers: { Authorization: `Bearer ${handle.token}` },
+      });
       expect(res.ok).toBe(true);
-      const json = await res.json() as unknown[];
+      const json = (await res.json()) as unknown[];
       expect(Array.isArray(json)).toBe(true);
       expect(json.length).toBeGreaterThanOrEqual(1);
     } finally {

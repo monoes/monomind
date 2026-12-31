@@ -56,7 +56,10 @@ describe('GET /api/file repository containment', () => {
   let siblingFile: string;
   let db: ReturnType<typeof openDb>;
   let baseUrl: string;
+  let authHeaders: Record<string, string>;
   let stopServer: () => Promise<void>;
+
+  const authFetch = (path: string) => fetch(`${baseUrl}${path}`, { headers: authHeaders });
 
   beforeAll(async () => {
     baseDir = mkdtempSync(join(tmpdir(), 'api-file-route-'));
@@ -119,7 +122,8 @@ describe('GET /api/file repository containment', () => {
     }
 
     const handle = await startServer({ port: 0, db });
-    baseUrl = handle.url;
+    baseUrl = new URL(handle.url).origin;
+    authHeaders = { Authorization: `Bearer ${handle.token}` };
     stopServer = handle.stop;
   });
 
@@ -130,20 +134,20 @@ describe('GET /api/file repository containment', () => {
   });
 
   it('loads an indexed file inside the repo by relative path', async () => {
-    const res = await fetch(`${baseUrl}/api/file?path=${encodeURIComponent('src/sample.ts')}`);
+    const res = await authFetch(`/api/file?path=${encodeURIComponent('src/sample.ts')}`);
     expect(res.status).toBe(200);
     const body = (await res.json()) as { lines: Array<{ number: number; content: string }> };
     expect(body.lines[0]).toEqual({ number: 1, content: 'export const a = 1;' });
   });
 
   it('loads an indexed file by absolute path and normalized relative path', async () => {
-    const absRes = await fetch(
-      `${baseUrl}/api/file?path=${encodeURIComponent(join(repoDir, 'src', 'sample.ts'))}`,
+    const absRes = await authFetch(
+      `/api/file?path=${encodeURIComponent(join(repoDir, 'src', 'sample.ts'))}`,
     );
     expect(absRes.status).toBe(200);
 
-    const normRes = await fetch(
-      `${baseUrl}/api/file?path=${encodeURIComponent('src/sub/../sample.ts')}&start=2&end=2`,
+    const normRes = await authFetch(
+      `/api/file?path=${encodeURIComponent('src/sub/../sample.ts')}&start=2&end=2`,
     );
     expect(normRes.status).toBe(200);
     const body = (await normRes.json()) as { lines: Array<{ number: number; content: string }> };
@@ -151,37 +155,35 @@ describe('GET /api/file repository containment', () => {
   });
 
   it('loads an indexed file starting with double dots inside the repo', async () => {
-    const res = await fetch(`${baseUrl}/api/file?path=${encodeURIComponent('..dotfile.ts')}`);
+    const res = await authFetch(`/api/file?path=${encodeURIComponent('..dotfile.ts')}`);
     expect(res.status).toBe(200);
   });
 
   it('loads an indexed symlink whose target stays inside the repo', async () => {
-    const res = await fetch(
-      `${baseUrl}/api/file?path=${encodeURIComponent('src/internal-link.ts')}`,
-    );
+    const res = await authFetch(`/api/file?path=${encodeURIComponent('src/internal-link.ts')}`);
     expect(res.status).toBe(200);
   });
 
   it('rejects relative parent traversal outside the repo even if present in nodes', async () => {
-    const res = await fetch(`${baseUrl}/api/file?path=${encodeURIComponent('../outside.txt')}`);
+    const res = await authFetch(`/api/file?path=${encodeURIComponent('../outside.txt')}`);
     expect(res.status).toBe(403);
   });
 
   it('rejects absolute paths outside the repo even if present in nodes', async () => {
-    const res = await fetch(`${baseUrl}/api/file?path=${encodeURIComponent(outsideFile)}`);
+    const res = await authFetch(`/api/file?path=${encodeURIComponent(outsideFile)}`);
     expect(res.status).toBe(403);
   });
 
   it('rejects sibling directory paths that share the repo prefix', async () => {
-    const res = await fetch(
-      `${baseUrl}/api/file?path=${encodeURIComponent('../repo-sibling/sibling.txt')}`,
+    const res = await authFetch(
+      `/api/file?path=${encodeURIComponent('../repo-sibling/sibling.txt')}`,
     );
     expect(res.status).toBe(403);
   });
 
   it('serves indexed symlinked skill and agent files when path has no parent traversal', async () => {
-    const skillRes = await fetch(
-      `${baseUrl}/api/file?path=${encodeURIComponent('.claude/skills/shared/SKILL.md')}`,
+    const skillRes = await authFetch(
+      `/api/file?path=${encodeURIComponent('.claude/skills/shared/SKILL.md')}`,
     );
     expect(skillRes.status).toBe(200);
     const skillBody = (await skillRes.json()) as {
@@ -189,8 +191,8 @@ describe('GET /api/file repository containment', () => {
     };
     expect(skillBody.lines.some((l) => l.content === 'shared skill')).toBe(true);
 
-    const agentRes = await fetch(
-      `${baseUrl}/api/file?path=${encodeURIComponent('.claude/agents/ext/helper.md')}`,
+    const agentRes = await authFetch(
+      `/api/file?path=${encodeURIComponent('.claude/agents/ext/helper.md')}`,
     );
     expect(agentRes.status).toBe(200);
     const agentBody = (await agentRes.json()) as {
@@ -198,76 +200,74 @@ describe('GET /api/file repository containment', () => {
     };
     expect(agentBody.lines.some((l) => l.content === 'shared agent')).toBe(true);
 
-    const absSkillRes = await fetch(
-      `${baseUrl}/api/file?path=${encodeURIComponent(join(repoDir, '.claude', 'skills', 'shared', 'SKILL.md'))}`,
+    const absSkillRes = await authFetch(
+      `/api/file?path=${encodeURIComponent(join(repoDir, '.claude', 'skills', 'shared', 'SKILL.md'))}`,
     );
     expect(absSkillRes.status).toBe(200);
   });
 
   it('does not follow an indexed source file that became a symlink to outside', async () => {
-    const res = await fetch(`${baseUrl}/api/file?path=src/outside-link.ts`);
+    const res = await authFetch('/api/file?path=src/outside-link.ts');
     expect(res.status).toBe(403);
   });
 
   it('rejects symlinked external paths that contain parent traversal segments', async () => {
-    const viaParent = await fetch(
-      `${baseUrl}/api/file?path=${encodeURIComponent('src/sub/../outside-link.ts')}`,
+    const viaParent = await authFetch(
+      `/api/file?path=${encodeURIComponent('src/sub/../outside-link.ts')}`,
     );
     expect(viaParent.status).toBe(403);
 
-    const viaSkillParent = await fetch(
-      `${baseUrl}/api/file?path=${encodeURIComponent('.claude/skills/shared/../shared/SKILL.md')}`,
+    const viaSkillParent = await authFetch(
+      `/api/file?path=${encodeURIComponent('.claude/skills/shared/../shared/SKILL.md')}`,
     );
     expect(viaSkillParent.status).toBe(403);
 
-    const viaDirLinkParent = await fetch(
-      `${baseUrl}/api/file?path=${encodeURIComponent('src/sub/../ext-dir/sibling.txt')}`,
+    const viaDirLinkParent = await authFetch(
+      `/api/file?path=${encodeURIComponent('src/sub/../ext-dir/sibling.txt')}`,
     );
     expect(viaDirLinkParent.status).toBe(403);
   });
 
   it('rejects unindexed symlinks pointing outside the repo even if target is indexed or directory is symlinked', async () => {
-    const unindexedLink = await fetch(
-      `${baseUrl}/api/file?path=${encodeURIComponent('src/unindexed-outside-link.ts')}`,
+    const unindexedLink = await authFetch(
+      `/api/file?path=${encodeURIComponent('src/unindexed-outside-link.ts')}`,
     );
     expect(unindexedLink.status).toBe(403);
 
-    const unindexedInExtDir = await fetch(
-      `${baseUrl}/api/file?path=${encodeURIComponent('src/ext-dir/unindexed-sibling.txt')}`,
+    const unindexedInExtDir = await authFetch(
+      `/api/file?path=${encodeURIComponent('src/ext-dir/unindexed-sibling.txt')}`,
     );
     expect(unindexedInExtDir.status).toBe(403);
 
-    const unindexedSkillFile = await fetch(
-      `${baseUrl}/api/file?path=${encodeURIComponent('.claude/skills/shared/UNINDEXED.md')}`,
+    const unindexedSkillFile = await authFetch(
+      `/api/file?path=${encodeURIComponent('.claude/skills/shared/UNINDEXED.md')}`,
     );
     expect(unindexedSkillFile.status).toBe(403);
 
-    const symlinkedDir = await fetch(
-      `${baseUrl}/api/file?path=${encodeURIComponent('src/ext-dir')}`,
-    );
+    const symlinkedDir = await authFetch(`/api/file?path=${encodeURIComponent('src/ext-dir')}`);
     expect(symlinkedDir.status).toBe(403);
   });
 
   it('rejects unindexed files inside the repo', async () => {
-    const res = await fetch(`${baseUrl}/api/file?path=${encodeURIComponent('src/unindexed.ts')}`);
+    const res = await authFetch(`/api/file?path=${encodeURIComponent('src/unindexed.ts')}`);
     expect(res.status).toBe(403);
   });
 
   it('rejects directory paths', async () => {
-    const res = await fetch(`${baseUrl}/api/file?path=${encodeURIComponent('src')}`);
+    const res = await authFetch(`/api/file?path=${encodeURIComponent('src')}`);
     expect(res.status).toBe(403);
   });
 
   it('returns 404 for an indexed file that no longer exists inside the repo', async () => {
-    const res = await fetch(`${baseUrl}/api/file?path=${encodeURIComponent('src/deleted.ts')}`);
+    const res = await authFetch(`/api/file?path=${encodeURIComponent('src/deleted.ts')}`);
     expect(res.status).toBe(404);
   });
 
   it('returns 403 for a missing unindexed file inside the repo and 400 for null bytes', async () => {
-    const missing = await fetch(`${baseUrl}/api/file?path=${encodeURIComponent('src/nope.ts')}`);
+    const missing = await authFetch(`/api/file?path=${encodeURIComponent('src/nope.ts')}`);
     expect(missing.status).toBe(403);
 
-    const nul = await fetch(`${baseUrl}/api/file?path=${encodeURIComponent('src/sample.ts\0')}`);
+    const nul = await authFetch(`/api/file?path=${encodeURIComponent('src/sample.ts\0')}`);
     expect(nul.status).toBe(400);
   });
 
@@ -291,9 +291,15 @@ describe('GET /api/file repository containment', () => {
     });
     const handle = await startServer({ port: 0, db: standaloneDb, repoRoot: repoDir });
     try {
-      const ok = await fetch(`${handle.url}/api/file?path=${encodeURIComponent('src/sample.ts')}`);
+      const origin = new URL(handle.url).origin;
+      const headers = { Authorization: `Bearer ${handle.token}` };
+      const ok = await fetch(`${origin}/api/file?path=${encodeURIComponent('src/sample.ts')}`, {
+        headers,
+      });
       expect(ok.status).toBe(200);
-      const denied = await fetch(`${handle.url}/api/file?path=${encodeURIComponent(outsideFile)}`);
+      const denied = await fetch(`${origin}/api/file?path=${encodeURIComponent(outsideFile)}`, {
+        headers,
+      });
       expect(denied.status).toBe(403);
     } finally {
       await handle.stop();

@@ -4,6 +4,8 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+- The local Monograph web server (`monograph_serve`) now requires a per-start access token on every route (opening the returned link in a browser signs you in; API clients send `Authorization: Bearer`), and `POST /api/analyze` accepts only the served repository or a folder inside it.
+
 ## [2.38.0] — 2026-12-31
 
 ### Changed

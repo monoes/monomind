@@ -1,8 +1,7 @@
 import { realpathSync, statSync } from 'node:fs';
-import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type Database from 'better-sqlite3';
 import type { Application } from 'express';
-import { monomindDir } from '../setup-dir.js';
 import {
   getServerInfo,
   queryCluster,
@@ -18,6 +17,13 @@ import {
   streamGraph,
 } from './api-queries.js';
 import { globalJobRegistry } from './async-jobs.js';
+import {
+  isInsideRoot,
+  lexicalRepoRelative,
+  resolveAnalyzeTarget,
+  resolveRepoRoot,
+  safeRealpath,
+} from './path-containment.js';
 
 // File-size sweep: query logic and types split into api-queries.ts. This file
 // remains the entry point and re-exports everything that used to live here so
@@ -57,56 +63,6 @@ export {
 export interface ApiRouteOptions {
   /** Root directory of the graphed repository. Inferred from the DB path when omitted. */
   repoRoot?: string;
-}
-
-function safeRealpath(targetPath: string): string {
-  try {
-    return realpathSync(targetPath);
-  } catch {
-    return resolve(targetPath);
-  }
-}
-
-function resolveRepoRoot(db: Database.Database, explicitRoot?: string): string {
-  if (explicitRoot) return resolve(explicitRoot);
-  const dbName = typeof db.name === 'string' ? db.name : '';
-  if (dbName && dbName !== ':memory:') {
-    const dbDir = dirname(resolve(dbName));
-    if (basename(dbDir) === '.monomind') {
-      const setupProject = process.env.MONOMIND_SETUP_PROJECT;
-      if (setupProject && safeRealpath(monomindDir(setupProject)) === safeRealpath(dbDir)) {
-        return resolve(setupProject);
-      }
-      return dirname(dbDir);
-    }
-  }
-  return process.cwd();
-}
-
-function isInsideRoot(root: string, target: string): boolean {
-  const rel = relative(root, target);
-  return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
-}
-
-function hasParentSegment(filePath: string): boolean {
-  return filePath.split(/[\\/]/).includes('..');
-}
-
-function lexicalRepoRelative(
-  filePath: string,
-  resolvedRoot: string,
-  realRoot: string,
-): string | null {
-  if (hasParentSegment(filePath)) return null;
-  if (isAbsolute(filePath)) {
-    const resolved = resolve(filePath);
-    if (isInsideRoot(realRoot, resolved)) return relative(realRoot, resolved);
-    if (isInsideRoot(resolvedRoot, resolved)) return relative(resolvedRoot, resolved);
-    return null;
-  }
-  const resolved = resolve(realRoot, filePath);
-  if (!isInsideRoot(realRoot, resolved)) return null;
-  return relative(realRoot, resolved);
 }
 
 function isTrackedInGraph(
@@ -288,21 +244,26 @@ export function setupApiRoutes(
 
   // Async analyze job API
   app.post('/api/analyze', (req, res) => {
-    const { repoPath, codeOnly, force } = req.body as {
-      repoPath?: string;
-      codeOnly?: boolean;
-      force?: boolean;
+    const body = (req.body ?? {}) as {
+      repoPath?: unknown;
+      codeOnly?: unknown;
+      force?: unknown;
     };
-    if (!repoPath) {
-      res.status(400).json({ error: 'repoPath is required' });
+    const resolved = resolveAnalyzeTarget(repoRoot, body.repoPath);
+    if (!resolved.ok) {
+      res.status(resolved.status).json({ error: resolved.error });
       return;
     }
-    const job = globalJobRegistry.create('analyze', { repoPath });
+    const targetPath = resolved.realTarget;
+    const codeOnly = typeof body.codeOnly === 'boolean' ? body.codeOnly : undefined;
+    const force = typeof body.force === 'boolean' ? body.force : undefined;
+
+    const job = globalJobRegistry.create('analyze', { repoPath: targetPath });
     globalJobRegistry.update(job.id, { status: 'running' });
 
     import('../pipeline/orchestrator.js')
       .then(({ buildAsync }) => {
-        buildAsync(repoPath, {
+        buildAsync(targetPath, {
           codeOnly,
           force,
           onProgress: (p) => {
@@ -316,11 +277,19 @@ export function setupApiRoutes(
             });
           })
           .catch((err) => {
-            globalJobRegistry.update(job.id, { status: 'failed', result: { error: String(err) } });
+            console.error('[api/analyze]', err);
+            globalJobRegistry.update(job.id, {
+              status: 'failed',
+              result: { error: 'Analyze job failed' },
+            });
           });
       })
       .catch((err) => {
-        globalJobRegistry.update(job.id, { status: 'failed', result: { error: String(err) } });
+        console.error('[api/analyze]', err);
+        globalJobRegistry.update(job.id, {
+          status: 'failed',
+          result: { error: 'Analyze job failed' },
+        });
       });
 
     res.status(202).json({ jobId: job.id });
@@ -408,7 +377,8 @@ export function setupApiRoutes(
     try {
       res.json(queryClusters(db));
     } catch (err) {
-      res.status(500).json({ error: String(err) });
+      console.error('[api error]', err);
+      res.status(500).json({ error: 'Internal server error' });
     }
   });
 
@@ -426,7 +396,8 @@ export function setupApiRoutes(
       }
       res.json(result);
     } catch (err) {
-      res.status(500).json({ error: String(err) });
+      console.error('[api error]', err);
+      res.status(500).json({ error: 'Internal server error' });
     }
   });
 
@@ -434,7 +405,8 @@ export function setupApiRoutes(
     try {
       res.json(queryProcessesList(db));
     } catch (err) {
-      res.status(500).json({ error: String(err) });
+      console.error('[api error]', err);
+      res.status(500).json({ error: 'Internal server error' });
     }
   });
 
@@ -452,7 +424,8 @@ export function setupApiRoutes(
       }
       res.json(result);
     } catch (err) {
-      res.status(500).json({ error: String(err) });
+      console.error('[api error]', err);
+      res.status(500).json({ error: 'Internal server error' });
     }
   });
 

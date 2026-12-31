@@ -479,7 +479,7 @@ export const monographWikiBuildTool: MCPTool = {
 export const monographServeTool: MCPTool = {
   name: 'monograph_serve',
   description:
-    'Start a local web UI server for searching and analyzing the knowledge graph. Returns the URL where the web UI is accessible.',
+    'Start a local web UI server for searching and analyzing the knowledge graph. Returns a tokenized URL (opening it in a browser sets a session cookie and redirects to the clean URL; API clients may send Authorization: Bearer).',
   inputSchema: {
     type: 'object',
     properties: {

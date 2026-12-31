@@ -76,7 +76,9 @@ The MCP server lists 4 graph tools by default: `monograph_query`, `monograph_bri
 | `monograph_watch_stop` | `path` | Stop the watcher. |
 | `monograph_doctor` | *(none)* | Platform diagnostics: Node version, SQLite health, node count, disk space. |
 
-The advanced set adds, among others, `monograph_cypher`, `monograph_shortest_path`, `monograph_community`, `monograph_surprises`, `monograph_rename`, `monograph_snapshot`, `monograph_diff`, `monograph_visualize` and the `monograph_group_*` tools.
+The advanced set adds, among others, `monograph_cypher`, `monograph_shortest_path`, `monograph_community`, `monograph_surprises`, `monograph_rename`, `monograph_serve`, `monograph_snapshot`, `monograph_diff`, `monograph_visualize` and the `monograph_group_*` tools.
+
+`monograph_serve` starts the local graph web server on `127.0.0.1` with a random per-start access token carried in the returned URL's `token` query parameter. Opening that URL (or the 60-second single-use `?code=` URL passed to the browser when `open: true`) sets a port-scoped `HttpOnly`, `SameSite=Strict` session cookie and returns a `no-store`, `no-referrer` 200 page that refreshes to the clean URL; API clients can send `Authorization: Bearer <token>`. Every route requires the token and a localhost `Host` header, and `POST /api/analyze` accepts only the served repository root or a subdirectory inside it (after realpath resolution).
 
 For a symbol of a language whose call edges are missing or partial, `monograph_impact` and `monograph_context` end with a note naming the language: "0 callers" there does not mean unused (matrix: `packages/@monomind/monograph/README.md#call-edge-support`).
 
