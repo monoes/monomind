@@ -4,6 +4,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+- `agent exec --attach` on `pi`, `pi-rpc` and `opencode` sends a picture to the model as an image part instead of listing its path, and a model that cannot take images ends the turn with `unsupported` (capability `agent-exec-attach-images`).
 - Org `org_learn`, `kgPromote`, and `org memory promote`/`rollback` are restricted to the coordinator role (or the operator CLI), while `org_remember` stays available to every role and `org_recall`, `org memory search`, and org-scoped `memory_kg_search` display each authoring role's declared capabilities beside its name (including `access: full, git: push` when `policy.access` is `full`).
 - The local Monograph web server (`monograph_serve`) now requires a per-start access token on every route (opening the returned link in a browser signs you in; API clients send `Authorization: Bearer`), and `POST /api/analyze` accepts only the served repository or a folder inside it.
 

@@ -54,8 +54,9 @@ export interface AgentRunArgs {
   /** The mailbox prompt stream (or any async iterable of prompt messages). */
   prompt: AsyncIterable<any>;
   /** rev 32 (agent exec `--attach`): image files for the first prompt
-   *  message. Only CodexAgentRunner reads it (`codex exec --image`, first exec
-   *  only); claude gets them as content blocks in `prompt`, others as paths. */
+   *  message. Read by codex (`codex exec --image`, first exec only), and by
+   *  pi, pi-rpc and opencode (image parts, runner-image-input.ts). claude gets
+   *  them as content blocks in `prompt`, other runtimes as paths. */
   images?: string[];
   systemPrompt: string;
   model?: string;

@@ -166,6 +166,10 @@ export const AGENT_PROTOCOL_MIN_CALLER = '1.0.0';
  *    blocks, codex gets images as `--image`, and every other file or runtime
  *    gets an "Attached files:" block of absolute paths after the prompt
  *    (§3.1, rev 32)
+ *  - `agent-exec-attach-images` — pi, pi-rpc and opencode get an attached
+ *    PNG/JPEG/GIF/WebP as an image part of the first message, not as a path,
+ *    and a model that cannot take images ends the turn with `unsupported`
+ *    (§3.1, rev 39)
  *  - `org-decision-roles` — roles with `kind: "decision"` (a decision-model
  *    provider answers mail; below `decision.threshold`, or when the provider
  *    fails, the mail goes to `fallback_role`) and `autonomy.decider`
@@ -229,6 +233,7 @@ export const AGENT_PROTOCOL_CAPABILITIES = [
   'org-sign-expect-hash',
   'org-sign-review-json',
   'agent-exec-attachments',
+  'agent-exec-attach-images',
   'org-decision-roles',
   'agent-current-models',
   'agent-exec-turn-cost',

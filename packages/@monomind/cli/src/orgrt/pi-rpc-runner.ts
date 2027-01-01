@@ -76,6 +76,7 @@ import { type PiEvent, parsePiEvent, piMessageText, piMessageUsage } from './pi-
 import { PiRunTracker, PiTextStream, PiTurnBudget, piCliArgs } from './pi-runner-state.js';
 import { omitAnthropicManagedKeys } from './provider.js';
 import { withVendorRetries } from './provider-limit.js';
+import { assertPiModelTakesImages, readImageParts } from './runner-image-input.js';
 import {
   buildToolProtocol,
   formatToolResults,
@@ -268,8 +269,53 @@ export class PiRpcAgentRunner implements AgentRunner {
     }, 30_000);
     silenceWatchdog.unref?.();
 
+    // The error for the pseudo-events that end the process, else undefined.
+    const processDeath = (ev: Record<string, unknown>): Error | undefined => {
+      const kind = ev.type as string | undefined;
+      if (
+        kind !== '__closed__' &&
+        kind !== '__error__' &&
+        kind !== '__hang__' &&
+        kind !== '__aborted__'
+      )
+        return undefined;
+      // The ORIGINAL spawn error, so the ENOENT check below still sees its .code.
+      if (kind === '__error__') return ev.error as Error;
+      // pi may print its no-credential error on stderr and exit.
+      const authErr =
+        kind !== '__aborted__' ? piAuthErrorFromText(stderrTail, args.model) : undefined;
+      if (authErr) return authErr;
+      return new Error(
+        kind === '__hang__'
+          ? `PiRpcAgentRunner: pi produced no output within ${STARTUP_GRACE_MS / 1000}s and was killed. ` +
+              'This usually means it is stuck on a prompt headless mode has no way to answer. Run `pi` ' +
+              `once manually in a real terminal in this project to check, then retry.${stderrTail ? `\nstderr: ${stderrTail.slice(-500)}` : ''}`
+          : kind === '__aborted__'
+            ? 'PiRpcAgentRunner: pi turn aborted by the caller; the pi process was killed'
+            : `PiRpcAgentRunner: pi rpc process ended unexpectedly (${kind})` +
+              (stderrTail ? `\nstderr: ${stderrTail.slice(-500)}` : ''),
+      );
+    };
+
+    // Attached pictures, for the first prompt only. Asks pi which model it
+    // will run and refuses one that cannot take them, before any prompt.
+    const firstImages = async (): Promise<PiRpcCommand['images']> => {
+      if (!args.images?.length) return undefined;
+      send({ type: 'get_state' });
+      for (;;) {
+        const ev = await nextEvent();
+        disarmHang();
+        const died = processDeath(ev);
+        if (died) throw died;
+        if (ev.type !== 'response' || ev.command !== 'get_state') continue;
+        assertPiModelTakesImages((ev.data as { model?: unknown } | undefined)?.model);
+        return readImageParts(args.images).map((p) => ({ type: 'image' as const, ...p }));
+      }
+    };
+
     try {
       let first = !args.resume;
+      let imagesSent = false;
       for await (const p of args.prompt) {
         const text = typeof p === 'string' ? p : (p?.message?.content ?? String(p ?? ''));
         let nextMessage = first
@@ -287,8 +333,11 @@ export class PiRpcAgentRunner implements AgentRunner {
 
         turnInFlight = true;
         try {
+          let images = imagesSent ? undefined : await firstImages();
+          imagesSent = true;
           for (;;) {
-            send({ type: 'prompt', message: nextMessage });
+            send({ type: 'prompt', message: nextMessage, ...(images ? { images } : {}) });
+            images = undefined;
             const tracker = new PiRunTracker();
             const textStream = new PiTextStream(streamPartials);
             const endMessages: EndMessage[] = [];
@@ -298,30 +347,8 @@ export class PiRpcAgentRunner implements AgentRunner {
               disarmHang();
               const kind = ev.type as string | undefined;
 
-              if (
-                kind === '__closed__' ||
-                kind === '__error__' ||
-                kind === '__hang__' ||
-                kind === '__aborted__'
-              ) {
-                // Rethrow the ORIGINAL spawn error so the ENOENT check below
-                // still sees its .code.
-                if (kind === '__error__') throw ev.error as Error;
-                // pi may print its no-credential error on stderr and exit.
-                const authErr =
-                  kind !== '__aborted__' ? piAuthErrorFromText(stderrTail, args.model) : undefined;
-                if (authErr) throw authErr;
-                throw new Error(
-                  kind === '__hang__'
-                    ? `PiRpcAgentRunner: pi produced no output within ${STARTUP_GRACE_MS / 1000}s and was killed. ` +
-                        'This usually means it is stuck on a prompt headless mode has no way to answer. Run `pi` ' +
-                        `once manually in a real terminal in this project to check, then retry.${stderrTail ? `\nstderr: ${stderrTail.slice(-500)}` : ''}`
-                    : kind === '__aborted__'
-                      ? 'PiRpcAgentRunner: pi turn aborted by the caller; the pi process was killed'
-                      : `PiRpcAgentRunner: pi rpc process ended unexpectedly (${kind})` +
-                        (stderrTail ? `\nstderr: ${stderrTail.slice(-500)}` : ''),
-                );
-              }
+              const died = processDeath(ev);
+              if (died) throw died;
 
               // A rejected prompt is pi's only answer to it — no session
               // events follow, so waiting would sit on the silence watchdog.

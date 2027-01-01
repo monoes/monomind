@@ -11,6 +11,9 @@
  *    cannot be read), is listed by path in that text.
  *  - codex: images go to `codex exec --image` (AgentRunArgs.images, the
  *    turn's first exec only); other files are listed by path.
+ *  - pi, pi-rpc, opencode: images go to AgentRunArgs.images and from there
+ *    into the first message as image parts (runner-image-input.ts); other
+ *    files are listed by path.
  *  - every other runtime: an "Attached files:" block of absolute paths after
  *    the prompt; the agent opens them with its own file tools.
  * The type comes from the file's first bytes, never its extension. Without
@@ -29,6 +32,8 @@ const CLAUDE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 const CLAUDE_INLINE_MAX_BYTES = 20 * 1024 * 1024;
 
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+/** Runtimes whose runner sends AgentRunArgs.images itself. */
+const IMAGE_ARG_RUNTIMES = new Set(['codex', 'pi', 'pi-rpc', 'opencode']);
 
 /** Parse repeatable `--attach` into absolute paths, or a usage error: each
  *  must be an existing regular file of at most 20 MB, at most 10 files. */
@@ -180,14 +185,14 @@ export function claudeContent(prompt: string, paths: string[]): Record<string, u
 
 /**
  * The turn's single-message prompt stream (the AgentRunArgs.prompt contract)
- * and, for codex, the images it passes natively.
+ * and, for IMAGE_ARG_RUNTIMES, the images the runner passes itself.
  */
 export function execPrompt(opts: { runtime: string; prompt: string; attachments?: string[] }): {
   stream: AsyncIterable<unknown>;
   images?: string[];
 } {
   const paths = opts.attachments ?? [];
-  const images = opts.runtime === 'codex' ? paths.filter(isImageFile) : [];
+  const images = IMAGE_ARG_RUNTIMES.has(opts.runtime) ? paths.filter(isImageFile) : [];
   const content =
     opts.runtime === 'claude' && paths.length > 0
       ? claudeContent(opts.prompt, paths)

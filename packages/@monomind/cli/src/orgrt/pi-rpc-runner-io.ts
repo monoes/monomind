@@ -38,6 +38,7 @@ export interface PiRpcCommand {
   type: string;
   message?: string;
   id?: string;
+  images?: { type: 'image'; data: string; mimeType: string }[];
 }
 
 /** Encode a client→server RPC command as one LF-terminated JSON line. */

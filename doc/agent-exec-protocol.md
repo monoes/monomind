@@ -1,4 +1,4 @@
-# Agent Exec Protocol — v1 (rev 38)
+# Agent Exec Protocol — v1 (rev 39)
 
 - **Status**: Implemented (Phase 0 of the mono-agent delegation plan — see
   `mono-agent:docs/plans/local-agent-monomind-delegation.md`)
@@ -6,6 +6,16 @@
   the Coder mode threat model, the `--access full` guardrails (root refusal, no transitive
   escalation, env hygiene, audit log), what callers own, and residual risks (issue #360).
 - **Revision history**:
+  - rev 39 (2027-01-01): **attached pictures as image parts on pi, pi-rpc and opencode** — new
+    capability `agent-exec-attach-images` (§3.1). A PNG/JPEG/GIF/WebP given with `--attach` is no
+    longer listed by path on these runtimes (the way most OpenRouter models are reached): it goes
+    with the turn's first message as an image part — pi's RPC `prompt.images` (the `pi` runtime
+    uses `--mode rpc` for such a turn), opencode's `file` part with a `data:` URL. Only the
+    attached files are read and no tool or access is added. A model that cannot take images (pi:
+    no `image` in the model's `input`; opencode: no image input in its provider list, or no model
+    to check) ends the turn with `error {code:"unsupported", fatal:true}` before any prompt is
+    sent. Other files are listed as before. A caller that must not let a picture reach a model as
+    a path sends pictures to these runtimes only when the handshake lists the capability.
   - rev 38 (2026-12-26): **`--stdin-cancel`, and `model-blocked`** — new capability
     `exec-stdin-cancel`: `agent exec --stdin-cancel` reads a `cancel` frame from a piped stdin
     without `--tools stdio` (§3.1, §4.3). Without the flag stdin is not read, as before. A model on the block list is refused with
@@ -635,7 +645,7 @@ by swarm management and is NOT reused by this protocol — the installed-only vi
 
 ```
 $ monomind --version --json
-{"v":1,"version":"<x.y.z>","min_caller":"1.0.0","capabilities":["agent-exec","agent-exec-full-access","agent-exec-settings","agent-exec-tool-activity","agent-exec-background-pids","agent-exec-full-access-any","agent-exec-effort","agent-scan","agent-scan-read-only","agent-models","agent-test-json","org-json-v1","org-tool-providers","org-decision-attribution","org-endpoint-roles","org-federation","org-idle-deadline","org-role-full-access","doctor-json","doctor-read-only","doctor-offline","init-json","knowledge-profile-captures","agent-exec-subagent-events","agent-exec-rate-limit-retry","agent-exec-access-read","agent-exec-full-access-tools","agent-exec-sandbox","agent-test-sandbox","agent-exec-sandbox-restricted","agent-exec-sandbox-fallback","agent-exec-cost-null","agent-models-alias-of","org-sign-check","org-sign-expect-hash","org-sign-review-json","agent-exec-attachments","org-decision-roles","agent-current-models","agent-exec-turn-cost","agent-serve","exec-stdin-cancel"]}
+{"v":1,"version":"<x.y.z>","min_caller":"1.0.0","capabilities":["agent-exec","agent-exec-full-access","agent-exec-settings","agent-exec-tool-activity","agent-exec-background-pids","agent-exec-full-access-any","agent-exec-effort","agent-scan","agent-scan-read-only","agent-models","agent-test-json","org-json-v1","org-tool-providers","org-decision-attribution","org-endpoint-roles","org-federation","org-idle-deadline","org-role-full-access","doctor-json","doctor-read-only","doctor-offline","init-json","knowledge-profile-captures","agent-exec-subagent-events","agent-exec-rate-limit-retry","agent-exec-access-read","agent-exec-full-access-tools","agent-exec-sandbox","agent-test-sandbox","agent-exec-sandbox-restricted","agent-exec-sandbox-fallback","agent-exec-cost-null","agent-models-alias-of","org-sign-check","org-sign-expect-hash","org-sign-review-json","agent-exec-attachments","agent-exec-attach-images","org-decision-roles","agent-current-models","agent-exec-turn-cost","agent-serve","exec-stdin-cancel"]}
 ```
 
 Callers MUST handshake before use and fail with an actionable message (install/upgrade hint)
@@ -672,7 +682,7 @@ progress go to stderr. A caller must be able to `JSON.parse` every stdout line.
 | `--prompt <text>` | ✓* | Prompt text (or `--prompt-file`) |
 | `--prompt-file <path>` | ✓* | Prompt from file (large prompts; avoids argv limits) |
 | `--system-file <path>` | | System prompt file (prepended first turn only, runner-dependent — same semantics as orgrt) |
-| `--attach <file>` | | rev 32, capability `agent-exec-attachments`. A file sent with the prompt; repeatable, at most 10 files of at most 20 MB each (missing, not a regular file, too large or too many → usage error, exit 2). The type comes from the first bytes. claude: PNG/JPEG/GIF/WebP as `image` and PDF as `document` content blocks (base64) before the prompt text; any other file, an image over 5 MB or over 8000 px a side (or whose size its header does not give), or files past 20 MB of blocks in all are listed by path in the text. codex: images via `--image` on the turn's first exec; other files listed. Every other runtime: an `Attached files:` block of absolute paths after the prompt |
+| `--attach <file>` | | rev 32, capability `agent-exec-attachments`. A file sent with the prompt; repeatable, at most 10 files of at most 20 MB each (missing, not a regular file, too large or too many → usage error, exit 2). The type comes from the first bytes. claude: PNG/JPEG/GIF/WebP as `image` and PDF as `document` content blocks (base64) before the prompt text; any other file, an image over 5 MB or over 8000 px a side (or whose size its header does not give), or files past 20 MB of blocks in all are listed by path in the text. codex: images via `--image` on the turn's first exec; other files listed. pi, pi-rpc, opencode (**rev 39**, `agent-exec-attach-images`): images as image parts of the first message, `unsupported` when the model cannot take them; other files listed. Every other runtime: an `Attached files:` block of absolute paths after the prompt |
 | `--tools <mode>` | | `none` (default) or `stdio` — enable caller-side tool execution (§4) |
 | `--tools-file <path>` | | Tool definitions as JSON (§4.1); enables native tool wiring where the runner supports it |
 | `--stdin-cancel` | | rev 38, capability `exec-stdin-cancel`. Read a `cancel` frame from a piped stdin without `--tools stdio`, which implies it (§4.3). |
