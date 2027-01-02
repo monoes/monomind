@@ -1,11 +1,12 @@
 // #723 step 6: the monolean A/B. The two arms differ only in the monolean instruction; the
 // runner measures the diff each turn leaves. Offline: only git runs, in a temp dir.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { mkdtempSync } from '../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 // @ts-expect-error plain .mjs helper without type declarations
 import { diffStats, execArgs, filterTasks, summarizeRuns } from './lib.mjs';
 // @ts-expect-error plain .mjs helper without type declarations

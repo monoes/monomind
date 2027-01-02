@@ -133,20 +133,23 @@ async function detectUrl(url, options = {}) {
     throw new Error(`Browser script not found at ${browserScriptPath}`);
   }
 
+  const launchBrowser = options?.launchBrowser
+    || (() => launchDetectionBrowser({ launchArgs: options?.launchArgs, headless: true }));
   const browser = externalBrowser || await profileStepAsync(profile, {
     engine: 'browser',
     phase: 'load',
     ruleId: 'launch-browser',
     target: url,
-  }, () => launchDetectionBrowser({ launchArgs: options?.launchArgs, headless: true }));
-  const page = await profileStepAsync(profile, {
-    engine: 'browser',
-    phase: 'load',
-    ruleId: 'new-page',
-    target: url,
-  }, () => browser.newPage());
+  }, () => launchBrowser());
+  let page = null;
   let results = [];
   try {
+    page = await profileStepAsync(profile, {
+      engine: 'browser',
+      phase: 'load',
+      ruleId: 'new-page',
+      target: url,
+    }, () => browser.newPage());
     await profileStepAsync(profile, {
       engine: 'browser',
       phase: 'load',
@@ -206,12 +209,14 @@ async function detectUrl(url, options = {}) {
     const visualFindings = await runVisualContrastFallback(page, serializedGroups, options, profile, url);
     results.push(...visualFindings);
   } finally {
-    await profileStepAsync(profile, {
-      engine: 'browser',
-      phase: 'load',
-      ruleId: 'close-page',
-      target: url,
-    }, () => page.close().catch(() => {}));
+    if (page) {
+      await profileStepAsync(profile, {
+        engine: 'browser',
+        phase: 'load',
+        ruleId: 'close-page',
+        target: url,
+      }, () => page.close().catch(() => {}));
+    }
     if (!externalBrowser) {
       await profileStepAsync(profile, {
         engine: 'browser',

@@ -312,11 +312,22 @@ async function launchOnFreePort(config: BrowserConfig, port: number): Promise<nu
   // closeBrowser()'s kill fallback depends on.
 
   // A refused or timed-out launch is not tracked under any port, so no
-  // closeBrowser() could ever reach it — stop it rather than leave it
-  // running.
+  // closeBrowser() could ever reach it — stop it (and its detached process
+  // group on POSIX) rather than leave it running.
   const killUntracked = () => {
+    const pid = child.pid;
+    if (typeof pid !== 'number' || !Number.isInteger(pid) || pid <= 1 || pid === process.pid) {
+      return;
+    }
+    if (process.platform !== 'win32') {
+      try {
+        process.kill(-pid, 'SIGKILL');
+      } catch {
+        /* process group already gone */
+      }
+    }
     try {
-      if (child.pid) process.kill(child.pid, 'SIGKILL');
+      process.kill(pid, 'SIGKILL');
     } catch {
       /* already gone */
     }

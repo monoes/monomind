@@ -4,9 +4,10 @@
 // agent behaviour, so a scenario can prove an invariant on every change with
 // no model spend. A script says, per role and mailbox message, which model
 // calls happen, what the turn costs, and whether the process then crashes.
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { mkdtempSync } from '../../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 import { parseMergedMessages } from '../../../../packages/@monomind/cli/src/orgrt/mailbox-merge.js';
 import { setOrgSignatureEnforcement } from '../../../../packages/@monomind/cli/src/orgrt/org-signature-enforcement.js';
 

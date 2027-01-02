@@ -1,5 +1,8 @@
-import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import { findChrome } from '../browser/browser.js';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { closeBrowser, findChrome } from '../browser/browser.js';
 import type { CdpClient } from '../browser/cdp.js';
 import {
   clearConsoleMessages,
@@ -160,9 +163,23 @@ describe.skipIf(!hasLocalChrome())('headless Chrome one-shot vs batch errors', (
     '<!doctype html><script>setTimeout(() => { throw new Error("boom-from-throwing-page"); }, 30);</script><p>hi</p>',
   )}`;
 
+  let prevCwd = '';
+  let testCwd = '';
+
+  beforeAll(() => {
+    prevCwd = process.cwd();
+    testCwd = mkdtempSync(join(tmpdir(), 'monobrowse-oneshot-'));
+    process.chdir(testCwd);
+  });
+
   afterAll(async () => {
     await closeCmd.action!(makeCtx()).catch(() => undefined);
+    if (session.port) {
+      await closeBrowser(session.client, session.port).catch(() => undefined);
+    }
     disconnectSession();
+    if (prevCwd) process.chdir(prevCwd);
+    if (testCwd) rmSync(testCwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
 
   it('one-shot open followed by disconnected errors exits non-zero without printing "No page errors"', async () => {

@@ -231,9 +231,13 @@ describe.skipIf(process.platform === 'win32')(
       );
       await mkdir(join(dir, 'Default'), { recursive: true });
       await writeFile(join(dir, 'Default', 'Preferences'), '{}');
-      const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
-        stdio: 'ignore',
-      });
+      const child = spawn(
+        process.execPath,
+        ['-e', 'setInterval(() => {}, 1000)', '--', `--user-data-dir=${dir}`],
+        {
+          stdio: 'ignore',
+        },
+      );
       children.push(child);
       await new Promise((resolve) => child.once('spawn', resolve));
       const port = await freePort();

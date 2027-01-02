@@ -20,6 +20,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { CHROME_EXECUTABLES } from '../browser/types.js';
+import { sweepTestBrowsers } from './setup/isolated-tmpdir.global.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const CLI = join(here, '..', '..', 'dist', 'src', 'cli.js');
@@ -123,10 +124,8 @@ const dirs: string[] = [];
 afterEach(async () => {
   for (const dir of dirs.splice(0)) {
     // Kill anything still running out of this trial's profile root before the
-    // directory goes away — a leaked Chrome would otherwise outlive the run.
-    await new Promise<void>((resolve) => {
-      execFile('pkill', ['-f', dir], () => resolve());
-    });
+    // directory goes away — a leaked Chrome/Edge would otherwise outlive the run.
+    sweepTestBrowsers(dir);
     // A killed Chrome keeps writing out its profile for a moment; retry the
     // removal instead of failing the test on ENOTEMPTY.
     await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
@@ -166,7 +165,7 @@ async function warmUpChrome(): Promise<void> {
           '--dump-dom',
           'about:blank',
         ],
-        { timeout: 60_000 },
+        { timeout: 60_000, killSignal: 'SIGKILL' },
         () => resolve(),
       );
     });

@@ -4,6 +4,7 @@ import { fetchBrowserWebSocketUrl } from './browser-discovery.js';
 import { launchedPids, launchedUserDataDirs, ownedUserDataDirPorts } from './browser-state.js';
 import { CdpClient, fetchTargets } from './cdp.js';
 import { removeOrgBrowserLeaseForPort } from './org-leases.js';
+import { hasExactUserDataDirArg, readProcessArgs } from './org-leases-proc.js';
 import { removeOwnedProfileDir } from './profile-dir.js';
 import {
   listSessionRecords,
@@ -80,7 +81,8 @@ export async function closeBrowser(client: CdpClient | null, port: number): Prom
   }
 
   let pid = launchedPids.get(port);
-  let profileDir = ownedUserDataDirPorts.has(port) ? launchedUserDataDirs.get(port) : undefined;
+  let userDataDir = launchedUserDataDirs.get(port);
+  let profileDir = ownedUserDataDirPorts.has(port) ? userDataDir : undefined;
   if (pid === undefined) {
     // Fresh process (each CLI invocation is its own node process — see
     // module header) — launchedPids is per-process and empty here even
@@ -89,16 +91,13 @@ export async function closeBrowser(client: CdpClient | null, port: number): Prom
     try {
       const persisted = await loadSessionRecord(port);
       if (persisted?.launched && persisted.pid) {
-        // Bound how far we trust a cross-process PID: if the Chrome we
-        // launched died outside this flow (OOM-killed, host slept, etc.)
-        // without its session record ever being cleared, the OS can recycle
-        // that PID for an unrelated process. There is no cmdline/start-time
-        // check available portably, so a coarse age bound is the practical
-        // guard — a PID persisted more than a day ago is far more likely to
-        // be stale/reused than to still be the same live Chrome.
+        // Bound how far we trust a cross-process PID: in addition to checking
+        // the live process command line for the record's exact --user-data-dir
+        // below, drop records older than a day so stale sessions cannot linger.
         const age = persisted.savedAt !== undefined ? Date.now() - persisted.savedAt : undefined;
         if (age === undefined || age <= PERSISTED_PID_MAX_AGE_MS) {
           pid = persisted.pid;
+          userDataDir = persisted.userDataDir;
           if (persisted.ownsUserDataDir) profileDir = persisted.userDataDir;
         }
       }
@@ -106,34 +105,60 @@ export async function closeBrowser(client: CdpClient | null, port: number): Prom
       // best-effort — fall through to "nothing to kill" below
     }
   }
-  if (pid === undefined) return; // not a process we launched, or too stale to trust — nothing to kill
+  if (pid === undefined || !Number.isInteger(pid) || pid <= 1 || pid === process.pid) return;
   launchedPids.delete(port);
   ownedUserDataDirPorts.delete(port);
 
-  // Liveness-check before every SIGKILL (not just the safety-net path below)
-  // — process.kill(pid, 0) throws ESRCH if the PID is no longer running,
-  // which also catches the case where the PID has already been recycled by
-  // an unrelated process that happens to have exited too.
+  // Verify the live PID still carries this record's exact --user-data-dir
+  // before waiting on or signalling it so a recycled PID can never kill an
+  // unrelated process or process group.
+  let verifiedPid: number | undefined;
   if (!gracefullyClosed) {
     try {
       process.kill(pid, 0);
-      process.kill(pid, 'SIGKILL');
+      if (isExpectedBrowserProcess(pid, userDataDir)) {
+        verifiedPid = pid;
+        forceKillProcess(pid);
+      }
     } catch {
       /* already exited, or never was — nothing to do */
     }
-  } else if (!(await waitForProcessExit(pid))) {
-    // Browser.close was acknowledged — wait for the process to actually go
-    // away, then force-kill as a safety net in case it hung.
-    try {
-      process.kill(pid, 'SIGKILL');
-    } catch {
-      /* raced us to exit — expected */
+  } else if (isExpectedBrowserProcess(pid, userDataDir)) {
+    verifiedPid = pid;
+    if (!(await waitForProcessExit(pid)) && isExpectedBrowserProcess(pid, userDataDir)) {
+      // Browser.close was acknowledged — wait for the process to actually go
+      // away, then force-kill as a safety net in case it hung.
+      forceKillProcess(pid);
     }
   }
 
   // Waits (bounded) for the killed process to be gone before deleting.
-  if (profileDir) await removeOwnedProfileDir(profileDir, { pid });
+  if (profileDir) await removeOwnedProfileDir(profileDir, { pid: verifiedPid });
   removeOrgBrowserLeaseForPort(port);
+}
+
+function isExpectedBrowserProcess(pid: number, userDataDir: string | undefined): boolean {
+  if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid || !userDataDir) return false;
+  const procArgs = readProcessArgs(pid);
+  return procArgs !== undefined && hasExactUserDataDirArg(procArgs, userDataDir);
+}
+
+/** Force-kill a launched browser and, on POSIX, its detached process group so
+ *  renderer/GPU/crashpad helpers cannot survive the main process dying. */
+export function forceKillProcess(pid: number): void {
+  if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid) return;
+  try {
+    process.kill(pid, 'SIGKILL');
+  } catch {
+    /* already exited */
+  }
+  if (process.platform !== 'win32') {
+    try {
+      process.kill(-pid, 'SIGKILL');
+    } catch {
+      /* process group already gone or not a group leader */
+    }
+  }
 }
 
 /** Poll until `pid` is gone or PROCESS_EXIT_TIMEOUT_MS elapses. Returns

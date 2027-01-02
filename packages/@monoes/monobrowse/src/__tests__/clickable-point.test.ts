@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -199,9 +199,10 @@ describe.skipIf(!hasLocalChrome())('headless Chrome click hit-testing integratio
   let port = 0;
   let client: CdpClient | null = null;
   let sessionId = '';
+  let profileDir = '';
 
   beforeAll(async () => {
-    const profileDir = mkdtempSync(join(tmpdir(), 'monobrowse-hit-'));
+    profileDir = mkdtempSync(join(tmpdir(), 'monobrowse-hit-'));
     port = await launchBrowser({
       port: 0,
       headless: true,
@@ -214,10 +215,12 @@ describe.skipIf(!hasLocalChrome())('headless Chrome click hit-testing integratio
   }, 20_000);
 
   afterAll(async () => {
-    if (client) {
+    if (port) {
       await closeBrowser(client, port).catch(() => undefined);
-      client.close();
     }
+    client?.close();
+    if (profileDir)
+      rmSync(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
 
   it('clicks an off-screen element and sets document.title to CLICKED', async () => {

@@ -3,8 +3,9 @@
 // notice journal, the check journal, the bus); `addPhase4Records` adds the records the Phase 4 keys leave. The shapes are
 // the runtime's own (documents/store-types.ts, notice-journal.ts, section-budget-notice.ts, part-journal.ts, and the bus
 // audit events of writer-engine.ts, unread-watch-run.ts and lead-watch.ts); nothing here is a model's output.
-import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { mkdtempSync } from '../../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 
 export const ORG = 'p413-org';
 const T = (s: number) => new Date(Date.UTC(2026, 9, 4, 10, 0, 0) + s * 1000).toISOString();

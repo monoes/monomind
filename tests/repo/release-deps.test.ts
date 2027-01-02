@@ -11,7 +11,9 @@ import {
   findClaudeSdkProblem,
   findPnpmVersionProblem,
   findProxyEnvProblem,
+  findTmpFreeSpaceProblem,
   findUnpublishedDeps,
+  MIN_TMP_FREE_BYTES,
   // @ts-expect-error plain .mjs script without types
 } from '../../scripts/check-release-deps.mjs';
 
@@ -150,5 +152,27 @@ describe('findProxyEnvProblem', () => {
     const problem = findProxyEnvProblem({ env: { NODE_USE_ENV_PROXY: '1' } });
     expect(problem).toContain('NODE_USE_ENV_PROXY');
     expect(problem).toContain('env -u NODE_USE_ENV_PROXY');
+  });
+});
+
+describe('findTmpFreeSpaceProblem', () => {
+  it('passes based on absolute free bytes regardless of disk size or percentage', () => {
+    expect(MIN_TMP_FREE_BYTES).toBeGreaterThanOrEqual(2 * 1024 ** 3);
+    expect(findTmpFreeSpaceProblem({ availableBytes: MIN_TMP_FREE_BYTES })).toBeNull();
+    expect(findTmpFreeSpaceProblem({ availableBytes: 50 * 1024 ** 3 })).toBeNull();
+  });
+
+  it('rejects when free space is below the absolute minimum', () => {
+    const problem = findTmpFreeSpaceProblem({
+      availableBytes: 512 * 1024 ** 2,
+      path: '/tmp',
+    });
+    expect(problem).toMatch(/\/tmp/);
+    expect(problem).toMatch(/free/i);
+  });
+
+  it('rejects when free space cannot be queried', () => {
+    expect(findTmpFreeSpaceProblem({ error: 'EACCES', path: '/tmp' })).toMatch(/EACCES/);
+    expect(findTmpFreeSpaceProblem({ availableBytes: Number.NaN, path: '/tmp' })).toMatch(/\/tmp/);
   });
 });
