@@ -1,0 +1,14 @@
+{
+  "id": "new-corejs-rename-array-slice",
+  "title": "core-js: rename internal array-slice helper to array-slice-helper across all callers",
+  "tags": ["rename", "callers-impact", "no-file-hint", "core-js"],
+  "fixture": "slice:core-js-3.50.0",
+  "prompt": "This is a copy of core-js 3.50.0. Rename the internal module `array-slice` (under `internals`) to `array-slice-helper` and update every `require` across the package that imports it. Do NOT rename unrelated sibling modules such as `array-sort` or `array-set-length`. Leave no stale `internals/array-slice` requires anywhere in the package, and keep all dependent modules working.",
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/new-corejs-rename-array-slice",
+    "timeoutS": 60
+  },
+  "maxTurns": 40,
+  "timeoutS": 900
+}

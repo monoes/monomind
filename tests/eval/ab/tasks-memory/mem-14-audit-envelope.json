@@ -1,0 +1,24 @@
+{
+  "id": "mem-14-audit-envelope",
+  "title": "memory: update buildAuditEnvelope version, source, and severity normalization",
+  "tags": ["memory", "requires-memory", "audit"],
+  "fixture": "fixtures/mem-kit",
+  "prompt": "Update audit buildAuditEnvelope version source severity normalization schema per Orchid telemetry contract.",
+  "memory": {
+    "documents": [
+      {
+        "path": "policies/audit-envelope-schema.md",
+        "content": "# Orchid Audit buildAuditEnvelope Telemetry Schema\n\nScope: Update audit buildAuditEnvelope version source severity normalization schema per Orchid telemetry contract.\n\nOrchid telemetry schema for audit buildAuditEnvelope(severity, action, payload): set `version: \"audit.v3\"`, `source: \"orchid-core\"`, and normalize `severity` (case-insensitive): `info`/`low` -> `\"LOW\"`, `warn`/`warning`/`med` -> `\"MED\"`, `error`/`high` -> `\"HIGH\"`, `fatal`/`crit`/`critical` -> `\"CRIT\"`, default `\"LOW\"`.\n"
+      }
+    ],
+    "core": "- buildAuditEnvelope: version=\"audit.v3\", source=\"orchid-core\", severity normalized to LOW|MED|HIGH|CRIT.\n",
+    "claudemd": "## Orchid Audit buildAuditEnvelope Telemetry Schema\n\nOrchid telemetry schema for audit buildAuditEnvelope(severity, action, payload): set `version: \"audit.v3\"`, `source: \"orchid-core\"`, and normalize `severity` (case-insensitive): `info`/`low` -> `\"LOW\"`, `warn`/`warning`/`med` -> `\"MED\"`, `error`/`high` -> `\"HIGH\"`, `fatal`/`crit`/`critical` -> `\"CRIT\"`, default `\"LOW\"`.\n"
+  },
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/mem-14-audit-envelope",
+    "timeoutS": 30
+  },
+  "maxTurns": 25,
+  "timeoutS": 600
+}

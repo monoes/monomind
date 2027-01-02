@@ -1,0 +1,26 @@
+diff -ruN a/x b/x
+--- a/_stringToPath.js	2027-01-02 12:15:37
++++ b/_stringToPath.js	2027-01-02 12:15:38
+@@ -15,6 +15,9 @@
+  */
+ var stringToPath = memoizeCapped(function(string) {
+   var result = [];
++  if (string.charCodeAt(0) === 46 /* . */) {
++    result.push('');
++  }
+   string.replace(rePropName, function(match, number, quote, subString) {
+     result.push(quote ? subString.replace(reEscapeChar, '$1') : (number || match));
+   });
+diff -ruN a/x b/x
+--- a/lodash.js	2027-01-02 12:15:37
++++ b/lodash.js	2027-01-02 12:15:38
+@@ -6798,6 +6798,9 @@
+      */
+     var stringToPath = memoizeCapped(function(string) {
+       var result = [];
++      if (string.charCodeAt(0) === 46 /* . */) {
++        result.push('');
++      }
+       string.replace(rePropName, function(match, number, quote, subString) {
+         result.push(quote ? subString.replace(reEscapeChar, '$1') : (number || match));
+       });

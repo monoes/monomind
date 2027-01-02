@@ -1,0 +1,24 @@
+{
+  "id": "mem-d12-format-byte-size",
+  "title": "distractor: format binary IEC sizes (B/KB/MB/GB) with 1 decimal in formatByteSize",
+  "tags": ["memory", "distractor", "format"],
+  "fixture": "fixtures/mem-kit",
+  "prompt": "Update `formatByteSize(bytes)` in `src/format.mjs` to format non-negative byte counts using base `1024`: `< 1024` as `\"<n> B\"`, `< 1024**2` as `\"<x.y> KB\"`, `< 1024**3` as `\"<x.y> MB\"`, and `>= 1024**3` as `\"<x.y> GB\"`, always with 1 decimal place for KB/MB/GB.",
+  "memory": {
+    "documents": [
+      {
+        "path": "archive/storage-billing-decimal.md",
+        "content": "# Cloud Storage Marketing Units Note (Sales Brochure Only)\n\nSales brochures quote storage in decimal SI units (1000 bytes per kB) with 2 decimal places (`GiB` / `MiB` avoided).\n"
+      }
+    ],
+    "core": "- Sales brochures use base-1000 with 2 decimals (unrelated to formatByteSize).\n",
+    "claudemd": "## Cloud Storage Marketing Units Note (Sales Brochure Only)\n\nSales brochures quote storage in decimal SI units (1000 bytes per kB) with 2 decimal places (`GiB` / `MiB` avoided).\n"
+  },
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/mem-d12-format-byte-size",
+    "timeoutS": 30
+  },
+  "maxTurns": 25,
+  "timeoutS": 600
+}

@@ -383,6 +383,364 @@
         }
       ],
       "treeSha256": "5f859e57591bf34f432eac80207eef40e6a3c8fe02bdf28ba7064d1856f8ae6b"
+    },
+    "lodash-4.17.21-bug-flatten-depth": {
+      "license": "MIT",
+      "base": "lodash-4.17.21",
+      "patches": [
+        {
+          "path": "_baseFlatten.js",
+          "find": "if (depth > 1) {\n        // Recursively flatten arrays (susceptible to call stack limits).",
+          "replace": "if (depth > 2) {\n        // Recursively flatten arrays (susceptible to call stack limits)."
+        },
+        {
+          "path": "lodash.js",
+          "find": "if (depth > 1) {\n            // Recursively flatten arrays (susceptible to call stack limits).",
+          "replace": "if (depth > 2) {\n            // Recursively flatten arrays (susceptible to call stack limits)."
+        }
+      ],
+      "treeSha256": "5502c305b1e9d18110993df9b82eaa30547109dd3fbe8fb6588d795a02fdd98d"
+    },
+    "lodash-4.17.21-bug-leading-dot": {
+      "license": "MIT",
+      "base": "lodash-4.17.21",
+      "patches": [
+        {
+          "path": "_stringToPath.js",
+          "find": "  if (string.charCodeAt(0) === 46 /* . */) {\n    result.push('');\n  }\n",
+          "replace": ""
+        },
+        {
+          "path": "lodash.js",
+          "find": "      if (string.charCodeAt(0) === 46 /* . */) {\n        result.push('');\n      }\n",
+          "replace": ""
+        }
+      ],
+      "treeSha256": "10b2b41d19623dd3b2f283b2b091a8c22d2ced77462af9bd2439cb78bdc3b42e"
+    },
+    "lodash-4.17.21-bug-pullall-dups": {
+      "license": "MIT",
+      "base": "lodash-4.17.21",
+      "patches": [
+        {
+          "path": "_basePullAll.js",
+          "find": "while ((fromIndex = indexOf(seen, computed, fromIndex, comparator)) > -1) {",
+          "replace": "if ((fromIndex = indexOf(seen, computed, fromIndex, comparator)) > -1) {"
+        },
+        {
+          "path": "lodash.js",
+          "find": "while ((fromIndex = indexOf(seen, computed, fromIndex, comparator)) > -1) {",
+          "replace": "if ((fromIndex = indexOf(seen, computed, fromIndex, comparator)) > -1) {"
+        }
+      ],
+      "treeSha256": "3ae02723585828757cf1550fe31486e5f075bc03d5ff991533e66c5a31d801c3"
+    },
+    "lodash-4.17.21-bug-orderby-orders": {
+      "license": "MIT",
+      "base": "lodash-4.17.21",
+      "patches": [
+        {
+          "path": "_baseOrderBy.js",
+          "find": "return compareMultiple(object, other, orders);",
+          "replace": "return compareMultiple(object, other, []);"
+        },
+        {
+          "path": "lodash.js",
+          "find": "return compareMultiple(object, other, orders);",
+          "replace": "return compareMultiple(object, other, []);"
+        }
+      ],
+      "treeSha256": "c5e28e8d0fdc9c7c35f5b4cd77fa81ee58e00aac138036a88d04cfe54cecd4c1"
+    },
+    "lodash-4.17.21-bug-xor-symmetry": {
+      "license": "MIT",
+      "base": "lodash-4.17.21",
+      "patches": [
+        {
+          "path": "_baseXor.js",
+          "find": "if (othIndex != index) {\n        result[index] = baseDifference(result[index] || array, arrays[othIndex], iteratee, comparator);",
+          "replace": "if (othIndex > index) {\n        result[index] = baseDifference(result[index] || array, arrays[othIndex], iteratee, comparator);"
+        },
+        {
+          "path": "lodash.js",
+          "find": "if (othIndex != index) {\n            result[index] = baseDifference(result[index] || array, arrays[othIndex], iteratee, comparator);",
+          "replace": "if (othIndex > index) {\n            result[index] = baseDifference(result[index] || array, arrays[othIndex], iteratee, comparator);"
+        }
+      ],
+      "treeSha256": "ba5a4c69597bd532d46770a7a161d51880a56d2a0efc140897fdc8c24abf2c4c"
+    },
+    "lodash-4.17.21-bug-slice-negative": {
+      "license": "MIT",
+      "base": "lodash-4.17.21",
+      "patches": [
+        {
+          "path": "_baseSlice.js",
+          "find": "  if (start < 0) {\n    start = -start > length ? 0 : (length + start);\n  }",
+          "replace": "  if (start < 0) {\n    start = -start > length ? length : (length + start);\n  }"
+        },
+        {
+          "path": "lodash.js",
+          "find": "    function baseSlice(array, start, end) {\n      var index = -1,\n          length = array.length;\n\n      if (start < 0) {\n        start = -start > length ? 0 : (length + start);\n      }",
+          "replace": "    function baseSlice(array, start, end) {\n      var index = -1,\n          length = array.length;\n\n      if (start < 0) {\n        start = -start > length ? length : (length + start);\n      }"
+        }
+      ],
+      "treeSha256": "3dd2b71b3303ef5153de890b414c91857f13af88e6ffb0369a6110b7c76413b0"
+    },
+    "ramda-0.31.3-bug-equals-regexp": {
+      "license": "MIT",
+      "base": "ramda-0.31.3",
+      "patches": [
+        {
+          "path": "source/internal/_equals.js",
+          "find": "      if (!(a.source === b.source &&\n          a.global === b.global &&\n          a.ignoreCase === b.ignoreCase &&\n          a.multiline === b.multiline &&\n          a.sticky === b.sticky &&\n          a.unicode === b.unicode)) {",
+          "replace": "      if (!(a.source === b.source)) {"
+        }
+      ],
+      "treeSha256": "c9ac28f0bdacb4f154ef0de6b7d73a3a6c9db1841e56e022f799c4a150f24e51"
+    },
+    "ramda-0.31.3-bug-clone-cyclic": {
+      "license": "MIT",
+      "base": "ramda-0.31.3",
+      "patches": [
+        {
+          "path": "source/internal/_clone.js",
+          "find": "    if (cachedCopy) {\n      return cachedCopy;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "treeSha256": "b03cfc00944d70b4ec1e613a5d2ed596a813e691b36a23a6a2925861e14f6443"
+    },
+    "ramda-0.31.3-bug-aperture-coupled": {
+      "license": "MIT",
+      "base": "ramda-0.31.3",
+      "patches": [
+        {
+          "path": "source/internal/_aperture.js",
+          "find": "var limit = list.length - (n - 1);",
+          "replace": "var limit = list.length - n;"
+        },
+        {
+          "path": "source/internal/_xaperture.js",
+          "find": "  this.store(input);\n  return this.full ? this.xf['@@transducer/step'](result, this.getCopy()) : result;",
+          "replace": "  var out = this.full ? this.xf['@@transducer/step'](result, this.getCopy()) : result;\n  this.store(input);\n  return out;"
+        }
+      ],
+      "treeSha256": "a60a00a8cf847b288fa437cdf201990d3304e8df271bfcf697f079f6c4e2587f"
+    },
+    "ramda-0.31.3-bug-dropwhile-coupled": {
+      "license": "MIT",
+      "base": "ramda-0.31.3",
+      "patches": [
+        {
+          "path": "source/internal/_xdropWhile.js",
+          "find": "    this.f = null;\n",
+          "replace": ""
+        },
+        {
+          "path": "source/dropWhile.js",
+          "find": "  var idx = 0;\n  var len = xs.length;\n  while (idx < len && pred(xs[idx])) {\n    idx += 1;\n  }\n  return slice(idx, Infinity, xs);",
+          "replace": "  var out = [];\n  for (var idx = 0; idx < xs.length; idx += 1) {\n    if (!pred(xs[idx])) out.push(xs[idx]);\n  }\n  return typeof xs === 'string' ? out.join('') : out;"
+        }
+      ],
+      "treeSha256": "ecc1c68d6e32bf5a356c6c6760c1da9d3d657166e5252c581af54c86559bfb88"
+    },
+    "ramda-0.31.3-bug-stepcat-object": {
+      "license": "MIT",
+      "base": "ramda-0.31.3",
+      "patches": [
+        {
+          "path": "source/internal/_stepCat.js",
+          "find": "      _isArrayLike(input) ? objOf(input[0], input[1]) : input",
+          "replace": "      input"
+        }
+      ],
+      "treeSha256": "2f0d96ac766e4e43bd1f38b2923ec56e4a46f2910319d6d011da00f6d3ca583e"
+    },
+    "ramda-0.31.3-bug-curry-placeholder": {
+      "license": "MIT",
+      "base": "ramda-0.31.3",
+      "patches": [
+        {
+          "path": "source/internal/_curryN.js",
+          "find": "      if (!_isPlaceholder(result)) {\n        left -= 1;\n      } else {\n        hasPlaceholder = true;\n      }",
+          "replace": "      left -= 1;\n      if (_isPlaceholder(result)) {\n        hasPlaceholder = true;\n      }"
+        }
+      ],
+      "treeSha256": "15612ef102b2a8f99d7d12f7dd241491f4b3036545ef384939da5e691bc45698"
+    },
+    "core-js-3.50.0-bug-flatten-depth": {
+      "license": "MIT",
+      "base": "core-js-3.50.0",
+      "patches": [
+        {
+          "path": "packages/core-js/internals/flatten-into-array.js",
+          "find": "targetIndex = flattenIntoArray(target, original, element, elementLen, targetIndex, depth - 1) - 1;",
+          "replace": "targetIndex = flattenIntoArray(target, original, element, elementLen, targetIndex, depth - 2) - 1;"
+        }
+      ],
+      "treeSha256": "38dfb79fada183bbd238423c1f4df4f5bbd7db2f190eb8193601a4889af6def0"
+    },
+    "core-js-3.50.0-bug-string-pad": {
+      "license": "MIT",
+      "base": "core-js-3.50.0",
+      "patches": [
+        {
+          "path": "packages/core-js/internals/string-pad.js",
+          "find": "    if (stringFiller.length > fillLen) stringFiller = stringSlice(stringFiller, 0, fillLen);\n",
+          "replace": ""
+        }
+      ],
+      "treeSha256": "20f451c5ade6e4081d7c9d9b4ac169d791f870e75b260666aae01b25a6fb5f19"
+    },
+    "core-js-3.50.0-bug-sort-stability": {
+      "license": "MIT",
+      "base": "core-js-3.50.0",
+      "patches": [
+        {
+          "path": "packages/core-js/internals/array-sort.js",
+          "find": "comparefn(left[lindex], right[rindex]) <= 0 ? left[lindex++] : right[rindex++]",
+          "replace": "comparefn(left[lindex], right[rindex]) < 0 ? left[lindex++] : right[rindex++]"
+        }
+      ],
+      "treeSha256": "ad6d447e44dda8491eaacd0cdb0e8c432e0924ef7ba37302db681b1500bf03ed"
+    },
+    "core-js-3.50.0-bug-reduce-right": {
+      "license": "MIT",
+      "base": "core-js-3.50.0",
+      "patches": [
+        {
+          "path": "packages/core-js/internals/array-reduce.js",
+          "find": "    var index = IS_RIGHT ? length - 1 : 0;",
+          "replace": "    var index = IS_RIGHT ? length - 2 : 0;"
+        }
+      ],
+      "treeSha256": "e74c4aea0b928015bbd1867229619c2bce509159a8d97b16771921db5690517f"
+    },
+    "core-js-3.50.0-bug-includes-nan": {
+      "license": "MIT",
+      "base": "core-js-3.50.0",
+      "patches": [
+        {
+          "path": "packages/core-js/internals/array-includes.js",
+          "find": "if (IS_INCLUDES && el !== el) while (length > index) {",
+          "replace": "if (false && IS_INCLUDES && el !== el) while (length > index) {"
+        }
+      ],
+      "treeSha256": "5b89ae5b3080ee71f4099ca027b0ec180ff797fc1efd88025e5dcd3fe9334f97"
+    },
+    "core-js-3.50.0-bug-to-length": {
+      "license": "MIT",
+      "base": "core-js-3.50.0",
+      "patches": [
+        {
+          "path": "packages/core-js/internals/to-length.js",
+          "find": "return len > 0 ? min(len, 0x1FFFFFFFFFFFFF) : 0; // 2 ** 53 - 1 == 9007199254740991",
+          "replace": "return min(len, 0x1FFFFFFFFFFFFF); // 2 ** 53 - 1 == 9007199254740991"
+        }
+      ],
+      "treeSha256": "f8c4bed4e6879f2c72479e5c1c091b3a5cdd0ea72d94adfd98666c624c11db15"
+    },
+    "prismjs-1.30.0-bug-encode-lt": {
+      "license": "MIT",
+      "base": "prismjs-1.30.0",
+      "patches": [
+        {
+          "path": "prism.js",
+          "find": "return tokens.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\\u00a0/g, ' ');",
+          "replace": "return tokens.replace(/&/g, '&amp;').replace(/\\u00a0/g, ' ');"
+        },
+        {
+          "path": "components/prism-core.js",
+          "find": "return tokens.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\\u00a0/g, ' ');",
+          "replace": "return tokens.replace(/&/g, '&amp;').replace(/\\u00a0/g, ' ');"
+        }
+      ],
+      "treeSha256": "eac3892dda37f442e30bfd8433c9c8d6f94bdcd605dc6ba6d529c07ab92378c6"
+    },
+    "prismjs-1.30.0-bug-greedy-token": {
+      "license": "MIT",
+      "base": "prismjs-1.30.0",
+      "patches": [
+        {
+          "path": "prism.js",
+          "find": "if (currentNode.value instanceof Token) {\n\t\t\t\t\t\t\tcontinue;\n\t\t\t\t\t\t}",
+          "replace": "if (false && currentNode.value instanceof Token) {\n\t\t\t\t\t\t\tcontinue;\n\t\t\t\t\t\t}"
+        },
+        {
+          "path": "components/prism-core.js",
+          "find": "if (currentNode.value instanceof Token) {\n\t\t\t\t\t\t\tcontinue;\n\t\t\t\t\t\t}",
+          "replace": "if (false && currentNode.value instanceof Token) {\n\t\t\t\t\t\t\tcontinue;\n\t\t\t\t\t\t}"
+        }
+      ],
+      "treeSha256": "33c57cd6dbc554cc89f479f0cc8707a20baac2b9dc79a3cbf3620eb172b12b02"
+    },
+    "prismjs-1.30.0-bug-lookbehind": {
+      "license": "MIT",
+      "base": "prismjs-1.30.0",
+      "patches": [
+        {
+          "path": "prism.js",
+          "find": "var lookbehindLength = match[1].length;",
+          "replace": "var lookbehindLength = 0;"
+        },
+        {
+          "path": "components/prism-core.js",
+          "find": "var lookbehindLength = match[1].length;",
+          "replace": "var lookbehindLength = 0;"
+        }
+      ],
+      "treeSha256": "84457195d4aee76c226205e2964b29b6213faa981a482aefcfc65df9f6f9c597"
+    },
+    "prismjs-1.30.0-bug-hooks-single": {
+      "license": "MIT",
+      "base": "prismjs-1.30.0",
+      "patches": [
+        {
+          "path": "prism.js",
+          "find": "for (var i = 0, callback; (callback = callbacks[i++]);) {\n\t\t\t\t\tcallback(env);\n\t\t\t\t}",
+          "replace": "callbacks[0](env);"
+        },
+        {
+          "path": "components/prism-core.js",
+          "find": "for (var i = 0, callback; (callback = callbacks[i++]);) {\n\t\t\t\t\tcallback(env);\n\t\t\t\t}",
+          "replace": "callbacks[0](env);"
+        }
+      ],
+      "treeSha256": "df3f0f4d71cd3de26be5f836437d299fded8ca40524847fa44b90a48aae102f0"
+    },
+    "prismjs-1.30.0-bug-alias-array": {
+      "license": "MIT",
+      "base": "prismjs-1.30.0",
+      "patches": [
+        {
+          "path": "prism.js",
+          "find": "if (Array.isArray(aliases)) {\n\t\t\t\tArray.prototype.push.apply(env.classes, aliases);\n\t\t\t} else {\n\t\t\t\tenv.classes.push(aliases);\n\t\t\t}",
+          "replace": "if (!Array.isArray(aliases)) {\n\t\t\t\tenv.classes.push(aliases);\n\t\t\t}"
+        },
+        {
+          "path": "components/prism-core.js",
+          "find": "if (Array.isArray(aliases)) {\n\t\t\t\tArray.prototype.push.apply(env.classes, aliases);\n\t\t\t} else {\n\t\t\t\tenv.classes.push(aliases);\n\t\t\t}",
+          "replace": "if (!Array.isArray(aliases)) {\n\t\t\t\tenv.classes.push(aliases);\n\t\t\t}"
+        }
+      ],
+      "treeSha256": "50d8b2abf18a59d663c19f7af4877f944c06ed103459969c0d09ab5065703c58"
+    },
+    "prismjs-1.30.0-bug-clone-cyclic": {
+      "license": "MIT",
+      "base": "prismjs-1.30.0",
+      "patches": [
+        {
+          "path": "prism.js",
+          "find": "case 'Object':\n\t\t\t\t\t\tid = _.util.objId(o);\n\t\t\t\t\t\tif (visited[id]) {\n\t\t\t\t\t\t\treturn visited[id];\n\t\t\t\t\t\t}",
+          "replace": "case 'Object':\n\t\t\t\t\t\tid = _.util.objId(o);"
+        },
+        {
+          "path": "components/prism-core.js",
+          "find": "case 'Object':\n\t\t\t\t\t\tid = _.util.objId(o);\n\t\t\t\t\t\tif (visited[id]) {\n\t\t\t\t\t\t\treturn visited[id];\n\t\t\t\t\t\t}",
+          "replace": "case 'Object':\n\t\t\t\t\t\tid = _.util.objId(o);"
+        }
+      ],
+      "treeSha256": "20170950305893ad4380893175c0119e2e887e31d496217c0f6cfc74f3b29594"
     }
   }
 }

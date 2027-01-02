@@ -1,0 +1,14 @@
+{
+  "id": "new-lodash-rename-array-push",
+  "title": "lodash: rename internal array append helper module and update all callers",
+  "tags": ["rename", "callers-impact", "no-file-hint", "lodash"],
+  "fixture": "slice:lodash-4.17.21",
+  "prompt": "This is a copy of the lodash 4.17.21 distribution. Rename the internal CommonJS helper module `_arrayPush` (which appends elements of one array onto another) to `_appendArray`, moving the module file and updating every caller that requires it across the repository. Every dependent public method must continue to pass and no source file may still require `./_arrayPush`.",
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/new-lodash-rename-array-push",
+    "timeoutS": 60
+  },
+  "maxTurns": 40,
+  "timeoutS": 900
+}

@@ -1,0 +1,24 @@
+diff -ruN a/x b/x
+--- a/_baseFlatten.js	2027-01-02 12:15:36
++++ b/_baseFlatten.js	2027-01-02 12:15:36
+@@ -22,7 +22,7 @@
+   while (++index < length) {
+     var value = array[index];
+     if (depth > 0 && predicate(value)) {
+-      if (depth > 2) {
++      if (depth > 1) {
+         // Recursively flatten arrays (susceptible to call stack limits).
+         baseFlatten(value, depth - 1, predicate, isStrict, result);
+       } else {
+diff -ruN a/x b/x
+--- a/lodash.js	2027-01-02 12:15:36
++++ b/lodash.js	2027-01-02 12:15:36
+@@ -2982,7 +2982,7 @@
+       while (++index < length) {
+         var value = array[index];
+         if (depth > 0 && predicate(value)) {
+-          if (depth > 2) {
++          if (depth > 1) {
+             // Recursively flatten arrays (susceptible to call stack limits).
+             baseFlatten(value, depth - 1, predicate, isStrict, result);
+           } else {

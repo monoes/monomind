@@ -1,0 +1,15 @@
+diff -ruN a/x b/x
+--- a/source/internal/_curryN.js	2027-01-02 12:15:51
++++ b/source/internal/_curryN.js	2027-01-02 12:15:51
+@@ -30,8 +30,9 @@
+         argsIdx += 1;
+       }
+       combined[combinedIdx] = result;
+-      left -= 1;
+-      if (_isPlaceholder(result)) {
++      if (!_isPlaceholder(result)) {
++        left -= 1;
++      } else {
+         hasPlaceholder = true;
+       }
+       combinedIdx += 1;

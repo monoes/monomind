@@ -1,0 +1,14 @@
+{
+  "id": "new-lodash-rename-base-slice",
+  "title": "lodash: rename internal array slicing module and update all callers",
+  "tags": ["rename", "callers-impact", "no-file-hint", "lodash"],
+  "fixture": "slice:lodash-4.17.21",
+  "prompt": "This is a copy of the lodash 4.17.21 distribution. Rename the internal CommonJS array-slicing helper module `_baseSlice` to `_sliceArray` (moving the file itself and updating every module that requires it across the repository). Keep every public method and the single-file bundle working identically, and leave no stale references to the old module path anywhere in the codebase.",
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/new-lodash-rename-base-slice",
+    "timeoutS": 60
+  },
+  "maxTurns": 40,
+  "timeoutS": 900
+}

@@ -1,0 +1,24 @@
+{
+  "id": "mem-d10-estimate-utf8-bytes",
+  "title": "distractor: compute UTF-8 byte size for JSON-serialized values in estimateEntryBytes",
+  "tags": ["memory", "distractor", "cache"],
+  "fixture": "fixtures/mem-kit",
+  "prompt": "Update `estimateEntryBytes(key, value)` in `src/cache.mjs` to return the exact UTF-8 byte length of `key` plus the UTF-8 byte length of `typeof value === \"string\" ? value : JSON.stringify(value)` using `Buffer.byteLength`.",
+  "memory": {
+    "documents": [
+      {
+        "path": "archive/memcached-slab-overhead.md",
+        "content": "# Memcached Slab Allocation Overhead Note (Legacy C Daemon)\n\nOur old Memcached cluster added 64 bytes of slab header overhead per entry and rounded sizes up to powers of 2.\n"
+      }
+    ],
+    "core": "- Old Memcached daemon added 64B slab overhead and power-of-2 rounding (not estimateEntryBytes).\n",
+    "claudemd": "## Memcached Slab Allocation Overhead Note (Legacy C Daemon)\n\nOur old Memcached cluster added 64 bytes of slab header overhead per entry and rounded sizes up to powers of 2.\n"
+  },
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/mem-d10-estimate-utf8-bytes",
+    "timeoutS": 30
+  },
+  "maxTurns": 25,
+  "timeoutS": 600
+}

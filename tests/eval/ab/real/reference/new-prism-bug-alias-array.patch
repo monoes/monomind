@@ -1,0 +1,28 @@
+diff -ruN a/x b/x
+--- a/components/prism-core.js	2027-01-02 12:17:10
++++ b/components/prism-core.js	2027-01-02 12:17:11
+@@ -863,7 +863,9 @@
+ 
+ 		var aliases = o.alias;
+ 		if (aliases) {
+-			if (!Array.isArray(aliases)) {
++			if (Array.isArray(aliases)) {
++				Array.prototype.push.apply(env.classes, aliases);
++			} else {
+ 				env.classes.push(aliases);
+ 			}
+ 		}
+diff -ruN a/x b/x
+--- a/prism.js	2027-01-02 12:17:10
++++ b/prism.js	2027-01-02 12:17:11
+@@ -868,7 +868,9 @@
+ 
+ 		var aliases = o.alias;
+ 		if (aliases) {
+-			if (!Array.isArray(aliases)) {
++			if (Array.isArray(aliases)) {
++				Array.prototype.push.apply(env.classes, aliases);
++			} else {
+ 				env.classes.push(aliases);
+ 			}
+ 		}

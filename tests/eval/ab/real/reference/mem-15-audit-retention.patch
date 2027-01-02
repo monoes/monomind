@@ -1,0 +1,13 @@
+diff -ruN a/x b/x
+--- a/src/audit.mjs	2027-01-02 12:21:36
++++ b/src/audit.mjs	2027-01-02 12:21:36
+@@ -10,7 +10,8 @@
+ }
+ 
+ export function retentionDaysFor(category) {
+-  return category ? 30 : 30;
++  const table = { security: 730, billing: 2555, access: 365 };
++  return table[category] ?? 90;
+ }
+ 
+ export function computeLedgerDigest(canonicalJson) {

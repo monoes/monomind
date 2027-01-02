@@ -1,0 +1,14 @@
+{
+  "id": "new-lodash-bug-pullall-dups",
+  "title": "lodash: pullAll variants remove only the first matching occurrence",
+  "tags": ["bug-localisation", "no-file-hint", "lodash"],
+  "fixture": "slice:lodash-4.17.21-bug-pullall-dups",
+  "prompt": "This is a copy of the lodash 4.17.21 distribution (single-file bundle, per-method CommonJS modules, and fp wrappers). There is a regression in the in-place array removal helpers: `pullAll([\"a\", \"b\", \"c\", \"a\", \"b\", \"c\"], [\"a\", \"c\"])` leaves duplicate matches behind instead of removing every occurrence, and `pullAllBy`, `pullAllWith`, and `pull` fail in the same way. Both the single-file bundle and the per-method modules (and fp immutable wrappers) are broken. Find and fix the shared cause in every build.",
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/new-lodash-bug-pullall-dups",
+    "timeoutS": 60
+  },
+  "maxTurns": 40,
+  "timeoutS": 900
+}

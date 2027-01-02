@@ -1,0 +1,15 @@
+diff -ruN a/x b/x
+--- a/src/http.mjs	2027-01-02 12:21:36
++++ b/src/http.mjs	2027-01-02 12:21:36
+@@ -23,5 +23,10 @@
+ 
+ export function parseLinkHeader(header) {
+   if (!header) return {};
+-  return {};
++  const out = {};
++  for (const part of String(header).split(',')) {
++    const m = /<([^>]+)>\s*;\s*rel="([^"]+)"/.exec(part.trim());
++    if (m) out[m[2]] = m[1];
++  }
++  return out;
+ }

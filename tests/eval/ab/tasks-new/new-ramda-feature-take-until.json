@@ -1,0 +1,14 @@
+{
+  "id": "new-ramda-feature-take-until",
+  "title": "ramda: add takeUntil with currying, placeholder, method dispatch, and transducer support",
+  "tags": ["feature", "callers-impact", "no-file-hint", "ramda"],
+  "fixture": "slice:ramda-0.31.3",
+  "prompt": "Add a new `takeUntil(pred, list)` function to this Ramda 0.31.3 codebase and export it from the main index. It returns a new list (or string) containing the leading elements of `list` up to (but not including) the first element for which `pred(element)` returns truthy. It must match Ramda conventions: binary currying with `R.__` placeholder support, method dispatch to a `.takeUntil` method on the second argument if present, and full transducer support (short-circuiting early via reduced values when composed with `R.into` or `R.transduce`).",
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/new-ramda-feature-take-until",
+    "timeoutS": 60
+  },
+  "maxTurns": 40,
+  "timeoutS": 900
+}

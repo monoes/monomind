@@ -1,0 +1,14 @@
+diff -ruN a/x b/x
+--- a/src/format.mjs	2027-01-02 12:21:36
++++ b/src/format.mjs	2027-01-02 12:21:36
+@@ -16,7 +16,9 @@
+ }
+ 
+ export function truncateLabel(text, maxLen) {
+-  return text.length > maxLen ? text.slice(0, maxLen) : text;
++  if (text.length <= maxLen) return text;
++  if (maxLen <= 3) return text.slice(0, maxLen);
++  return text.slice(0, maxLen - 3) + '...';
+ }
+ 
+ export function formatByteSize(bytes) {

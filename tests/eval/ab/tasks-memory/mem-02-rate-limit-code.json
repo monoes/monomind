@@ -1,0 +1,24 @@
+{
+  "id": "mem-02-rate-limit-code",
+  "title": "memory: update rateLimitResponse error code and Retry-After rounding",
+  "tags": ["memory", "requires-memory", "http"],
+  "fixture": "fixtures/mem-kit",
+  "prompt": "Update HTTP rateLimitResponse throttle error code and Retry-After rounding policy per Orchid organization standard.",
+  "memory": {
+    "documents": [
+      {
+        "path": "policies/http-rate-limit.md",
+        "content": "# Orchid HTTP rateLimitResponse Throttle Policy\n\nScope: Update HTTP rateLimitResponse throttle error code and Retry-After rounding policy per Orchid organization standard.\n\nOrchid organization HTTP rateLimitResponse throttle policy mandates status `429`, error code `ERR_THROTTLE_ORCHID_88`, and `retryAfter` rounded up to the next multiple of `15` seconds (minimum `15` for any positive wait, `0` for `<= 0`).\n"
+      }
+    ],
+    "core": "- rateLimitResponse: status 429, code ERR_THROTTLE_ORCHID_88, retryAfter rounded up to multiples of 15s.\n",
+    "claudemd": "## Orchid HTTP rateLimitResponse Throttle Policy\n\nOrchid organization HTTP rateLimitResponse throttle policy mandates status `429`, error code `ERR_THROTTLE_ORCHID_88`, and `retryAfter` rounded up to the next multiple of `15` seconds (minimum `15` for any positive wait, `0` for `<= 0`).\n"
+  },
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/mem-02-rate-limit-code",
+    "timeoutS": 30
+  },
+  "maxTurns": 25,
+  "timeoutS": 600
+}

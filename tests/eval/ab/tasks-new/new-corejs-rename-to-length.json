@@ -1,0 +1,14 @@
+{
+  "id": "new-corejs-rename-to-length",
+  "title": "core-js: rename internal to-length helper to clamp-to-length across all callers",
+  "tags": ["rename", "callers-impact", "no-file-hint", "core-js"],
+  "fixture": "slice:core-js-3.50.0",
+  "prompt": "This is a copy of core-js 3.50.0. Rename the internal `ToLength` helper module `to-length` to `clamp-to-length` and update every module in the package that requires it. Leave no stale requires of `internals/to-length` anywhere in the codebase, and keep all dependent internal and polyfill modules working.",
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/new-corejs-rename-to-length",
+    "timeoutS": 60
+  },
+  "maxTurns": 40,
+  "timeoutS": 900
+}

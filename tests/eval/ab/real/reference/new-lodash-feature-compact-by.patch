@@ -1,0 +1,77 @@
+diff -ruN a/x b/x
+--- a/array.js	2027-01-02 12:15:47
++++ b/array.js	2027-01-02 12:15:47
+@@ -1,6 +1,7 @@
+ module.exports = {
+   'chunk': require('./chunk'),
+   'compact': require('./compact'),
++  'compactBy': require('./compactBy'),
+   'concat': require('./concat'),
+   'difference': require('./difference'),
+   'differenceBy': require('./differenceBy'),
+diff -ruN a/x b/x
+--- a/compactBy.js	1970-01-01 01:00:00
++++ b/compactBy.js	2027-01-02 12:15:47
+@@ -0,0 +1,13 @@
++var baseIteratee = require('./_baseIteratee');
++
++function compactBy(array, iteratee) {
++  var result = [];
++  if (array == null) return result;
++  var fn = baseIteratee(iteratee, 2);
++  for (var i = 0; i < array.length; i++) {
++    if (fn(array[i])) result.push(array[i]);
++  }
++  return result;
++}
++
++module.exports = compactBy;
+diff -ruN a/x b/x
+--- a/fp/_mapping.js	2027-01-02 12:15:47
++++ b/fp/_mapping.js	2027-01-02 12:15:47
+@@ -81,7 +81,7 @@
+   '2': [
+     'add', 'after', 'ary', 'assign', 'assignAllWith', 'assignIn', 'assignInAllWith',
+     'at', 'before', 'bind', 'bindAll', 'bindKey', 'chunk', 'cloneDeepWith',
+-    'cloneWith', 'concat', 'conformsTo', 'countBy', 'curryN', 'curryRightN',
++    'cloneWith', 'compactBy', 'concat', 'conformsTo', 'countBy', 'curryN', 'curryRightN',
+     'debounce', 'defaults', 'defaultsDeep', 'defaultTo', 'delay', 'difference',
+     'divide', 'drop', 'dropRight', 'dropRightWhile', 'dropWhile', 'endsWith', 'eq',
+     'every', 'filter', 'find', 'findIndex', 'findKey', 'findLast', 'findLastIndex',
+diff -ruN a/x b/x
+--- a/fp/compactBy.js	1970-01-01 01:00:00
++++ b/fp/compactBy.js	2027-01-02 12:15:47
+@@ -0,0 +1,5 @@
++var convert = require('./convert'),
++    func = convert('compactBy', require('../compactBy'));
++
++func.placeholder = require('./placeholder');
++module.exports = func;
+diff -ruN a/x b/x
+--- a/lodash.js	2027-01-02 12:15:47
++++ b/lodash.js	2027-01-02 12:15:47
+@@ -6935,6 +6935,16 @@
+      * _.compact([0, 1, false, 2, '', 3]);
+      * // => [1, 2, 3]
+      */
++    function compactBy(array, iteratee) {
++      var result = [];
++      if (array == null) return result;
++      var fn = getIteratee(iteratee, 2);
++      for (var i = 0; i < array.length; i++) {
++        if (fn(array[i])) result.push(array[i]);
++      }
++      return result;
++    }
++
+     function compact(array) {
+       var index = -1,
+           length = array == null ? 0 : array.length,
+@@ -16634,6 +16644,7 @@
+     lodash.chain = chain;
+     lodash.chunk = chunk;
+     lodash.compact = compact;
++    lodash.compactBy = compactBy;
+     lodash.concat = concat;
+     lodash.cond = cond;
+     lodash.conforms = conforms;

@@ -1,0 +1,24 @@
+diff -ruN a/x b/x
+--- a/components/prism-core.js	2027-01-02 12:17:08
++++ b/components/prism-core.js	2027-01-02 12:17:08
+@@ -892,7 +892,7 @@
+ 		var match = pattern.exec(text);
+ 		if (match && lookbehind && match[1]) {
+ 			// change the match to remove the text matched by the Prism lookbehind group
+-			var lookbehindLength = 0;
++			var lookbehindLength = match[1].length;
+ 			match.index += lookbehindLength;
+ 			match[0] = match[0].slice(lookbehindLength);
+ 		}
+diff -ruN a/x b/x
+--- a/prism.js	2027-01-02 12:17:07
++++ b/prism.js	2027-01-02 12:17:08
+@@ -897,7 +897,7 @@
+ 		var match = pattern.exec(text);
+ 		if (match && lookbehind && match[1]) {
+ 			// change the match to remove the text matched by the Prism lookbehind group
+-			var lookbehindLength = 0;
++			var lookbehindLength = match[1].length;
+ 			match.index += lookbehindLength;
+ 			match[0] = match[0].slice(lookbehindLength);
+ 		}

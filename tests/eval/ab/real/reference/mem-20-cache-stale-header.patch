@@ -1,0 +1,14 @@
+diff -ruN a/x b/x
+--- a/src/cache.mjs	2027-01-02 12:21:36
++++ b/src/cache.mjs	2027-01-02 12:21:36
+@@ -12,7 +12,9 @@
+ }
+ 
+ export function cacheStateHeader(ageSec, maxAgeSec) {
+-  return ageSec <= maxAgeSec ? 'HIT' : 'MISS';
++  if (ageSec <= maxAgeSec) return 'HIT-FRESH';
++  if (ageSec <= maxAgeSec + 180) return 'HIT-STALE';
++  return 'MISS-ORIGIN';
+ }
+ 
+ export function parseCacheControl(header) {

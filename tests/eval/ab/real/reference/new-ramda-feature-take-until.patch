@@ -1,0 +1,49 @@
+diff -ruN a/x b/x
+--- a/source/index.js	2027-01-02 12:15:53
++++ b/source/index.js	2027-01-02 12:15:53
+@@ -225,6 +225,7 @@
+ export { default as take } from './take.js';
+ export { default as takeLast } from './takeLast.js';
+ export { default as takeLastWhile } from './takeLastWhile.js';
++export { default as takeUntil } from './takeUntil.js';
+ export { default as takeWhile } from './takeWhile.js';
+ export { default as tap } from './tap.js';
+ export { default as test } from './test.js';
+diff -ruN a/x b/x
+--- a/source/internal/_xtakeUntil.js	1970-01-01 01:00:00
++++ b/source/internal/_xtakeUntil.js	2027-01-02 12:15:53
+@@ -0,0 +1,16 @@
++import _reduced from './_reduced.js';
++import _xfBase from './_xfBase.js';
++
++function XTakeUntil(f, xf) {
++  this.xf = xf;
++  this.f = f;
++}
++XTakeUntil.prototype['@@transducer/init'] = _xfBase.init;
++XTakeUntil.prototype['@@transducer/result'] = _xfBase.result;
++XTakeUntil.prototype['@@transducer/step'] = function(result, input) {
++  return this.f(input) ? _reduced(result) : this.xf['@@transducer/step'](result, input);
++};
++
++export default function _xtakeUntil(f) {
++  return function(xf) { return new XTakeUntil(f, xf); };
++}
+diff -ruN a/x b/x
+--- a/source/takeUntil.js	1970-01-01 01:00:00
++++ b/source/takeUntil.js	2027-01-02 12:15:53
+@@ -0,0 +1,14 @@
++import _curry2 from './internal/_curry2.js';
++import _dispatchable from './internal/_dispatchable.js';
++import _xtakeUntil from './internal/_xtakeUntil.js';
++import slice from './slice.js';
++
++var takeUntil = _curry2(_dispatchable(['takeUntil'], _xtakeUntil, function takeUntil(fn, xs) {
++  var idx = 0;
++  var len = xs.length;
++  while (idx < len && !fn(xs[idx])) {
++    idx += 1;
++  }
++  return slice(0, idx, xs);
++}));
++export default takeUntil;

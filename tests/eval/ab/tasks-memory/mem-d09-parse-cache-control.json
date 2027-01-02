@@ -1,0 +1,24 @@
+{
+  "id": "mem-d09-parse-cache-control",
+  "title": "distractor: parse Cache-Control directives in parseCacheControl",
+  "tags": ["memory", "distractor", "cache"],
+  "fixture": "fixtures/mem-kit",
+  "prompt": "Implement `parseCacheControl(header)` in `src/cache.mjs` to parse comma-separated directives like `\"public, max-age=300, no-transform\"` into a lowercase-key object where valueless directives map to `true` and numeric values (like `max-age=300`) are parsed as numbers (`{ public: true, \"max-age\": 300, \"no-transform\": true }`).",
+  "memory": {
+    "documents": [
+      {
+        "path": "archive/varnish-vcl-headers.md",
+        "content": "# Legacy Varnish VCL Surrogate-Control Header Note (2019 Edge Proxy)\n\nThe retired 2019 Varnish edge proxy expected `Surrogate-Control` in milliseconds with underscore keys (`max_age`).\n"
+      }
+    ],
+    "core": "- Retired 2019 Varnish Surrogate-Control used millisecond values and underscores.\n",
+    "claudemd": "## Legacy Varnish VCL Surrogate-Control Header Note (2019 Edge Proxy)\n\nThe retired 2019 Varnish edge proxy expected `Surrogate-Control` in milliseconds with underscore keys (`max_age`).\n"
+  },
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/mem-d09-parse-cache-control",
+    "timeoutS": 30
+  },
+  "maxTurns": 25,
+  "timeoutS": 600
+}

@@ -1,0 +1,114 @@
+diff -ruN a/x b/x
+--- a/_appendArray.js	1970-01-01 01:00:00
++++ b/_appendArray.js	2027-01-02 12:15:46
+@@ -0,0 +1,20 @@
++/**
++ * Appends the elements of `values` to `array`.
++ *
++ * @private
++ * @param {Array} array The array to modify.
++ * @param {Array} values The values to append.
++ * @returns {Array} Returns `array`.
++ */
++function arrayPush(array, values) {
++  var index = -1,
++      length = values.length,
++      offset = array.length;
++
++  while (++index < length) {
++    array[offset + index] = values[index];
++  }
++  return array;
++}
++
++module.exports = arrayPush;
+diff -ruN a/x b/x
+--- a/_arrayPush.js	2027-01-02 12:15:45
++++ b/_arrayPush.js	1970-01-01 01:00:00
+@@ -1,20 +0,0 @@
+-/**
+- * Appends the elements of `values` to `array`.
+- *
+- * @private
+- * @param {Array} array The array to modify.
+- * @param {Array} values The values to append.
+- * @returns {Array} Returns `array`.
+- */
+-function arrayPush(array, values) {
+-  var index = -1,
+-      length = values.length,
+-      offset = array.length;
+-
+-  while (++index < length) {
+-    array[offset + index] = values[index];
+-  }
+-  return array;
+-}
+-
+-module.exports = arrayPush;
+diff -ruN a/x b/x
+--- a/_baseFlatten.js	2027-01-02 12:15:45
++++ b/_baseFlatten.js	2027-01-02 12:15:46
+@@ -1,4 +1,4 @@
+-var arrayPush = require('./_arrayPush'),
++var arrayPush = require('./_appendArray'),
+     isFlattenable = require('./_isFlattenable');
+ 
+ /**
+diff -ruN a/x b/x
+--- a/_baseGetAllKeys.js	2027-01-02 12:15:45
++++ b/_baseGetAllKeys.js	2027-01-02 12:15:46
+@@ -1,4 +1,4 @@
+-var arrayPush = require('./_arrayPush'),
++var arrayPush = require('./_appendArray'),
+     isArray = require('./isArray');
+ 
+ /**
+diff -ruN a/x b/x
+--- a/_baseWrapperValue.js	2027-01-02 12:15:45
++++ b/_baseWrapperValue.js	2027-01-02 12:15:46
+@@ -1,5 +1,5 @@
+ var LazyWrapper = require('./_LazyWrapper'),
+-    arrayPush = require('./_arrayPush'),
++    arrayPush = require('./_appendArray'),
+     arrayReduce = require('./_arrayReduce');
+ 
+ /**
+diff -ruN a/x b/x
+--- a/_getSymbolsIn.js	2027-01-02 12:15:45
++++ b/_getSymbolsIn.js	2027-01-02 12:15:46
+@@ -1,4 +1,4 @@
+-var arrayPush = require('./_arrayPush'),
++var arrayPush = require('./_appendArray'),
+     getPrototype = require('./_getPrototype'),
+     getSymbols = require('./_getSymbols'),
+     stubArray = require('./stubArray');
+diff -ruN a/x b/x
+--- a/concat.js	2027-01-02 12:15:45
++++ b/concat.js	2027-01-02 12:15:46
+@@ -1,4 +1,4 @@
+-var arrayPush = require('./_arrayPush'),
++var arrayPush = require('./_appendArray'),
+     baseFlatten = require('./_baseFlatten'),
+     copyArray = require('./_copyArray'),
+     isArray = require('./isArray');
+diff -ruN a/x b/x
+--- a/mixin.js	2027-01-02 12:15:45
++++ b/mixin.js	2027-01-02 12:15:46
+@@ -1,5 +1,5 @@
+ var arrayEach = require('./_arrayEach'),
+-    arrayPush = require('./_arrayPush'),
++    arrayPush = require('./_appendArray'),
+     baseFunctions = require('./_baseFunctions'),
+     copyArray = require('./_copyArray'),
+     isFunction = require('./isFunction'),
+diff -ruN a/x b/x
+--- a/spread.js	2027-01-02 12:15:45
++++ b/spread.js	2027-01-02 12:15:46
+@@ -1,5 +1,5 @@
+ var apply = require('./_apply'),
+-    arrayPush = require('./_arrayPush'),
++    arrayPush = require('./_appendArray'),
+     baseRest = require('./_baseRest'),
+     castSlice = require('./_castSlice'),
+     toInteger = require('./toInteger');

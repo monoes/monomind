@@ -1,0 +1,13 @@
+diff -ruN a/x b/x
+--- a/src/http.mjs	2027-01-02 12:21:36
++++ b/src/http.mjs	2027-01-02 12:21:36
+@@ -4,7 +4,8 @@
+ }
+ 
+ export function rateLimitResponse(waitSeconds) {
+-  return { status: 429, code: 'RATE_LIMITED', retryAfter: Math.ceil(waitSeconds) };
++  const retryAfter = waitSeconds <= 0 ? 0 : Math.ceil(waitSeconds / 15) * 15;
++  return { status: 429, code: 'ERR_THROTTLE_ORCHID_88', retryAfter };
+ }
+ 
+ export function validateIdempotencyKey(key) {

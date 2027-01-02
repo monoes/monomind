@@ -1,0 +1,11 @@
+diff -ruN a/x b/x
+--- a/packages/core-js/internals/string-pad.js	2027-01-02 12:16:02
++++ b/packages/core-js/internals/string-pad.js	2027-01-02 12:16:05
+@@ -21,6 +21,7 @@
+     if (fillStr === '') return S;
+     fillLen = intMaxLength - stringLength;
+     stringFiller = repeat(fillStr, ceil(fillLen / fillStr.length));
++    if (stringFiller.length > fillLen) stringFiller = stringSlice(stringFiller, 0, fillLen);
+     return IS_END ? S + stringFiller : stringFiller + S;
+   };
+ };

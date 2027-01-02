@@ -1,0 +1,20 @@
+diff -ruN a/x b/x
+--- a/src/format.mjs	2027-01-02 12:21:36
++++ b/src/format.mjs	2027-01-02 12:21:36
+@@ -12,7 +12,15 @@
+ }
+ 
+ export function formatDuration(ms) {
+-  return `${Math.floor(ms / 1000)}s`;
++  if (ms <= 0) return '0s';
++  if (ms < 1000) return '<1s';
++  let rem = Math.floor(ms / 1000);
++  const parts = [];
++  for (const [u, sec] of [['d', 86400], ['h', 3600], ['m', 60], ['s', 1]]) {
++    const n = Math.floor(rem / sec);
++    if (n > 0) { parts.push(`${n}${u}`); rem -= n * sec; }
++  }
++  return parts.join(' ');
+ }
+ 
+ export function truncateLabel(text, maxLen) {

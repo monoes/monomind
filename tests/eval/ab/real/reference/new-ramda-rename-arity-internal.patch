@@ -1,0 +1,132 @@
+diff -ruN a/x b/x
+--- a/source/bind.js	2027-01-02 12:15:52
++++ b/source/bind.js	2027-01-02 12:15:52
+@@ -1,4 +1,4 @@
+-import _arity from './internal/_arity.js';
++import _arity from './internal/_setArity.js';
+ import _curry2 from './internal/_curry2.js';
+ 
+ 
+diff -ruN a/x b/x
+--- a/source/cond.js	2027-01-02 12:15:52
++++ b/source/cond.js	2027-01-02 12:15:52
+@@ -1,4 +1,4 @@
+-import _arity from './internal/_arity.js';
++import _arity from './internal/_setArity.js';
+ import _curry1 from './internal/_curry1.js';
+ import map from './map.js';
+ import max from './max.js';
+diff -ruN a/x b/x
+--- a/source/curryN.js	2027-01-02 12:15:52
++++ b/source/curryN.js	2027-01-02 12:15:52
+@@ -1,4 +1,4 @@
+-import _arity from './internal/_arity.js';
++import _arity from './internal/_setArity.js';
+ import _curry1 from './internal/_curry1.js';
+ import _curry2 from './internal/_curry2.js';
+ import _curryN from './internal/_curryN.js';
+diff -ruN a/x b/x
+--- a/source/internal/_arity.js	2027-01-02 12:15:52
++++ b/source/internal/_arity.js	1970-01-01 01:00:00
+@@ -1,17 +0,0 @@
+-export default function _arity(n, fn) {
+-  /* eslint-disable no-unused-vars */
+-  switch (n) {
+-    case 0: return function() { return fn.apply(this, arguments); };
+-    case 1: return function(a0) { return fn.apply(this, arguments); };
+-    case 2: return function(a0, a1) { return fn.apply(this, arguments); };
+-    case 3: return function(a0, a1, a2) { return fn.apply(this, arguments); };
+-    case 4: return function(a0, a1, a2, a3) { return fn.apply(this, arguments); };
+-    case 5: return function(a0, a1, a2, a3, a4) { return fn.apply(this, arguments); };
+-    case 6: return function(a0, a1, a2, a3, a4, a5) { return fn.apply(this, arguments); };
+-    case 7: return function(a0, a1, a2, a3, a4, a5, a6) { return fn.apply(this, arguments); };
+-    case 8: return function(a0, a1, a2, a3, a4, a5, a6, a7) { return fn.apply(this, arguments); };
+-    case 9: return function(a0, a1, a2, a3, a4, a5, a6, a7, a8) { return fn.apply(this, arguments); };
+-    case 10: return function(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9) { return fn.apply(this, arguments); };
+-    default: throw new Error('First argument to _arity must be a non-negative integer no greater than ten');
+-  }
+-}
+diff -ruN a/x b/x
+--- a/source/internal/_createPartialApplicator.js	2027-01-02 12:15:52
++++ b/source/internal/_createPartialApplicator.js	2027-01-02 12:15:52
+@@ -1,4 +1,4 @@
+-import _arity from './_arity.js';
++import _arity from './_setArity.js';
+ import _curry2 from './_curry2.js';
+ 
+ 
+diff -ruN a/x b/x
+--- a/source/internal/_curryN.js	2027-01-02 12:15:52
++++ b/source/internal/_curryN.js	2027-01-02 12:15:52
+@@ -1,4 +1,4 @@
+-import _arity from './_arity.js';
++import _arity from './_setArity.js';
+ import _isPlaceholder from './_isPlaceholder.js';
+ 
+ 
+diff -ruN a/x b/x
+--- a/source/internal/_setArity.js	1970-01-01 01:00:00
++++ b/source/internal/_setArity.js	2027-01-02 12:15:52
+@@ -0,0 +1,17 @@
++export default function _arity(n, fn) {
++  /* eslint-disable no-unused-vars */
++  switch (n) {
++    case 0: return function() { return fn.apply(this, arguments); };
++    case 1: return function(a0) { return fn.apply(this, arguments); };
++    case 2: return function(a0, a1) { return fn.apply(this, arguments); };
++    case 3: return function(a0, a1, a2) { return fn.apply(this, arguments); };
++    case 4: return function(a0, a1, a2, a3) { return fn.apply(this, arguments); };
++    case 5: return function(a0, a1, a2, a3, a4) { return fn.apply(this, arguments); };
++    case 6: return function(a0, a1, a2, a3, a4, a5) { return fn.apply(this, arguments); };
++    case 7: return function(a0, a1, a2, a3, a4, a5, a6) { return fn.apply(this, arguments); };
++    case 8: return function(a0, a1, a2, a3, a4, a5, a6, a7) { return fn.apply(this, arguments); };
++    case 9: return function(a0, a1, a2, a3, a4, a5, a6, a7, a8) { return fn.apply(this, arguments); };
++    case 10: return function(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9) { return fn.apply(this, arguments); };
++    default: throw new Error('First argument to _arity must be a non-negative integer no greater than ten');
++  }
++}
+diff -ruN a/x b/x
+--- a/source/memoizeWith.js	2027-01-02 12:15:52
++++ b/source/memoizeWith.js	2027-01-02 12:15:52
+@@ -1,4 +1,4 @@
+-import _arity from './internal/_arity.js';
++import _arity from './internal/_setArity.js';
+ import _curry2 from './internal/_curry2.js';
+ import _has from './internal/_has.js';
+ 
+diff -ruN a/x b/x
+--- a/source/once.js	2027-01-02 12:15:52
++++ b/source/once.js	2027-01-02 12:15:52
+@@ -1,4 +1,4 @@
+-import _arity from './internal/_arity.js';
++import _arity from './internal/_setArity.js';
+ import _curry1 from './internal/_curry1.js';
+ 
+ 
+diff -ruN a/x b/x
+--- a/source/pipe.js	2027-01-02 12:15:52
++++ b/source/pipe.js	2027-01-02 12:15:52
+@@ -1,4 +1,4 @@
+-import _arity from './internal/_arity.js';
++import _arity from './internal/_setArity.js';
+ import _pipe from './internal/_pipe.js';
+ import reduce from './reduce.js';
+ import tail from './tail.js';
+diff -ruN a/x b/x
+--- a/source/pipeWith.js	2027-01-02 12:15:52
++++ b/source/pipeWith.js	2027-01-02 12:15:52
+@@ -1,4 +1,4 @@
+-import _arity from './internal/_arity.js';
++import _arity from './internal/_setArity.js';
+ import _curry2 from './internal/_curry2.js';
+ import head from './head.js';
+ import _reduce from './internal/_reduce.js';
+diff -ruN a/x b/x
+--- a/source/tryCatch.js	2027-01-02 12:15:52
++++ b/source/tryCatch.js	2027-01-02 12:15:52
+@@ -1,4 +1,4 @@
+-import _arity from './internal/_arity.js';
++import _arity from './internal/_setArity.js';
+ import _concat from './internal/_concat.js';
+ import _curry2 from './internal/_curry2.js';
+ 

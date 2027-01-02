@@ -1,0 +1,168 @@
+diff -ruN a/x b/x
+--- a/source/hasPath.js	2027-01-02 12:15:52
++++ b/source/hasPath.js	2027-01-02 12:15:52
+@@ -1,5 +1,5 @@
+ import _curry2 from './internal/_curry2.js';
+-import _has from './internal/_has.js';
++import _has from './internal/_hasOwn.js';
+ 
+ import isNil from './isNil.js';
+ 
+diff -ruN a/x b/x
+--- a/source/internal/_equals.js	2027-01-02 12:15:52
++++ b/source/internal/_equals.js	2027-01-02 12:15:52
+@@ -1,7 +1,7 @@
+ import _arrayFromIterator from './_arrayFromIterator.js';
+ import _includesWith from './_includesWith.js';
+ import _functionName from './_functionName.js';
+-import _has from './_has.js';
++import _has from './_hasOwn.js';
+ import _objectIs from './_objectIs.js';
+ import keys from '../keys.js';
+ import type from '../type.js';
+diff -ruN a/x b/x
+--- a/source/internal/_has.js	2027-01-02 12:15:52
++++ b/source/internal/_has.js	1970-01-01 01:00:00
+@@ -1,3 +0,0 @@
+-export default function _has(prop, obj) {
+-  return Object.prototype.hasOwnProperty.call(obj, prop);
+-}
+diff -ruN a/x b/x
+--- a/source/internal/_hasOwn.js	1970-01-01 01:00:00
++++ b/source/internal/_hasOwn.js	2027-01-02 12:15:52
+@@ -0,0 +1,3 @@
++export default function _has(prop, obj) {
++  return Object.prototype.hasOwnProperty.call(obj, prop);
++}
+diff -ruN a/x b/x
+--- a/source/internal/_isArguments.js	2027-01-02 12:15:52
++++ b/source/internal/_isArguments.js	2027-01-02 12:15:52
+@@ -1,4 +1,4 @@
+-import _has from './_has.js';
++import _has from './_hasOwn.js';
+ 
+ 
+ var toString = Object.prototype.toString;
+diff -ruN a/x b/x
+--- a/source/internal/_objectAssign.js	2027-01-02 12:15:52
++++ b/source/internal/_objectAssign.js	2027-01-02 12:15:52
+@@ -1,4 +1,4 @@
+-import _has from './_has.js';
++import _has from './_hasOwn.js';
+ 
+ // Based on https://developer.mozilla.org/en/docs/Web/JavaScript/Reference/Global_Objects/Object/assign
+ function _objectAssign(target) {
+diff -ruN a/x b/x
+--- a/source/internal/_toPairs.js	2027-01-02 12:15:52
++++ b/source/internal/_toPairs.js	2027-01-02 12:15:52
+@@ -1,4 +1,4 @@
+-import _has from './_has.js';
++import _has from './_hasOwn.js';
+ 
+ 
+ export default function _toPairs(obj) {
+diff -ruN a/x b/x
+--- a/source/internal/_xreduceBy.js	2027-01-02 12:15:52
++++ b/source/internal/_xreduceBy.js	2027-01-02 12:15:52
+@@ -1,5 +1,5 @@
+ import _clone from './_clone.js';
+-import _has from './_has.js';
++import _has from './_hasOwn.js';
+ import _xfBase from './_xfBase.js';
+ 
+ 
+diff -ruN a/x b/x
+--- a/source/invert.js	2027-01-02 12:15:52
++++ b/source/invert.js	2027-01-02 12:15:52
+@@ -1,5 +1,5 @@
+ import _curry1 from './internal/_curry1.js';
+-import _has from './internal/_has.js';
++import _has from './internal/_hasOwn.js';
+ import keys from './keys.js';
+ 
+ 
+diff -ruN a/x b/x
+--- a/source/keys.js	2027-01-02 12:15:52
++++ b/source/keys.js	2027-01-02 12:15:52
+@@ -1,5 +1,5 @@
+ import _curry1 from './internal/_curry1.js';
+-import _has from './internal/_has.js';
++import _has from './internal/_hasOwn.js';
+ import _isArguments from './internal/_isArguments.js';
+ 
+ // cover IE < 9 keys issues
+diff -ruN a/x b/x
+--- a/source/memoizeWith.js	2027-01-02 12:15:52
++++ b/source/memoizeWith.js	2027-01-02 12:15:52
+@@ -1,6 +1,6 @@
+ import _arity from './internal/_arity.js';
+ import _curry2 from './internal/_curry2.js';
+-import _has from './internal/_has.js';
++import _has from './internal/_hasOwn.js';
+ 
+ 
+ /**
+diff -ruN a/x b/x
+--- a/source/mergeWithKey.js	2027-01-02 12:15:52
++++ b/source/mergeWithKey.js	2027-01-02 12:15:52
+@@ -1,5 +1,5 @@
+ import _curry3 from './internal/_curry3.js';
+-import _has from './internal/_has.js';
++import _has from './internal/_hasOwn.js';
+ 
+ 
+ /**
+diff -ruN a/x b/x
+--- a/source/modifyPath.js	2027-01-02 12:15:52
++++ b/source/modifyPath.js	2027-01-02 12:15:52
+@@ -1,7 +1,7 @@
+ import _curry3 from './internal/_curry3.js';
+ import _isArray from './internal/_isArray.js';
+ import _isObject from './internal/_isObject.js';
+-import _has from './internal/_has.js';
++import _has from './internal/_hasOwn.js';
+ import _assoc from './internal/_assoc.js';
+ import _modify from './internal/_modify.js';
+ 
+diff -ruN a/x b/x
+--- a/source/reduceBy.js	2027-01-02 12:15:52
++++ b/source/reduceBy.js	2027-01-02 12:15:52
+@@ -1,7 +1,7 @@
+ import _clone from './internal/_clone.js';
+ import _curryN from './internal/_curryN.js';
+ import _dispatchable from './internal/_dispatchable.js';
+-import _has from './internal/_has.js';
++import _has from './internal/_hasOwn.js';
+ import _reduced from './internal/_reduced.js';
+ import _xReduce from './internal/_xReduce.js';
+ import _xreduceBy from './internal/_xreduceBy.js';
+diff -ruN a/x b/x
+--- a/source/renameKeys.js	2027-01-02 12:15:52
++++ b/source/renameKeys.js	2027-01-02 12:15:52
+@@ -1,5 +1,5 @@
+ import _curry2 from './internal/_curry2.js';
+-import _has from './internal/_has.js';
++import _has from './internal/_hasOwn.js';
+ import _mapKeys from './internal/_mapKeys.js';
+ 
+ 
+diff -ruN a/x b/x
+--- a/source/where.js	2027-01-02 12:15:52
++++ b/source/where.js	2027-01-02 12:15:52
+@@ -1,5 +1,5 @@
+ import _curry2 from './internal/_curry2.js';
+-import _has from './internal/_has.js';
++import _has from './internal/_hasOwn.js';
+ 
+ 
+ /**
+diff -ruN a/x b/x
+--- a/source/whereAny.js	2027-01-02 12:15:52
++++ b/source/whereAny.js	2027-01-02 12:15:52
+@@ -1,5 +1,5 @@
+ import _curry2 from './internal/_curry2.js';
+-import _has from './internal/_has.js';
++import _has from './internal/_hasOwn.js';
+ 
+ 
+ /**

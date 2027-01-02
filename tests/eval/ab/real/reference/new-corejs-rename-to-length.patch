@@ -1,0 +1,157 @@
+diff -ruN a/x b/x
+--- a/packages/core-js/internals/clamp-to-length.js	1970-01-01 01:00:00
++++ b/packages/core-js/internals/clamp-to-length.js	2027-01-02 12:16:56
+@@ -0,0 +1,11 @@
++'use strict';
++var toIntegerOrInfinity = require('../internals/to-integer-or-infinity');
++
++var min = Math.min;
++
++// `ToLength` abstract operation
++// https://tc39.es/ecma262/#sec-tolength
++module.exports = function (argument) {
++  var len = toIntegerOrInfinity(argument);
++  return len > 0 ? min(len, 0x1FFFFFFFFFFFFF) : 0; // 2 ** 53 - 1 == 9007199254740991
++};
+diff -ruN a/x b/x
+--- a/packages/core-js/internals/length-of-array-like.js	2027-01-02 12:16:53
++++ b/packages/core-js/internals/length-of-array-like.js	2027-01-02 12:16:57
+@@ -1,5 +1,5 @@
+ 'use strict';
+-var toLength = require('../internals/to-length');
++var toLength = require('../internals/clamp-to-length');
+ 
+ // `LengthOfArrayLike` abstract operation
+ // https://tc39.es/ecma262/#sec-lengthofarraylike
+diff -ruN a/x b/x
+--- a/packages/core-js/internals/string-pad.js	2027-01-02 12:16:53
++++ b/packages/core-js/internals/string-pad.js	2027-01-02 12:16:57
+@@ -1,6 +1,6 @@
+ 'use strict';
+ var uncurryThis = require('../internals/function-uncurry-this');
+-var toLength = require('../internals/to-length');
++var toLength = require('../internals/clamp-to-length');
+ var toString = require('../internals/to-string');
+ var $repeat = require('../internals/string-repeat');
+ var requireObjectCoercible = require('../internals/require-object-coercible');
+diff -ruN a/x b/x
+--- a/packages/core-js/internals/to-index.js	2027-01-02 12:16:53
++++ b/packages/core-js/internals/to-index.js	2027-01-02 12:16:57
+@@ -1,6 +1,6 @@
+ 'use strict';
+ var toIntegerOrInfinity = require('../internals/to-integer-or-infinity');
+-var toLength = require('../internals/to-length');
++var toLength = require('../internals/clamp-to-length');
+ 
+ var $RangeError = RangeError;
+ 
+diff -ruN a/x b/x
+--- a/packages/core-js/internals/to-length.js	2027-01-02 12:16:53
++++ b/packages/core-js/internals/to-length.js	1970-01-01 01:00:00
+@@ -1,11 +0,0 @@
+-'use strict';
+-var toIntegerOrInfinity = require('../internals/to-integer-or-infinity');
+-
+-var min = Math.min;
+-
+-// `ToLength` abstract operation
+-// https://tc39.es/ecma262/#sec-tolength
+-module.exports = function (argument) {
+-  var len = toIntegerOrInfinity(argument);
+-  return len > 0 ? min(len, 0x1FFFFFFFFFFFFF) : 0; // 2 ** 53 - 1 == 9007199254740991
+-};
+diff -ruN a/x b/x
+--- a/packages/core-js/modules/es.array-buffer.slice.js	2027-01-02 12:16:54
++++ b/packages/core-js/modules/es.array-buffer.slice.js	2027-01-02 12:16:57
+@@ -5,7 +5,7 @@
+ var ArrayBufferModule = require('../internals/array-buffer');
+ var anObject = require('../internals/an-object');
+ var toAbsoluteIndex = require('../internals/to-absolute-index');
+-var toLength = require('../internals/to-length');
++var toLength = require('../internals/clamp-to-length');
+ 
+ var ArrayBuffer = ArrayBufferModule.ArrayBuffer;
+ var DataView = ArrayBufferModule.DataView;
+diff -ruN a/x b/x
+--- a/packages/core-js/modules/es.string.ends-with.js	2027-01-02 12:16:54
++++ b/packages/core-js/modules/es.string.ends-with.js	2027-01-02 12:16:57
+@@ -2,7 +2,7 @@
+ var $ = require('../internals/export');
+ var uncurryThis = require('../internals/function-uncurry-this-clause');
+ var getOwnPropertyDescriptor = require('../internals/object-get-own-property-descriptor').f;
+-var toLength = require('../internals/to-length');
++var toLength = require('../internals/clamp-to-length');
+ var toString = require('../internals/to-string');
+ var notARegExp = require('../internals/not-a-regexp');
+ var requireObjectCoercible = require('../internals/require-object-coercible');
+diff -ruN a/x b/x
+--- a/packages/core-js/modules/es.string.match-all.js	2027-01-02 12:16:54
++++ b/packages/core-js/modules/es.string.match-all.js	2027-01-02 12:16:57
+@@ -6,7 +6,7 @@
+ var createIteratorConstructor = require('../internals/iterator-create-constructor');
+ var createIterResultObject = require('../internals/create-iter-result-object');
+ var requireObjectCoercible = require('../internals/require-object-coercible');
+-var toLength = require('../internals/to-length');
++var toLength = require('../internals/clamp-to-length');
+ var toString = require('../internals/to-string');
+ var anObject = require('../internals/an-object');
+ var isObject = require('../internals/is-object');
+diff -ruN a/x b/x
+--- a/packages/core-js/modules/es.string.match.js	2027-01-02 12:16:54
++++ b/packages/core-js/modules/es.string.match.js	2027-01-02 12:16:57
+@@ -4,7 +4,7 @@
+ var fixRegExpWellKnownSymbolLogic = require('../internals/fix-regexp-well-known-symbol-logic');
+ var anObject = require('../internals/an-object');
+ var isObject = require('../internals/is-object');
+-var toLength = require('../internals/to-length');
++var toLength = require('../internals/clamp-to-length');
+ var toString = require('../internals/to-string');
+ var requireObjectCoercible = require('../internals/require-object-coercible');
+ var getMethod = require('../internals/get-method');
+diff -ruN a/x b/x
+--- a/packages/core-js/modules/es.string.replace.js	2027-01-02 12:16:54
++++ b/packages/core-js/modules/es.string.replace.js	2027-01-02 12:16:57
+@@ -8,7 +8,7 @@
+ var isCallable = require('../internals/is-callable');
+ var isObject = require('../internals/is-object');
+ var toIntegerOrInfinity = require('../internals/to-integer-or-infinity');
+-var toLength = require('../internals/to-length');
++var toLength = require('../internals/clamp-to-length');
+ var toString = require('../internals/to-string');
+ var requireObjectCoercible = require('../internals/require-object-coercible');
+ var advanceStringIndex = require('../internals/advance-string-index');
+diff -ruN a/x b/x
+--- a/packages/core-js/modules/es.string.split.js	2027-01-02 12:16:54
++++ b/packages/core-js/modules/es.string.split.js	2027-01-02 12:16:57
+@@ -7,7 +7,7 @@
+ var requireObjectCoercible = require('../internals/require-object-coercible');
+ var speciesConstructor = require('../internals/species-constructor');
+ var advanceStringIndex = require('../internals/advance-string-index');
+-var toLength = require('../internals/to-length');
++var toLength = require('../internals/clamp-to-length');
+ var toString = require('../internals/to-string');
+ var getMethod = require('../internals/get-method');
+ var getRegExpFlags = require('../internals/regexp-get-flags');
+diff -ruN a/x b/x
+--- a/packages/core-js/modules/es.string.starts-with.js	2027-01-02 12:16:54
++++ b/packages/core-js/modules/es.string.starts-with.js	2027-01-02 12:16:57
+@@ -2,7 +2,7 @@
+ var $ = require('../internals/export');
+ var uncurryThis = require('../internals/function-uncurry-this-clause');
+ var getOwnPropertyDescriptor = require('../internals/object-get-own-property-descriptor').f;
+-var toLength = require('../internals/to-length');
++var toLength = require('../internals/clamp-to-length');
+ var toString = require('../internals/to-string');
+ var notARegExp = require('../internals/not-a-regexp');
+ var requireObjectCoercible = require('../internals/require-object-coercible');
+diff -ruN a/x b/x
+--- a/packages/core-js/modules/es.typed-array.subarray.js	2027-01-02 12:16:54
++++ b/packages/core-js/modules/es.typed-array.subarray.js	2027-01-02 12:16:57
+@@ -1,6 +1,6 @@
+ 'use strict';
+ var ArrayBufferViewCore = require('../internals/array-buffer-view-core');
+-var toLength = require('../internals/to-length');
++var toLength = require('../internals/clamp-to-length');
+ var toAbsoluteIndex = require('../internals/to-absolute-index');
+ 
+ var aTypedArray = ArrayBufferViewCore.aTypedArray;

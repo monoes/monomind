@@ -1,0 +1,170 @@
+diff -ruN a/x b/x
+--- a/_baseSlice.js	2027-01-02 12:15:44
++++ b/_baseSlice.js	1970-01-01 01:00:00
+@@ -1,31 +0,0 @@
+-/**
+- * The base implementation of `_.slice` without an iteratee call guard.
+- *
+- * @private
+- * @param {Array} array The array to slice.
+- * @param {number} [start=0] The start position.
+- * @param {number} [end=array.length] The end position.
+- * @returns {Array} Returns the slice of `array`.
+- */
+-function baseSlice(array, start, end) {
+-  var index = -1,
+-      length = array.length;
+-
+-  if (start < 0) {
+-    start = -start > length ? 0 : (length + start);
+-  }
+-  end = end > length ? length : end;
+-  if (end < 0) {
+-    end += length;
+-  }
+-  length = start > end ? 0 : ((end - start) >>> 0);
+-  start >>>= 0;
+-
+-  var result = Array(length);
+-  while (++index < length) {
+-    result[index] = array[index + start];
+-  }
+-  return result;
+-}
+-
+-module.exports = baseSlice;
+diff -ruN a/x b/x
+--- a/_baseWhile.js	2027-01-02 12:15:44
++++ b/_baseWhile.js	2027-01-02 12:15:44
+@@ -1,4 +1,4 @@
+-var baseSlice = require('./_baseSlice');
++var baseSlice = require('./_sliceArray');
+ 
+ /**
+  * The base implementation of methods like `_.dropWhile` and `_.takeWhile`
+diff -ruN a/x b/x
+--- a/_castSlice.js	2027-01-02 12:15:44
++++ b/_castSlice.js	2027-01-02 12:15:44
+@@ -1,4 +1,4 @@
+-var baseSlice = require('./_baseSlice');
++var baseSlice = require('./_sliceArray');
+ 
+ /**
+  * Casts `array` to a slice if it's needed.
+diff -ruN a/x b/x
+--- a/_parent.js	2027-01-02 12:15:44
++++ b/_parent.js	2027-01-02 12:15:44
+@@ -1,5 +1,5 @@
+ var baseGet = require('./_baseGet'),
+-    baseSlice = require('./_baseSlice');
++    baseSlice = require('./_sliceArray');
+ 
+ /**
+  * Gets the parent value at `path` of `object`.
+diff -ruN a/x b/x
+--- a/_sliceArray.js	1970-01-01 01:00:00
++++ b/_sliceArray.js	2027-01-02 12:15:44
+@@ -0,0 +1,31 @@
++/**
++ * The base implementation of `_.slice` without an iteratee call guard.
++ *
++ * @private
++ * @param {Array} array The array to slice.
++ * @param {number} [start=0] The start position.
++ * @param {number} [end=array.length] The end position.
++ * @returns {Array} Returns the slice of `array`.
++ */
++function baseSlice(array, start, end) {
++  var index = -1,
++      length = array.length;
++
++  if (start < 0) {
++    start = -start > length ? 0 : (length + start);
++  }
++  end = end > length ? length : end;
++  if (end < 0) {
++    end += length;
++  }
++  length = start > end ? 0 : ((end - start) >>> 0);
++  start >>>= 0;
++
++  var result = Array(length);
++  while (++index < length) {
++    result[index] = array[index + start];
++  }
++  return result;
++}
++
++module.exports = baseSlice;
+diff -ruN a/x b/x
+--- a/chunk.js	2027-01-02 12:15:44
++++ b/chunk.js	2027-01-02 12:15:44
+@@ -1,4 +1,4 @@
+-var baseSlice = require('./_baseSlice'),
++var baseSlice = require('./_sliceArray'),
+     isIterateeCall = require('./_isIterateeCall'),
+     toInteger = require('./toInteger');
+ 
+diff -ruN a/x b/x
+--- a/drop.js	2027-01-02 12:15:44
++++ b/drop.js	2027-01-02 12:15:44
+@@ -1,4 +1,4 @@
+-var baseSlice = require('./_baseSlice'),
++var baseSlice = require('./_sliceArray'),
+     toInteger = require('./toInteger');
+ 
+ /**
+diff -ruN a/x b/x
+--- a/dropRight.js	2027-01-02 12:15:44
++++ b/dropRight.js	2027-01-02 12:15:44
+@@ -1,4 +1,4 @@
+-var baseSlice = require('./_baseSlice'),
++var baseSlice = require('./_sliceArray'),
+     toInteger = require('./toInteger');
+ 
+ /**
+diff -ruN a/x b/x
+--- a/initial.js	2027-01-02 12:15:44
++++ b/initial.js	2027-01-02 12:15:44
+@@ -1,4 +1,4 @@
+-var baseSlice = require('./_baseSlice');
++var baseSlice = require('./_sliceArray');
+ 
+ /**
+  * Gets all but the last element of `array`.
+diff -ruN a/x b/x
+--- a/slice.js	2027-01-02 12:15:44
++++ b/slice.js	2027-01-02 12:15:44
+@@ -1,4 +1,4 @@
+-var baseSlice = require('./_baseSlice'),
++var baseSlice = require('./_sliceArray'),
+     isIterateeCall = require('./_isIterateeCall'),
+     toInteger = require('./toInteger');
+ 
+diff -ruN a/x b/x
+--- a/tail.js	2027-01-02 12:15:44
++++ b/tail.js	2027-01-02 12:15:44
+@@ -1,4 +1,4 @@
+-var baseSlice = require('./_baseSlice');
++var baseSlice = require('./_sliceArray');
+ 
+ /**
+  * Gets all but the first element of `array`.
+diff -ruN a/x b/x
+--- a/take.js	2027-01-02 12:15:44
++++ b/take.js	2027-01-02 12:15:44
+@@ -1,4 +1,4 @@
+-var baseSlice = require('./_baseSlice'),
++var baseSlice = require('./_sliceArray'),
+     toInteger = require('./toInteger');
+ 
+ /**
+diff -ruN a/x b/x
+--- a/takeRight.js	2027-01-02 12:15:44
++++ b/takeRight.js	2027-01-02 12:15:44
+@@ -1,4 +1,4 @@
+-var baseSlice = require('./_baseSlice'),
++var baseSlice = require('./_sliceArray'),
+     toInteger = require('./toInteger');
+ 
+ /**

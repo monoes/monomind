@@ -1,0 +1,24 @@
+{
+  "id": "mem-18-cache-ttl-policy",
+  "title": "memory: update ttlSecondsFor resource TTL table",
+  "tags": ["memory", "requires-memory", "cache"],
+  "fixture": "fixtures/mem-kit",
+  "prompt": "Update cache ttlSecondsFor resource TTL seconds table profile catalog feature-flag session per Orchid policy.",
+  "memory": {
+    "documents": [
+      {
+        "path": "policies/cache-ttl-policy.md",
+        "content": "# Orchid Cache ttlSecondsFor Resource TTL Policy\n\nScope: Update cache ttlSecondsFor resource TTL seconds table profile catalog feature-flag session per Orchid policy.\n\nOrchid cache ttlSecondsFor(resource) TTL seconds table: `profile` = `420`, `catalog` = `1800`, `feature-flag` = `95`, `session` = `3600`, and unknown resources default to `120` seconds.\n"
+      }
+    ],
+    "core": "- ttlSecondsFor: profile=420, catalog=1800, feature-flag=95, session=3600, default=120.\n",
+    "claudemd": "## Orchid Cache ttlSecondsFor Resource TTL Policy\n\nOrchid cache ttlSecondsFor(resource) TTL seconds table: `profile` = `420`, `catalog` = `1800`, `feature-flag` = `95`, `session` = `3600`, and unknown resources default to `120` seconds.\n"
+  },
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/mem-18-cache-ttl-policy",
+    "timeoutS": 30
+  },
+  "maxTurns": 25,
+  "timeoutS": 600
+}

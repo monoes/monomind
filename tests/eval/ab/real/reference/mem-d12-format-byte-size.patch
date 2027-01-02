@@ -1,0 +1,13 @@
+diff -ruN a/x b/x
+--- a/src/format.mjs	2027-01-02 12:21:36
++++ b/src/format.mjs	2027-01-02 12:21:36
+@@ -20,5 +20,8 @@
+ }
+ 
+ export function formatByteSize(bytes) {
+-  return `${bytes} B`;
++  if (bytes < 1024) return `${bytes} B`;
++  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
++  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
++  return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+ }

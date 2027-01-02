@@ -1,0 +1,14 @@
+{
+  "id": "new-ramda-bug-dropwhile-coupled",
+  "title": "ramda: dropWhile filters out later matching elements in both direct and transducer modes",
+  "tags": ["bug-localisation", "callers-impact", "no-file-hint", "ramda"],
+  "fixture": "slice:ramda-0.31.3-bug-dropwhile-coupled",
+  "prompt": "This is a copy of Ramda 0.31.3 (ESM under the source directory). `R.dropWhile` is behaving like `R.reject` instead of stopping once the predicate first returns `false`: `R.dropWhile(x => x <= 2, [1, 2, 3, 4, 2, 1])` drops the trailing `2, 1` as well, and using `R.dropWhile` as a transducer (`R.into([], R.dropWhile(x => x <= 2), [1, 2, 3, 4, 2, 1])`) has the exact same bug. Strings (`R.dropWhile(c => c !== \"d\", \"Ramda\")`) must also keep everything from the first non-matching character onward. Fix both the direct and transducer paths.",
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/new-ramda-bug-dropwhile-coupled",
+    "timeoutS": 60
+  },
+  "maxTurns": 40,
+  "timeoutS": 900
+}

@@ -1,0 +1,25 @@
+diff -ruN a/x b/x
+--- a/source/internal/_aperture.js	2027-01-02 12:15:50
++++ b/source/internal/_aperture.js	2027-01-02 12:15:50
+@@ -1,6 +1,6 @@
+ export default function _aperture(n, list) {
+   var idx = 0;
+-  var limit = list.length - n;
++  var limit = list.length - (n - 1);
+   var acc = new Array(limit >= 0 ? limit : 0);
+   while (idx < limit) {
+     acc[idx] = Array.prototype.slice.call(list, idx, idx + n);
+diff -ruN a/x b/x
+--- a/source/internal/_xaperture.js	2027-01-02 12:15:50
++++ b/source/internal/_xaperture.js	2027-01-02 12:15:50
+@@ -14,9 +14,8 @@
+   return this.xf['@@transducer/result'](result);
+ };
+ XAperture.prototype['@@transducer/step'] = function(result, input) {
+-  var out = this.full ? this.xf['@@transducer/step'](result, this.getCopy()) : result;
+   this.store(input);
+-  return out;
++  return this.full ? this.xf['@@transducer/step'](result, this.getCopy()) : result;
+ };
+ XAperture.prototype.store = function(input) {
+   this.acc[this.pos] = input;

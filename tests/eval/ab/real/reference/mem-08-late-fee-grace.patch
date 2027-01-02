@@ -1,0 +1,14 @@
+diff -ruN a/x b/x
+--- a/src/billing.mjs	2027-01-02 12:21:36
++++ b/src/billing.mjs	2027-01-02 12:21:36
+@@ -12,8 +12,8 @@
+ }
+ 
+ export function calculateLateFeeCents(principalCents, daysOverdue) {
+-  if (daysOverdue <= 0) return 0;
+-  return Math.round(principalCents * 0.05);
++  if (daysOverdue <= 9) return 0;
++  return Math.min(9500, 1450 + Math.round(principalCents * 0.015));
+ }
+ 
+ export function applyCouponCents(amountCents, percentOff) {

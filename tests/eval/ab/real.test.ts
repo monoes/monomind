@@ -34,6 +34,11 @@ const hardTasks = readdirSync(join(AB, 'tasks-hard'))
   .sort()
   .map((f) => JSON.parse(readFileSync(join(AB, 'tasks-hard', f), 'utf8')));
 
+const newTasks = readdirSync(join(AB, 'tasks-new'))
+  .filter((f) => f.endsWith('.json'))
+  .sort()
+  .map((f) => JSON.parse(readFileSync(join(AB, 'tasks-new', f), 'utf8')));
+
 describe('real task set', () => {
   it('has exactly 30 uniquely named tasks in the shared task schema', () => {
     expect(tasks).toHaveLength(30);
@@ -95,7 +100,7 @@ describe('slices manifest', () => {
   });
 
   it('uses every slice in at least one task of either set', () => {
-    const used = new Set([...tasks, ...hardTasks].map((t) => sliceId(t.fixture)));
+    const used = new Set([...tasks, ...hardTasks, ...newTasks].map((t) => sliceId(t.fixture)));
     const bases = new Set(Object.values(manifest.slices).map((s) => s.base));
     for (const id of Object.keys(manifest.slices))
       expect(used.has(id) || bases.has(id), id).toBe(true);

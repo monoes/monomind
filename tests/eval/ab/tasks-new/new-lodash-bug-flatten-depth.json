@@ -1,0 +1,14 @@
+{
+  "id": "new-lodash-bug-flatten-depth",
+  "title": "lodash: flattenDepth and flatMapDepth stop one level too shallow at depth 2",
+  "tags": ["bug-localisation", "no-file-hint", "lodash"],
+  "fixture": "slice:lodash-4.17.21-bug-flatten-depth",
+  "prompt": "This is a copy of the lodash 4.17.21 distribution containing both the single-file bundle and the per-method CommonJS modules (plus the functional programming wrappers). A regression broke bounded array flattening: calling `flattenDepth([1, [2, [3, [4]], 5]], 2)` only flattens a single level instead of two, and `flatMapDepth([1, 2], n => [[[n, n]]], 2)` similarly stops one level early. Both the single-file distribution and the per-method modules (including the curried fp wrapper) are affected, while depth 1 and unbounded deep flattening still pass simple checks. Find the underlying cause and fix every place where the flattening logic is defined without changing the public API.",
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/new-lodash-bug-flatten-depth",
+    "timeoutS": 60
+  },
+  "maxTurns": 40,
+  "timeoutS": 900
+}

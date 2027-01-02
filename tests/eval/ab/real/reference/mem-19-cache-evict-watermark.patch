@@ -1,0 +1,15 @@
+diff -ruN a/x b/x
+--- a/src/cache.mjs	2027-01-02 12:21:36
++++ b/src/cache.mjs	2027-01-02 12:21:36
+@@ -8,7 +8,10 @@
+ }
+ 
+ export function evictEntries(entries, capacity) {
+-  return entries.slice(0, capacity);
++  const high = Math.floor(capacity * 0.85);
++  if (entries.length <= high) return entries.slice();
++  const low = Math.floor(capacity * 0.6);
++  return entries.slice(entries.length - low);
+ }
+ 
+ export function cacheStateHeader(ageSec, maxAgeSec) {

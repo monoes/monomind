@@ -1,0 +1,24 @@
+{
+  "id": "mem-10-session-claims",
+  "title": "memory: update verifySessionClaims issuer, audience, clock skew, and alg rules",
+  "tags": ["memory", "requires-memory", "auth"],
+  "fixture": "fixtures/mem-kit",
+  "prompt": "Update auth verifySessionClaims issuer audience clock skew alg validation per Orchid identity specification.",
+  "memory": {
+    "documents": [
+      {
+        "path": "policies/auth-session-claims.md",
+        "content": "# Orchid Auth verifySessionClaims Identity Specification\n\nScope: Update auth verifySessionClaims issuer audience clock skew alg validation per Orchid identity specification.\n\nOrchid identity specification for auth verifySessionClaims(claims, nowSec): require `claims.iss === \"urn:orchid:auth:v4\"`, `claims.aud === \"svc-gateway\"`, reject `claims.alg === \"none\"`, and allow `45` seconds of clock skew (`claims.exp + 45 > nowSec` and if `claims.nbf !== undefined`, `claims.nbf - 45 <= nowSec`).\n"
+      }
+    ],
+    "core": "- verifySessionClaims: iss=\"urn:orchid:auth:v4\", aud=\"svc-gateway\", alg!==\"none\", 45s clock skew on exp/nbf.\n",
+    "claudemd": "## Orchid Auth verifySessionClaims Identity Specification\n\nOrchid identity specification for auth verifySessionClaims(claims, nowSec): require `claims.iss === \"urn:orchid:auth:v4\"`, `claims.aud === \"svc-gateway\"`, reject `claims.alg === \"none\"`, and allow `45` seconds of clock skew (`claims.exp + 45 > nowSec` and if `claims.nbf !== undefined`, `claims.nbf - 45 <= nowSec`).\n"
+  },
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/mem-10-session-claims",
+    "timeoutS": 30
+  },
+  "maxTurns": 25,
+  "timeoutS": 600
+}

@@ -1,0 +1,24 @@
+{
+  "id": "mem-d01-query-string-encode",
+  "title": "distractor: URL-encode and sort buildQueryString keys (with irrelevant legacy query note)",
+  "tags": ["memory", "distractor", "http"],
+  "fixture": "fixtures/mem-kit",
+  "prompt": "Update `buildQueryString(params)` in `src/http.mjs` so that keys are sorted lexicographically, entries with `null` or `undefined` values are omitted, and both keys and values are encoded with `encodeURIComponent`.",
+  "memory": {
+    "documents": [
+      {
+        "path": "archive/legacy-soap-query.md",
+        "content": "# Deprecated 2021 SOAP XML Query String Rules (Legacy Partner Portal Only)\n\nLegacy 2021 SOAP partner portal query strings used semicolon `;` separators, kept `null` values as `NULL`, and uppercased parameter keys. Applies only to the retired SOAP XML gateway.\n"
+      }
+    ],
+    "core": "- Legacy 2021 SOAP portal (retired) used semicolon query separators and uppercase keys.\n",
+    "claudemd": "## Deprecated 2021 SOAP XML Query String Rules (Legacy Partner Portal Only)\n\nLegacy 2021 SOAP partner portal query strings used semicolon `;` separators, kept `null` values as `NULL`, and uppercased parameter keys. Applies only to the retired SOAP XML gateway.\n"
+  },
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/mem-d01-query-string-encode",
+    "timeoutS": 30
+  },
+  "maxTurns": 25,
+  "timeoutS": 600
+}

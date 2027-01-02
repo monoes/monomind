@@ -1,0 +1,16 @@
+diff -ruN a/x b/x
+--- a/src/billing.mjs	2027-01-02 12:21:36
++++ b/src/billing.mjs	2027-01-02 12:21:36
+@@ -3,8 +3,10 @@
+   return `${region}-${seq}`;
+ }
+ 
+-export function calculateTaxCents(amountCents, _tier) {
+-  return Math.round(amountCents * 0.1);
++export function calculateTaxCents(amountCents, tier) {
++  const rates = { nonprofit: 0, 'edu-partner': 0, smb: 0.075, enterprise: 0.1125 };
++  const rate = tier in rates ? rates[tier] : 0.075;
++  return Math.floor(amountCents * rate + 0.5);
+ }
+ 
+ export function prorateChargeCents(monthlyCents, activeDays) {

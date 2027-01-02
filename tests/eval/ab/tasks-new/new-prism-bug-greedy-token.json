@@ -1,0 +1,14 @@
+{
+  "id": "new-prism-bug-greedy-token",
+  "title": "prismjs: greedy grammar matching corrupts already-tokenized strings containing comments",
+  "tags": ["bug-localisation", "no-file-hint", "prismjs"],
+  "fixture": "slice:prismjs-1.30.0-bug-greedy-token",
+  "prompt": "This is a copy of PrismJS 1.30.0 (main bundle and core component). Greedy token matching has a regression in the tokenizer: when a later greedy pattern starts inside an already-matched `Token`, the matcher fails to skip it instead of preserving the existing token. For instance, in a grammar with greedy strings and greedy comments (like C-like/JavaScript), highlighting `\"http://example.com\"` or `// \"quoted\"` corrupts the string/comment token boundary in both the main bundle and the core component. Find the matcher guard and restore it in every copy.",
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/new-prism-bug-greedy-token",
+    "timeoutS": 60
+  },
+  "maxTurns": 40,
+  "timeoutS": 900
+}

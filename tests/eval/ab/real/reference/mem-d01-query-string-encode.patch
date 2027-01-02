@@ -1,0 +1,14 @@
+diff -ruN a/x b/x
+--- a/src/http.mjs	2027-01-02 12:21:36
++++ b/src/http.mjs	2027-01-02 12:21:36
+@@ -17,7 +17,9 @@
+ 
+ export function buildQueryString(params) {
+   return Object.entries(params)
+-    .map(([k, v]) => `${k}=${v}`)
++    .filter(([, v]) => v !== null && v !== undefined)
++    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
++    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
+     .join('&');
+ }
+ 

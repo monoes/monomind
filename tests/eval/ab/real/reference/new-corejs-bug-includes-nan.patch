@@ -1,0 +1,12 @@
+diff -ruN a/x b/x
+--- a/packages/core-js/internals/array-includes.js	2027-01-02 12:16:30
++++ b/packages/core-js/internals/array-includes.js	2027-01-02 12:16:31
+@@ -13,7 +13,7 @@
+     var value;
+     // Array#includes uses SameValueZero equality algorithm
+     // eslint-disable-next-line no-self-compare -- NaN check
+-    if (false && IS_INCLUDES && el !== el) while (length > index) {
++    if (IS_INCLUDES && el !== el) while (length > index) {
+       value = O[index++];
+       // eslint-disable-next-line no-self-compare -- NaN check
+       if (value !== value) return true;

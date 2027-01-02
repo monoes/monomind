@@ -1,0 +1,14 @@
+{
+  "id": "new-prism-bug-clone-cyclic",
+  "title": "prismjs: util.clone overflows the stack on cyclic grammar objects",
+  "tags": ["bug-localisation", "no-file-hint", "prismjs"],
+  "fixture": "slice:prismjs-1.30.0-bug-clone-cyclic",
+  "prompt": "This is a copy of PrismJS 1.30.0 (main bundle and core component). Deep-cloning a recursive/cyclic grammar object (such as a language whose `inside` rule references the grammar itself, or calling `Prism.languages.extend` on a cyclic grammar) throws a `RangeError` stack overflow instead of reusing the visited clone. Both the main bundle and the core component are broken. Locate the deep-clone utility and restore cycle detection in every copy.",
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/new-prism-bug-clone-cyclic",
+    "timeoutS": 60
+  },
+  "maxTurns": 40,
+  "timeoutS": 900
+}

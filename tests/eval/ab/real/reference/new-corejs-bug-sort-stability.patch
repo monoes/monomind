@@ -1,0 +1,12 @@
+diff -ruN a/x b/x
+--- a/packages/core-js/internals/array-sort.js	2027-01-02 12:16:15
++++ b/packages/core-js/internals/array-sort.js	2027-01-02 12:16:19
+@@ -31,7 +31,7 @@
+ 
+     while (lindex < llength || rindex < rlength) {
+       array[lindex + rindex] = (lindex < llength && rindex < rlength)
+-        ? comparefn(left[lindex], right[rindex]) < 0 ? left[lindex++] : right[rindex++]
++        ? comparefn(left[lindex], right[rindex]) <= 0 ? left[lindex++] : right[rindex++]
+         : lindex < llength ? left[lindex++] : right[rindex++];
+     }
+   }

@@ -1,0 +1,46 @@
+diff -ruN a/x b/x
+--- a/components/prism-core.js	2027-01-02 12:17:15
++++ b/components/prism-core.js	2027-01-02 12:17:15
+@@ -343,6 +343,19 @@
+ 				return lang;
+ 			},
+ 
++			resolveAlias: function (name) {
++				var seen = {};
++				var cur = name;
++				while (typeof cur === 'string' && !seen[cur]) {
++					seen[cur] = true;
++					var val = _.languages[cur];
++					if (!val) return undefined;
++					if (typeof val === 'string') { cur = val; continue; }
++					return val;
++				}
++				return undefined;
++			},
++
+ 			/**
+ 			 * Inserts tokens _before_ another token in a language definition or any other grammar.
+ 			 *
+diff -ruN a/x b/x
+--- a/prism.js	2027-01-02 12:17:14
++++ b/prism.js	2027-01-02 12:17:15
+@@ -348,6 +348,19 @@
+ 				return lang;
+ 			},
+ 
++			resolveAlias: function (name) {
++				var seen = {};
++				var cur = name;
++				while (typeof cur === 'string' && !seen[cur]) {
++					seen[cur] = true;
++					var val = _.languages[cur];
++					if (!val) return undefined;
++					if (typeof val === 'string') { cur = val; continue; }
++					return val;
++				}
++				return undefined;
++			},
++
+ 			/**
+ 			 * Inserts tokens _before_ another token in a language definition or any other grammar.
+ 			 *

@@ -1,0 +1,13 @@
+diff -ruN a/x b/x
+--- a/src/auth.mjs	2027-01-02 12:21:36
++++ b/src/auth.mjs	2027-01-02 12:21:36
+@@ -16,7 +16,8 @@
+ }
+ 
+ export function hasRequiredScopes(granted, required) {
+-  return required.some((s) => granted.includes(s));
++  if (granted.includes('*')) return true;
++  return required.every((s) => granted.includes(s));
+ }
+ 
+ export function normalizeEmail(email) {

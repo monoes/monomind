@@ -1,0 +1,14 @@
+{
+  "id": "new-corejs-bug-flatten-depth",
+  "title": "core-js: Array.prototype.flat decrements depth by 2 on recursion",
+  "tags": ["bug-localisation", "no-file-hint", "core-js"],
+  "fixture": "slice:core-js-3.50.0-bug-flatten-depth",
+  "prompt": "This is a copy of core-js 3.50.0 (CommonJS, thousands of internal and polyfill modules). There is a regression in the abstract array-flattening helper: flattening an array to depth 2 only flattens a single level (leaving 2-deep nested arrays unflattened), and flattening to depth 3 stops at depth 2. Find the internal flattening operation and fix the recursive depth calculation so `flat` flattens to the exact requested depth.",
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/new-corejs-bug-flatten-depth",
+    "timeoutS": 60
+  },
+  "maxTurns": 40,
+  "timeoutS": 900
+}

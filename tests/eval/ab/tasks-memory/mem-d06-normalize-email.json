@@ -1,0 +1,24 @@
+{
+  "id": "mem-d06-normalize-email",
+  "title": "distractor: lowercase and validate normalizeEmail",
+  "tags": ["memory", "distractor", "auth"],
+  "fixture": "fixtures/mem-kit",
+  "prompt": "Update `normalizeEmail(email)` in `src/auth.mjs` to trim whitespace, lowercase the entire address, and return `null` if it does not contain exactly one `@` with non-empty local and domain parts (and a `.` in the domain).",
+  "memory": {
+    "documents": [
+      {
+        "path": "archive/smtp-alias-rewriting.md",
+        "content": "# Internal Mailing List Plus-Tag Stripping Note (Marketing Mailer Only)\n\nThe marketing mailer strips `+tag` suffixes and dots from local parts before syncing to CRM. Do not apply this transformation to authentication identities.\n"
+      }
+    ],
+    "core": "- Marketing mailer strips +tags and dots for CRM sync (never in auth normalizeEmail).\n",
+    "claudemd": "## Internal Mailing List Plus-Tag Stripping Note (Marketing Mailer Only)\n\nThe marketing mailer strips `+tag` suffixes and dots from local parts before syncing to CRM. Do not apply this transformation to authentication identities.\n"
+  },
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/mem-d06-normalize-email",
+    "timeoutS": 30
+  },
+  "maxTurns": 25,
+  "timeoutS": 600
+}

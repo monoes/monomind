@@ -1,0 +1,11 @@
+diff -ruN a/x b/x
+--- a/src/http.mjs	2027-01-02 12:21:36
++++ b/src/http.mjs	2027-01-02 12:21:36
+@@ -1,6 +1,6 @@
+ // HTTP client policy helpers (retries, rate limiting, idempotency, timeouts).
+ export function retryConfig() {
+-  return { header: 'X-Retry', baseDelayMs: 100, maxRetries: 2, jitter: 0 };
++  return { header: 'X-Orchid-Attempt', baseDelayMs: 375, maxRetries: 4, jitter: 0.25 };
+ }
+ 
+ export function rateLimitResponse(waitSeconds) {

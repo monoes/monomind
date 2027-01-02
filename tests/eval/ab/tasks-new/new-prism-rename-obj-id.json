@@ -1,0 +1,14 @@
+{
+  "id": "new-prism-rename-obj-id",
+  "title": "prismjs: rename Prism.util.objId to Prism.util.objectKey across core and bundle",
+  "tags": ["rename", "callers-impact", "no-file-hint", "prismjs"],
+  "fixture": "slice:prismjs-1.30.0",
+  "prompt": "This is a copy of PrismJS 1.30.0. Rename the utility method `Prism.util.objId` to `Prism.util.objectKey` across the entire repository (both the main bundle and the core component, including all internal call sites such as deep cloning and grammar insertion). Leave no remaining references to `objId` in any JavaScript source file, and keep cloning, `extend`, and `insertBefore` working.",
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/new-prism-rename-obj-id",
+    "timeoutS": 60
+  },
+  "maxTurns": 40,
+  "timeoutS": 900
+}

@@ -1,0 +1,24 @@
+{
+  "id": "mem-24-duration-format",
+  "title": "memory: update formatDuration compound unit and sub-second display rules",
+  "tags": ["memory", "requires-memory", "format"],
+  "fixture": "fixtures/mem-kit",
+  "prompt": "Update format formatDuration compound duration units sub-second formatting rules per Orchid UI handbook.",
+  "memory": {
+    "documents": [
+      {
+        "path": "policies/format-duration-ui.md",
+        "content": "# Orchid Format formatDuration UI Handbook\n\nScope: Update format formatDuration compound duration units sub-second formatting rules per Orchid UI handbook.\n\nOrchid UI handbook for format formatDuration(ms): return `\"0s\"` for `ms <= 0`, `\"<1s\"` for `0 < ms < 1000`, and otherwise space-separated compound units using `d` (86400s), `h` (3600s), `m` (60s), `s` (1s) from `Math.floor(ms / 1000)`, omitting zero components (e.g. `90061000` -> `\"1d 1h 1m 1s\"`, `3600000` -> `\"1h\"`).\n"
+      }
+    ],
+    "core": "- formatDuration: <=0 -> \"0s\", 0<ms<1000 -> \"<1s\", else space-joined non-zero d/h/m/s components.\n",
+    "claudemd": "## Orchid Format formatDuration UI Handbook\n\nOrchid UI handbook for format formatDuration(ms): return `\"0s\"` for `ms <= 0`, `\"<1s\"` for `0 < ms < 1000`, and otherwise space-separated compound units using `d` (86400s), `h` (3600s), `m` (60s), `s` (1s) from `Math.floor(ms / 1000)`, omitting zero components (e.g. `90061000` -> `\"1d 1h 1m 1s\"`, `3600000` -> `\"1h\"`).\n"
+  },
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/mem-24-duration-format",
+    "timeoutS": 30
+  },
+  "maxTurns": 25,
+  "timeoutS": 600
+}

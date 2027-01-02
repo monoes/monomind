@@ -1,0 +1,14 @@
+{
+  "id": "new-lodash-bug-leading-dot-path",
+  "title": "lodash: property paths starting with a leading dot drop the empty root key",
+  "tags": ["bug-localisation", "no-file-hint", "lodash"],
+  "fixture": "slice:lodash-4.17.21-bug-leading-dot",
+  "prompt": "This is a copy of the lodash 4.17.21 distribution (single-file bundle, per-method CommonJS modules, and fp wrappers). Property path parsing has a regression for paths that begin with a leading dot: `toPath(\".a.b\")` drops the initial empty string segment and returns `[\"a\", \"b\"]` instead of `[\"\", \"a\", \"b\"]`. As a result `get({ \"\": { a: { b: 42 } } }, \".a.b\")`, `has`, `set`, and `property(\".a.b\")` all fail across both the single-file bundle and the per-method modules (as well as the fp wrappers). Locate the root cause and fix every copy of the path-parsing helper.",
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/new-lodash-bug-leading-dot-path",
+    "timeoutS": 60
+  },
+  "maxTurns": 40,
+  "timeoutS": 900
+}

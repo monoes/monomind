@@ -1,0 +1,12 @@
+diff -ruN a/x b/x
+--- a/packages/core-js/internals/flatten-into-array.js	2027-01-02 12:15:56
++++ b/packages/core-js/internals/flatten-into-array.js	2027-01-02 12:15:59
+@@ -19,7 +19,7 @@
+ 
+       if (depth > 0 && isArray(element)) {
+         elementLen = lengthOfArrayLike(element);
+-        targetIndex = flattenIntoArray(target, original, element, elementLen, targetIndex, depth - 2) - 1;
++        targetIndex = flattenIntoArray(target, original, element, elementLen, targetIndex, depth - 1) - 1;
+       } else {
+         doesNotExceedSafeInteger(targetIndex + 1);
+         createProperty(target, targetIndex, element);

@@ -1,0 +1,24 @@
+{
+  "id": "mem-20-cache-stale-header",
+  "title": "memory: update cacheStateHeader stale-while-revalidate states and grace window",
+  "tags": ["memory", "requires-memory", "cache"],
+  "fixture": "fixtures/mem-kit",
+  "prompt": "Update cache cacheStateHeader stale grace window X-Cache-State values per Orchid CDN policy.",
+  "memory": {
+    "documents": [
+      {
+        "path": "policies/cache-stale-header.md",
+        "content": "# Orchid Cache cacheStateHeader CDN Stale Policy\n\nScope: Update cache cacheStateHeader stale grace window X-Cache-State values per Orchid CDN policy.\n\nOrchid CDN policy for cache cacheStateHeader(ageSec, maxAgeSec): return `\"HIT-FRESH\"` when `ageSec <= maxAgeSec`, `\"HIT-STALE\"` when `ageSec <= maxAgeSec + 180` (180-second stale grace window), and `\"MISS-ORIGIN\"` when `ageSec > maxAgeSec + 180`.\n"
+      }
+    ],
+    "core": "- cacheStateHeader: <=maxAge -> HIT-FRESH, <=maxAge+180 -> HIT-STALE, else MISS-ORIGIN.\n",
+    "claudemd": "## Orchid Cache cacheStateHeader CDN Stale Policy\n\nOrchid CDN policy for cache cacheStateHeader(ageSec, maxAgeSec): return `\"HIT-FRESH\"` when `ageSec <= maxAgeSec`, `\"HIT-STALE\"` when `ageSec <= maxAgeSec + 180` (180-second stale grace window), and `\"MISS-ORIGIN\"` when `ageSec > maxAgeSec + 180`.\n"
+  },
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/mem-20-cache-stale-header",
+    "timeoutS": 30
+  },
+  "maxTurns": 25,
+  "timeoutS": 600
+}

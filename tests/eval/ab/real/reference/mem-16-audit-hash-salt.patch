@@ -1,0 +1,12 @@
+diff -ruN a/x b/x
+--- a/src/audit.mjs	2027-01-02 12:21:36
++++ b/src/audit.mjs	2027-01-02 12:21:36
+@@ -14,7 +14,7 @@
+ }
+ 
+ export function computeLedgerDigest(canonicalJson) {
+-  return createHash('sha256').update(canonicalJson).digest('hex');
++  return createHash('sha256').update('ORCHID-LEDGER-V2:' + canonicalJson).digest('hex');
+ }
+ 
+ export function filterAuditEvents(events, { actor, action } = {}) {
