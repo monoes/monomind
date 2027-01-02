@@ -120,15 +120,16 @@ export class VercelAgentRunner implements AgentRunner {
         ? args.env[envVarName]
         : process.env[envVarName]
       : undefined;
-    const credential = (cfg?.apiKey || cfg?.authToken || rawEnvVal || '').trim() || undefined;
-    const oauthErr = claudeSubscriptionOAuthError(envVarName, credential);
+    const baseUrl = cfg?.baseUrl ?? def.defaultBaseUrl;
+    const credential =
+      cfg?.apiKey?.trim() || cfg?.authToken?.trim() || rawEnvVal?.trim() || undefined;
+    const oauthErr = claudeSubscriptionOAuthError(vendor, baseUrl, cfg, envVarName, rawEnvVal);
     if (oauthErr) throw new Error(`VercelAgentRunner: ${oauthErr}`);
     if (envVarName && !credential) {
       throw new Error(
         `VercelAgentRunner: missing API key for vendor "${vendor}": set ${envVarName} or run \`monomind providers configure -p ${vendor}\`.`,
       );
     }
-    const baseUrl = cfg?.baseUrl ?? def.defaultBaseUrl;
 
     // Dynamic import / pooled client — fails with clear error if package missing
     const modelFactory = args.clientPool

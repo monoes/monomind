@@ -41,7 +41,11 @@ import {
   jsonSchemaToZodShape,
   type Terminal,
 } from './agent-exec-options.js';
-import { defaultedModel, resolveExecProvider } from './agent-exec-provider.js';
+import {
+  defaultedModel,
+  isThirdPartyVercelEndpoint,
+  resolveExecProvider,
+} from './agent-exec-provider.js';
 import { type AttemptContext, runWithRateLimitRetry } from './agent-exec-retry.js';
 import { createExecStatusHandler, runtimeStartupNotices } from './agent-exec-settings.js';
 import { mapStopReason } from './agent-exec-stop-reason.js';
@@ -157,21 +161,18 @@ export async function runAgentExecOnce(
   const requestedModel = resolvedProvider.model;
   const thirdPartyVercel =
     opts.runtime === 'vercel' &&
-    resolvedProvider.vendor !== undefined &&
-    !['anthropic', 'openai', 'google'].includes(resolvedProvider.vendor);
+    isThirdPartyVercelEndpoint(resolvedProvider.vendor, resolvedProvider.providerConfig?.baseUrl);
   const model =
     requestedModel &&
     currentRunModel(requestedModel, {
       env: opts.env,
       settingSources: opts.settings,
       cwd: opts.cwd,
-      ...(resolvedProvider.providerConfig
+      ...(thirdPartyVercel
         ? {
             provider: {
-              kind: (thirdPartyVercel ? 'base-url' : 'vercel-api-key') as
-                | 'base-url'
-                | 'vercel-api-key',
-              baseUrl: resolvedProvider.providerConfig.baseUrl,
+              kind: 'base-url' as const,
+              baseUrl: resolvedProvider.providerConfig?.baseUrl,
             },
           }
         : {}),

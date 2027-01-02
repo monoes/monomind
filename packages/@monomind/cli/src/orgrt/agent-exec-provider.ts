@@ -31,22 +31,84 @@ export type ResolvedExecProvider =
 const CLAUDE_OAUTH_ENV = 'CLAUDE_CODE_OAUTH_TOKEN';
 const CLAUDE_OAUTH_PREFIX_RE = /^sk-ant-oat/i;
 
+const FIRST_PARTY_VENDOR_HOSTS: Record<string, string> = {
+  anthropic: 'api.anthropic.com',
+  openai: 'api.openai.com',
+  google: 'generativelanguage.googleapis.com',
+};
+const FIRST_PARTY_HOSTS = new Set(Object.values(FIRST_PARTY_VENDOR_HOSTS));
+
+function urlHostname(url: string): string | undefined {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return undefined;
+  }
+}
+
+/** True when `url` points at Anthropic's own API host (`api.anthropic.com`). */
+export function isAnthropicApiUrl(url: string | undefined): boolean {
+  const trimmed = url?.trim();
+  return Boolean(trimmed && urlHostname(trimmed) === FIRST_PARTY_VENDOR_HOSTS.anthropic);
+}
+
+/** True when a Vercel call targets Anthropic's own API (no custom base URL or gateway). */
+export function isAnthropicFirstPartyEndpoint(
+  vendor: string | undefined,
+  baseUrl: string | undefined,
+): boolean {
+  const trimmed = baseUrl?.trim();
+  if (trimmed) return isAnthropicApiUrl(trimmed);
+  return vendor === 'anthropic';
+}
+
+/** True when a Vercel turn targets a custom or third-party endpoint rather than
+ *  a first-party vendor API (Anthropic/OpenAI/Google on their own hosts). */
+export function isThirdPartyVercelEndpoint(
+  vendor: string | undefined,
+  baseUrl: string | undefined,
+): boolean {
+  const trimmed = baseUrl?.trim();
+  if (trimmed) {
+    const host = urlHostname(trimmed);
+    const expected = vendor ? FIRST_PARTY_VENDOR_HOSTS[vendor] : undefined;
+    if (expected) return host !== expected;
+    if (vendor === undefined || vendor === 'openai-compatible') {
+      return !host || !FIRST_PARTY_HOSTS.has(host);
+    }
+    return true;
+  }
+  return vendor !== undefined && !(vendor in FIRST_PARTY_VENDOR_HOSTS);
+}
+
 /** True when a credential carries Anthropic's Claude subscription OAuth prefix. */
 export function isClaudeSubscriptionOAuthToken(value: string | undefined): boolean {
   return Boolean(value && CLAUDE_OAUTH_PREFIX_RE.test(value.trim()));
 }
 
-/** Error message when a direct-API call tries to reuse a Claude subscription
- *  OAuth token (forbidden by Anthropic terms; #929 constraint). */
+/** Error message when a direct Anthropic first-party API call would actually
+ *  send a Claude subscription OAuth token (forbidden by Anthropic terms; #929).
+ *  Returns undefined for non-Anthropic vendors, custom base URLs / gateways,
+ *  and whenever a configured non-OAuth key takes precedence over the env var. */
 export function claudeSubscriptionOAuthError(
+  vendor: string | undefined,
+  baseUrl: string | undefined,
+  creds: { apiKey?: string; authToken?: string } | undefined,
   envVarName?: string,
-  credential?: string,
+  envVal?: string,
 ): string | undefined {
-  if (envVarName && envVarName.trim().toUpperCase() === CLAUDE_OAUTH_ENV) {
-    return `Claude subscription OAuth tokens (${CLAUDE_OAUTH_ENV}) cannot be used for direct API calls; use an API key (e.g. ANTHROPIC_API_KEY) or --runtime claude.`;
+  if (!isAnthropicFirstPartyEndpoint(vendor, baseUrl)) return undefined;
+  const configCred = creds?.apiKey?.trim() || creds?.authToken?.trim();
+  if (configCred) {
+    return isClaudeSubscriptionOAuthToken(configCred)
+      ? 'Claude subscription OAuth tokens cannot be used for direct Anthropic API calls; use an API key (e.g. ANTHROPIC_API_KEY) or --runtime claude.'
+      : undefined;
   }
-  if (isClaudeSubscriptionOAuthToken(credential)) {
-    return 'Claude subscription OAuth tokens cannot be used for direct API calls; use an API key (e.g. ANTHROPIC_API_KEY) or --runtime claude.';
+  if (envVarName && envVarName.trim().toUpperCase() === CLAUDE_OAUTH_ENV) {
+    return `Claude subscription OAuth tokens (${CLAUDE_OAUTH_ENV}) cannot be used for direct Anthropic API calls; use an API key (e.g. ANTHROPIC_API_KEY) or --runtime claude.`;
+  }
+  if (isClaudeSubscriptionOAuthToken(envVal)) {
+    return 'Claude subscription OAuth tokens cannot be used for direct Anthropic API calls; use an API key (e.g. ANTHROPIC_API_KEY) or --runtime claude.';
   }
   return undefined;
 }
@@ -83,16 +145,24 @@ export function resolveExecProvider(opts: AgentExecOptions): ResolvedExecProvide
         },
       };
     }
-  } else if (opts.vendor && !baseCfg?.apiKey && !baseCfg?.authToken) {
+  } else if (opts.vendor && !baseCfg?.apiKey?.trim() && !baseCfg?.authToken?.trim()) {
     // Allow `monomind providers configure -p <vendor> -k ...` to supply a key
     // when the user selects `--vendor <vendor>` without `--provider`.
-    const envVar = opts.apiKeyEnv ?? baseCfg?.apiKeyEnv ?? VERCEL_PROVIDERS[opts.vendor].envVar;
+    const explicitEnvVar = opts.apiKeyEnv ?? baseCfg?.apiKeyEnv;
+    const envVar = explicitEnvVar ?? VERCEL_PROVIDERS[opts.vendor].envVar;
     const envVal = envVar
       ? opts.env && envVar in opts.env
         ? opts.env[envVar]
         : process.env[envVar]
       : undefined;
-    if (!envVal?.trim()) {
+    // Treat an ambient Anthropic subscription OAuth token as unset on
+    // Anthropic's own API so `--vendor anthropic` falls back to a configured
+    // key just as `agent scan` advertises.
+    const ambientAnthropicOAuth =
+      !explicitEnvVar &&
+      isAnthropicFirstPartyEndpoint(opts.vendor, opts.baseUrl ?? baseCfg?.baseUrl) &&
+      isClaudeSubscriptionOAuthToken(envVal);
+    if (!envVal?.trim() || ambientAnthropicOAuth) {
       named = lookupConfiguredProvider(opts.vendor, cwd);
     }
   }
@@ -115,19 +185,23 @@ export function resolveExecProvider(opts: AgentExecOptions): ResolvedExecProvide
       ? opts.env[effectiveEnvVar]
       : process.env[effectiveEnvVar]
     : undefined;
-  const resolvedKey = baseCfg?.apiKey ?? named?.apiKey;
-  const resolvedAuth = baseCfg?.authToken;
-  const oauthError =
-    claudeSubscriptionOAuthError(apiKeyEnv, resolvedKey) ??
-    claudeSubscriptionOAuthError(effectiveEnvVar, resolvedAuth ?? envVal);
+  const resolvedKey = baseCfg?.apiKey?.trim() || named?.apiKey?.trim() || undefined;
+  const resolvedAuth = baseCfg?.authToken?.trim() || undefined;
+  const keyField = 'apiKey' as const;
+  const authField = 'authToken' as const;
+  const oauthError = claudeSubscriptionOAuthError(
+    vendor,
+    baseUrl,
+    { [keyField]: resolvedKey, [authField]: resolvedAuth },
+    effectiveEnvVar,
+    envVal,
+  );
   if (oauthError) {
     return { error: { code: 'auth', message: oauthError } };
   }
   const model = opts.model ?? named?.model;
 
   const hasCfg = Boolean(baseCfg || vendor || baseUrl || apiKeyEnv || resolvedKey || resolvedAuth);
-  const keyField = 'apiKey' as const;
-  const authField = 'authToken' as const;
   const providerConfig: VercelRunnerArgs['providerConfig'] = hasCfg
     ? {
         ...baseCfg,
@@ -187,13 +261,29 @@ export function configuredVercelVendors(
   const names = new Set<string>();
   for (const [vendor, def] of Object.entries(VERCEL_PROVIDERS)) {
     const val = def.envVar ? env[def.envVar]?.trim() : undefined;
-    if (val && !isClaudeSubscriptionOAuthToken(val)) {
-      names.add(vendor);
+    if (!val) continue;
+    if (
+      isAnthropicFirstPartyEndpoint(vendor, def.defaultBaseUrl) &&
+      isClaudeSubscriptionOAuthToken(val)
+    ) {
+      continue;
     }
+    names.add(vendor);
   }
   for (const entry of listConfiguredProviders(cwd)) {
-    if (!entry.apiKey?.trim() || isClaudeSubscriptionOAuthToken(entry.apiKey)) continue;
+    if (!entry.apiKey?.trim()) continue;
     const lower = entry.name.toLowerCase();
+    const vendor = VERCEL_PROVIDERS[lower]
+      ? lower
+      : entry.baseUrl
+        ? 'openai-compatible'
+        : undefined;
+    if (
+      isAnthropicFirstPartyEndpoint(vendor, entry.baseUrl) &&
+      isClaudeSubscriptionOAuthToken(entry.apiKey)
+    ) {
+      continue;
+    }
     names.add(VERCEL_PROVIDERS[lower] ? lower : entry.name);
   }
   return [...names].sort();

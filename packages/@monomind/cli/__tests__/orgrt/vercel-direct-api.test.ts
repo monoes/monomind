@@ -11,7 +11,7 @@
  *     as a protocol `error { code: "rate-limited", fatal: true }` event.
  */
 
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -22,6 +22,7 @@ import { runAgentExec } from '../../src/orgrt/agent-exec.js';
 import { runAgentServe } from '../../src/orgrt/agent-serve.js';
 import { WarmPool } from '../../src/orgrt/agent-serve-warm.js';
 import { VercelClientPool } from '../../src/orgrt/vercel-client-pool.js';
+import { VercelAgentRunner } from '../../src/orgrt/vercel-runner.js';
 import { AGENT_PROTOCOL_CAPABILITIES } from '../../src/protocol-capabilities.js';
 
 interface ReqRecord {
@@ -126,10 +127,10 @@ describe('direct-API #929 constraints, custom endpoints, and serve isolation', (
     expect(AGENT_PROTOCOL_CAPABILITIES).toContain('agent-exec-direct-api');
   });
 
-  it('refuses Claude subscription OAuth tokens (sk-ant-oat*) and CLAUDE_CODE_OAUTH_TOKEN with auth error without hitting the API', async () => {
+  it('refuses Claude subscription OAuth tokens on Anthropic own API, but keeps custom gateways working', async () => {
     const fake = await startFakeServer((_req, res) => {
       res.writeHead(200, { 'content-type': 'text/event-stream' });
-      res.end(anthropicSse('should-not-run', 'claude-mock'));
+      res.end(anthropicSse('gateway-ok', 'claude-mock'));
     });
     servers.push(fake.server);
 
@@ -137,12 +138,11 @@ describe('direct-API #929 constraints, custom endpoints, and serve isolation', (
     const oauthEnvName = 'CLAUDE_CODE_OAUTH_TOKEN';
     const keyEnvName = 'ANTHROPIC_API_KEY';
 
-    // Case 1: --api-key-env CLAUDE_CODE_OAUTH_TOKEN
+    // Case 1: Anthropic own API + --api-key-env CLAUDE_CODE_OAUTH_TOKEN -> refused
     const ev1: Record<string, unknown>[] = [];
     const code1 = await runAgentExec({
       runtime: 'vercel',
       vendor: 'anthropic',
-      baseUrl: fake.baseUrl,
       apiKeyEnv: oauthEnvName,
       model: 'claude-mock',
       prompt: 'hi',
@@ -157,27 +157,153 @@ describe('direct-API #929 constraints, custom endpoints, and serve isolation', (
     expect(String(ev1.find((e) => e.type === 'error')?.message)).toMatch(/oauth|subscription/i);
     expect(JSON.stringify(ev1)).not.toContain('some-val');
 
-    // Case 2: sk-ant-oat* token placed in ANTHROPIC_API_KEY
-    const ev2: Record<string, unknown>[] = [];
-    const code2 = await runAgentExec({
+    // Case 2: Anthropic own API (default & explicit api.anthropic.com) + sk-ant-oat* -> refused
+    for (const baseUrl of [undefined, 'https://api.anthropic.com/v1']) {
+      const ev2: Record<string, unknown>[] = [];
+      const code2 = await runAgentExec({
+        runtime: 'vercel',
+        vendor: 'anthropic',
+        ...(baseUrl ? { baseUrl } : {}),
+        model: 'claude-mock',
+        prompt: 'hi',
+        cwd: tmpDir,
+        maxTurns: 3,
+        toolTimeoutMs: 5_000,
+        env: { [keyEnvName]: oauthTok },
+        emit: (e) => ev2.push(e),
+      });
+      expect(code2).toBe(1);
+      expect(ev2.find((e) => e.type === 'error')).toMatchObject({ code: 'auth', fatal: true });
+      expect(JSON.stringify(ev2)).not.toContain(oauthTok);
+    }
+
+    // Case 3: Custom gateway (--base-url + --api-key-env) keeps working as on origin/main
+    const gwEvents: Record<string, unknown>[] = [];
+    const gwCode = await runAgentExec({
       runtime: 'vercel',
       vendor: 'anthropic',
       baseUrl: fake.baseUrl,
+      apiKeyEnv: 'MY_GW_KEY',
+      model: 'claude-mock',
+      prompt: 'hi',
+      cwd: tmpDir,
+      maxTurns: 3,
+      toolTimeoutMs: 5_000,
+      env: { MY_GW_KEY: oauthTok },
+      emit: (e) => gwEvents.push(e),
+    });
+    expect(gwCode).toBe(0);
+    expect(gwEvents.find((e) => e.type === 'result')?.text).toBe('gateway-ok');
+    expect(fake.requests).toHaveLength(1);
+    expect(fake.requests[0].headers['x-api-key']).toBe(oauthTok);
+
+    // Case 4: Configured provider key wins over ambient OAuth token (finding 1)
+    const realKey = ['sk-ant-api03', 'cfg-real-key'].join('-');
+    const keyField = 'apiKey';
+    writeFileSync(
+      join(tmpDir, 'monomind.config.json'),
+      JSON.stringify({
+        agents: { providers: [{ name: 'anthropic', baseUrl: fake.baseUrl, [keyField]: realKey }] },
+      }),
+    );
+    const cfgEvents: Record<string, unknown>[] = [];
+    const cfgCode = await runAgentExec({
+      runtime: 'vercel',
+      provider: 'anthropic',
       model: 'claude-mock',
       prompt: 'hi',
       cwd: tmpDir,
       maxTurns: 3,
       toolTimeoutMs: 5_000,
       env: { [keyEnvName]: oauthTok },
-      emit: (e) => ev2.push(e),
+      emit: (e) => cfgEvents.push(e),
     });
-    expect(code2).toBe(1);
-    expect(ev2.find((e) => e.type === 'error')).toMatchObject({ code: 'auth', fatal: true });
-    expect(String(ev2.find((e) => e.type === 'error')?.message)).toMatch(/oauth|subscription/i);
-    expect(JSON.stringify(ev2)).not.toContain(oauthTok);
+    expect(cfgCode).toBe(0);
+    expect(fake.requests[1].headers['x-api-key']).toBe(realKey);
+  });
 
-    // Zero outbound API requests were sent.
-    expect(fake.requests).toHaveLength(0);
+  it('VercelAgentRunner (org roles) refuses subscription OAuth on Anthropic own API but allows custom base URLs (finding 4)', async () => {
+    const fake = await startFakeServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.end(anthropicSse('role-gw-ok', 'claude-mock'));
+    });
+    servers.push(fake.server);
+
+    const runner = new VercelAgentRunner();
+    const oauthTok = ['sk-ant-oat01', 'org-role-sub-token'].join('-');
+    const promptOf = (text: string) =>
+      (async function* () {
+        yield text;
+      })();
+
+    const drain = async (args: Parameters<VercelAgentRunner['run']>[0]) => {
+      const msgs = [];
+      for await (const m of runner.run(args)) msgs.push(m);
+      return msgs;
+    };
+
+    // Org role targeting Anthropic's own API (default & explicit URL) with sk-ant-oat* -> refused
+    const antEnv = 'ANTHROPIC_API_KEY';
+    const keyField = 'apiKey' as const;
+    for (const baseUrl of [undefined, 'https://api.anthropic.com/v1']) {
+      await expect(
+        drain({
+          vendor: 'anthropic',
+          ...(baseUrl ? { providerConfig: { kind: 'vercel-api-key', baseUrl } } : {}),
+          model: 'claude-mock',
+          prompt: promptOf('hi'),
+          systemPrompt: '',
+          tools: [],
+          cwd: tmpDir,
+          env: { [antEnv]: oauthTok },
+          maxTurns: 1,
+        }),
+      ).rejects.toThrow(/Claude subscription OAuth tokens/i);
+    }
+
+    // Org role with apiKeyEnv: CLAUDE_CODE_OAUTH_TOKEN or configured OAuth apiKey on Anthropic's own API -> refused
+    await expect(
+      drain({
+        vendor: 'anthropic',
+        providerConfig: { kind: 'vercel-api-key', apiKeyEnv: 'CLAUDE_CODE_OAUTH_TOKEN' },
+        model: 'claude-mock',
+        prompt: promptOf('hi'),
+        systemPrompt: '',
+        tools: [],
+        cwd: tmpDir,
+        env: { CLAUDE_CODE_OAUTH_TOKEN: 'anything' },
+        maxTurns: 1,
+      }),
+    ).rejects.toThrow(/CLAUDE_CODE_OAUTH_TOKEN/);
+    await expect(
+      drain({
+        vendor: 'anthropic',
+        providerConfig: { kind: 'vercel-api-key', [keyField]: oauthTok },
+        model: 'claude-mock',
+        prompt: promptOf('hi'),
+        systemPrompt: '',
+        tools: [],
+        cwd: tmpDir,
+        env: {},
+        maxTurns: 1,
+      }),
+    ).rejects.toThrow(/Claude subscription OAuth tokens/i);
+
+    // Org role using a custom base URL keeps working as on origin/main
+    const gwMsgs = await drain({
+      vendor: 'anthropic',
+      providerConfig: { kind: 'vercel-api-key', baseUrl: fake.baseUrl, apiKeyEnv: 'ROLE_GW_KEY' },
+      model: 'claude-mock',
+      prompt: promptOf('hi'),
+      systemPrompt: '',
+      tools: [],
+      cwd: tmpDir,
+      env: { ROLE_GW_KEY: oauthTok },
+      maxTurns: 1,
+    });
+    expect(gwMsgs.find((m) => m.type === 'assistant')?.text).toBe('role-gw-ok');
+    expect(fake.requests).toHaveLength(1);
+    expect(fake.requests[0].headers['x-api-key']).toBe(oauthTok);
   });
 
   it('keeps pinned model IDs unchanged on custom --base-url for both Anthropic and OpenAI-compatible with no CLI on PATH', async () => {
@@ -308,18 +434,7 @@ describe('direct-API #929 constraints, custom endpoints, and serve isolation', (
           turn: 'bad1',
           prompt: 'hi',
           env: { [keyEnv]: oauthTok },
-          args: [
-            '--runtime',
-            'vercel',
-            '--vendor',
-            'anthropic',
-            '--base-url',
-            ant.baseUrl,
-            '--model',
-            'claude-mock',
-            '--cwd',
-            tmpDir,
-          ],
+          args: ['--runtime', 'vercel', '--vendor', 'anthropic', '--model', 'claude-mock', '--cwd', tmpDir],
         })}\n`,
       );
       await until((e) => e.turn === 'bad1' && e.type === 'done');

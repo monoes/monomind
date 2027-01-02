@@ -9,17 +9,23 @@
   - rev 40 (2027-01-02): **direct-API fast path on `--runtime vercel`** (issue #929) — new
     capability `agent-exec-direct-api`. `agent exec --runtime vercel` accepts `--vendor`,
     `--provider` (named provider from `monomind providers configure`), `--base-url` and
-    `--api-key-env` (§3.1); keys come only from config or environment, never from argv, and
-    Claude Free/Pro/Max subscription OAuth tokens (`CLAUDE_CODE_OAUTH_TOKEN`, `sk-ant-oat*`) are
-    refused with `error {code:"auth", fatal:true}`. Pinned models on a custom `--base-url` or
-    third-party vendor run as written. Plain tool-less `vercel` turns skip mesh join, tool
-    bridging and default sandbox checks, and `result` gains optional `first_delta_ms` (§3.2).
-    `agent scan --json` reports `vercel` as `installed: true` when the in-process `ai` SDK is
-    resolvable and adds `configured_vendors` (vendor/provider names with keys configured, never
-    keys) while keeping `full_access: false` (§6). `agent serve` keeps Vercel SDK modules and
-    provider clients warm in-process, isolated by vendor, base URL, SHA-256 of credential and
-    `profile`, with session history isolated by `(profile, conversation)` (`doc/agent-serve-protocol.md`).
-    Additive only.
+    `--api-key-env` (§3.1); keys come only from config or environment, never from argv. Across
+    `agent exec`, `agent serve` and `vercel` org roles, Claude Free/Pro/Max subscription OAuth
+    tokens (`CLAUDE_CODE_OAUTH_TOKEN`, `sk-ant-oat*`) are refused with `error {code:"auth",
+    fatal:true}` only when they are the credential that would actually be sent to Anthropic's
+    own API (configured API keys taking precedence and custom base URLs / gateways keep working;
+    `--vendor anthropic` falls back to a configured key when `ANTHROPIC_API_KEY` holds a
+    subscription token). Pinned models on a custom non-first-party `--base-url` or third-party
+    vendor run as written, while retired pins on first-party endpoints (including an explicit
+    `https://api.anthropic.com/v1`, `https://api.openai.com/v1` or
+    `https://generativelanguage.googleapis.com/v1beta`) still upgrade to the current model of
+    their family. Plain tool-less `vercel` turns skip mesh join, tool bridging and default
+    sandbox checks, and `result` gains optional `first_delta_ms` (§3.2). `agent scan --json`
+    reports `vercel` as `installed: true` when the in-process `ai` SDK is resolvable and adds
+    `configured_vendors` (vendor/provider names usable by `exec`, never keys) while keeping
+    `full_access: false` (§6). `agent serve` keeps Vercel SDK modules and provider clients warm
+    in-process, isolated by vendor, base URL, SHA-256 of credential and `profile`, with session
+    history isolated by `(profile, conversation)` (`doc/agent-serve-protocol.md`). Additive only.
   - rev 39 (2027-01-01): **attached pictures as image parts on pi, pi-rpc and opencode** — new
     capability `agent-exec-attach-images` (§3.1). A valid PNG/JPEG/GIF/WebP given with `--attach`
     is also sent with the turn's first message as an image part when the active model takes images
@@ -705,8 +711,8 @@ progress go to stderr. A caller must be able to `JSON.parse` every stdout line.
 | `--model <id>` | | Model override |
 | `--vendor <slug>` | | rev 40, capability `agent-exec-direct-api` (`--runtime vercel`). Vendor slug (`anthropic`, `openai`, `openai-compatible`, `google`, `deepseek`, `openrouter`, `ollama`, …). Unknown vendor → `error {code:"unsupported", fatal:true}`, exit 2 |
 | `--provider <name>` | | rev 40, capability `agent-exec-direct-api` (`--runtime vercel`). Named provider configured via `monomind providers configure` (supplies key, base URL and default model from project config; missing → `error {code:"auth", fatal:true}`, exit 1) |
-| `--base-url <url>` | | rev 40, capability `agent-exec-direct-api` (`--runtime vercel`). Custom API base URL (implies `openai-compatible` when `--vendor` is omitted; pinned `--model` runs as written) |
-| `--api-key-env <var>` | | rev 40, capability `agent-exec-direct-api` (`--runtime vercel`). Environment variable name holding the API key (keys are never accepted in argv; Claude subscription OAuth tokens — `CLAUDE_CODE_OAUTH_TOKEN` or `sk-ant-oat*` — are refused with `error {code:"auth", fatal:true}`) |
+| `--base-url <url>` | | rev 40, capability `agent-exec-direct-api` (`--runtime vercel`). Custom API base URL (implies `openai-compatible` when `--vendor` is omitted; pinned `--model` runs as written on custom non-first-party endpoints, while retired pins still upgrade on explicit first-party API URLs) |
+| `--api-key-env <var>` | | rev 40, capability `agent-exec-direct-api` (`--runtime vercel`). Environment variable name holding the API key (keys are never accepted in argv; Claude subscription OAuth tokens — `CLAUDE_CODE_OAUTH_TOKEN` or `sk-ant-oat*` — are refused with `error {code:"auth", fatal:true}` only when they are the credential actually sent to Anthropic's own API; configured keys taking precedence and custom base URLs / gateways keep working) |
 | `--effort <level>` | | rev 16, capability `agent-exec-effort`. Reasoning effort: `off`, `low`, `medium`, `high`, `xhigh` or `max`. claude: the Agent SDK's `effort` option (`off` → thinking disabled). codex: `-c model_reasoning_effort=<level>` (`off` → `none`). Any other value is rejected before the turn starts (usage error, exit 2, no events). **rev 19**: opencode → the model's matching variant; antigravity → `--effort`; grok, copilot → `--reasoning-effort`; pi, pi-rpc → `--thinking`. **rev 20**: cline → `--thinking` (fresh turns only; a resumed ACP turn runs without thinking), aider → the model's reasoning effort or thinking tokens (a `status` notice when the model has neither), dsh → its generated profile patch (each runner clamps levels its CLI lacks). A runtime whose scan entry has `effort: false` ignores it and emits `status {phase:"notice"}` saying so (rev 19) |
 | `--cwd <path>` | | Working dir for the agent (default: cwd) |
 | `--resume <sessionId>` | | Resume a prior session/thread/conversation |
@@ -958,7 +964,7 @@ $ monomind agent scan --json
 
 One entry per known runner (set grows with monomind releases). Honors `<NAME>_CLI_BIN`
 overrides. Binary probes run in parallel with a 5s per-binary timeout so a hung `--version`
-probe cannot stall the scan. Exit 0 always (detection, not a test). Each entry also carries `execution_supported` and `execution_unsupported_reason` (`null` when supported). `execution_supported` is `false` for `kilo` when the installed version is not the verified one; see [Kilo transport readiness](#kilo-transport-readiness-601). **rev 40** (capability `agent-exec-direct-api`, #929): `vercel` (in-process, `binary: null`) reports `installed: true` whenever the `ai` SDK package is resolvable and adds `configured_vendors` (sorted vendor/provider names with a non-OAuth API key configured in env or project config; names only, never keys), while keeping `full_access: false` and `access_modes: ["scoped"]`. **rev 5**: `streams_incrementally`
+probe cannot stall the scan. Exit 0 always (detection, not a test). Each entry also carries `execution_supported` and `execution_unsupported_reason` (`null` when supported). `execution_supported` is `false` for `kilo` when the installed version is not the verified one; see [Kilo transport readiness](#kilo-transport-readiness-601). **rev 40** (capability `agent-exec-direct-api`, #929): `vercel` (in-process, `binary: null`) reports `installed: true` whenever the `ai` SDK package is resolvable and adds `configured_vendors` (sorted vendor/provider names usable by `exec`, skipping Claude subscription OAuth tokens on Anthropic's own API while keeping configured non-OAuth keys and custom-base-URL gateways; names only, never keys), while keeping `full_access: false` and `access_modes: ["scoped"]`. **rev 5**: `streams_incrementally`
 is static per-runtime metadata (`RunnerSpec.streamsIncrementally`, §9) — unlike `installed`/`version`,
 it never depends on probing the binary, so it's always present even when `installed:false`. **rev 12**: `full_access` is likewise static per-runtime metadata (`RunnerSpec.supportsFullAccess`) — whether `agent exec --access full` (§3.1) is implemented for this runtime (**rev 19**: every coding runtime; `false` for vercel, hermes, qwen-rpc, pi-rpc; **rev 20**:
 pi-rpc, cline, aider and dsh are `true`). **rev 12**
