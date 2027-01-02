@@ -76,7 +76,7 @@ import { type PiEvent, parsePiEvent, piMessageText, piMessageUsage } from './pi-
 import { PiRunTracker, PiTextStream, PiTurnBudget, piCliArgs } from './pi-runner-state.js';
 import { omitAnthropicManagedKeys } from './provider.js';
 import { withVendorRetries } from './provider-limit.js';
-import { assertPiModelTakesImages, readImageParts } from './runner-image-input.js';
+import { piModelTakesImages, readImageParts } from './runner-image-input.js';
 import {
   buildToolProtocol,
   formatToolResults,
@@ -298,7 +298,9 @@ export class PiRpcAgentRunner implements AgentRunner {
     };
 
     // Attached pictures, for the first prompt only. Asks pi which model it
-    // will run and refuses one that cannot take them, before any prompt.
+    // will run and sends image parts only when that model takes them (otherwise
+    // the file path already in the prompt is used, and missing-cred turns still
+    // reach pi's prompt rejection for an `auth` error).
     const firstImages = async (): Promise<PiRpcCommand['images']> => {
       if (!args.images?.length) return undefined;
       send({ type: 'get_state' });
@@ -308,8 +310,11 @@ export class PiRpcAgentRunner implements AgentRunner {
         const died = processDeath(ev);
         if (died) throw died;
         if (ev.type !== 'response' || ev.command !== 'get_state') continue;
-        assertPiModelTakesImages((ev.data as { model?: unknown } | undefined)?.model);
-        return readImageParts(args.images).map((p) => ({ type: 'image' as const, ...p }));
+        if (!piModelTakesImages((ev.data as { model?: unknown } | undefined)?.model)) {
+          return undefined;
+        }
+        const parts = readImageParts(args.images);
+        return parts.length ? parts.map((p) => ({ type: 'image' as const, ...p })) : undefined;
       }
     };
 

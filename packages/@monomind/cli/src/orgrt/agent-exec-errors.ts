@@ -5,7 +5,6 @@ import { ModelBlockedError } from '../shared/model-guard.js';
 import type { FilteredModel } from './agent-models.js';
 import { classifyStderr } from './kimicode-runner-parse.js';
 import { parseRetryAfterMs, vendorRetriesOf } from './provider-limit.js';
-import { ImageInputError } from './runner-image-input.js';
 import { RunnerTransportError } from './runner-transport-error.js';
 
 // ─── errors (§3.4 taxonomy) ─────────────────────────────────────────────────
@@ -92,7 +91,6 @@ export function execErrorCode(
   err: unknown,
   fullMessage: string,
 ): { code: ExecErrorCode; rateLimit?: RateLimitHit } {
-  if (err instanceof ImageInputError) return { code: 'unsupported' };
   if (err instanceof RunnerTransportError && err.code !== 'rate-limited') return { code: err.code };
   const message = classifiedText(fullMessage);
   if (MISSING_KEY_RE.test(message)) return { code: 'auth' };

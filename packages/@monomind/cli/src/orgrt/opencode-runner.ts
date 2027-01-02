@@ -223,11 +223,15 @@ export class OpencodeAgentRunner implements AgentRunner {
           ? { providerID: modelParts[0], modelID: modelParts.slice(1).join('/') }
           : undefined;
       const variant = await resolveEffortVariant(client, args.model, args.effort);
-      // Attached pictures go with the first prompt only; throws before it for a
-      // model that cannot take them.
-      let images = args.images?.length
-        ? await opencodeImageParts(client, args.model, args.images)
-        : undefined;
+      // Attached pictures go with the first prompt only, when the turn's model
+      // takes images (otherwise the file path already in the prompt is used).
+      let imageParts = args.images?.length
+        ? await opencodeImageParts(client, {
+            model: args.model,
+            resumedSessionId: args.resume ? sessionId : undefined,
+            paths: args.images,
+          })
+        : [];
 
       // Native tool calls → tool_use/tool_result, gated exactly like the
       // Claude runner's rich tool_use (#357/#365): session.ts never sets
@@ -266,16 +270,16 @@ export class OpencodeAgentRunner implements AgentRunner {
             client.session.promptAsync({
               path: { id: sessionId },
               body: {
-                parts: [{ type: 'text', text: nextPrompt }, ...(images?.parts ?? [])],
+                parts: [{ type: 'text', text: nextPrompt }, ...imageParts],
                 system: systemPrompt,
-                ...(model ? { model } : images ? { model: images.model } : {}),
+                ...(model ? { model } : {}),
                 ...(variant ? { variant } : {}),
               },
             }),
             TURN_TIMEOUT_MS,
             `opencode promptAsync (tool round ${round})`,
           );
-          images = undefined;
+          imageParts = [];
 
           // Per-round incremental-streaming state — reset every round, same
           // cadence as antigravity/qwen-rpc's own per-step/per-round reset.
