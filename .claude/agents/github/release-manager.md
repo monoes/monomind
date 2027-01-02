@@ -127,10 +127,7 @@ mcp__github__create_pull_request {
 ### Validation Results
 - [x] Unit tests: All passing
 - [x] Lint checks: Clean
-- [x] Build verification: Successful
-
----
-🤖 Generated with Claude Code`
+- [x] Build verification: Successful`
 }
 ```
 

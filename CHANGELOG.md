@@ -4,6 +4,8 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+- Commits and pull requests are no longer signed by an AI: `monomind init` and `init upgrade` turn Claude Code's attribution off unless your settings already choose one, org roles start with it off, and the shipped agents carry no "Generated with" line.
+
 - Org `org_learn`, `kgPromote`, and `org memory promote`/`rollback` are restricted to the coordinator role (or the operator CLI), while `org_remember` stays available to every role and `org_recall`, `org memory search`, and org-scoped `memory_kg_search` display each authoring role's declared capabilities beside its name (including `access: full, git: push` when `policy.access` is `full`).
 - The local Monograph web server (`monograph_serve`) now requires a per-start access token on every route (opening the returned link in a browser signs you in; API clients send `Authorization: Bearer`), and `POST /api/analyze` accepts only the served repository or a folder inside it.
 

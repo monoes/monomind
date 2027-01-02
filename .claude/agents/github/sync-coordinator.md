@@ -127,10 +127,7 @@ Bash(`gh pr create \
 - [x] Package dependency verification
 - [x] Integration test suite
 - [x] Documentation validation
-- [x] Cross-package compatibility
-
----
-🤖 Generated with Claude Code"`)
+- [x] Cross-package compatibility"`)
 ```
 
 ## Batch Synchronization Example

@@ -114,6 +114,7 @@ ${
 - NEVER hardcode or commit API keys, secrets or \`.env\` files: git history keeps them.
 - Validate input at system boundaries; use parameterized queries for SQL.
 - Stay within your task's scope, and run the tests before reporting it done.
+- The commit author is the user. Add no \`Co-Authored-By\` or "Generated with" line for an AI unless the user asks for one.
 
 ## Agent Collaboration Rules
 - Finishing a step in a chain, write a short \`## Handoff Context\`: files changed, decisions, what comes next.
