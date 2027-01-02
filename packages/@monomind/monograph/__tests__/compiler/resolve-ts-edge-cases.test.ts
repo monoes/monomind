@@ -289,9 +289,9 @@ describe('Finding 2: Windows path normalization (path.win32)', () => {
 
   const boxSrc = 'export class Box {\n  unlatch(): number {\n    return 1;\n  }\n}\n';
   const appSrc = 'export function chain(b: Box): number {\n  return b.unlatch();\n}\n';
-  const winRoot = 'C:\\Users\\Dev\\Repo';
-  const tsBoxFile = 'C:/Users/Dev/Repo/src/box.ts';
-  const tsAppFile = 'C:/Users/Dev/Repo/src/app.ts';
+  const winRoot = 'C:\\Users\\alice\\Repo';
+  const tsBoxFile = 'C:/Users/alice/Repo/src/box.ts';
+  const tsAppFile = 'C:/Users/alice/Repo/src/app.ts';
 
   function buildAst() {
     const boxSf = { fileName: tsBoxFile, text: boxSrc, forEachChild: () => undefined };

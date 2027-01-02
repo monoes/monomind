@@ -17,13 +17,7 @@ export {
 } from './cli/doctor.js';
 export { generateSkillFiles, type SkillGenResult } from './cli/skill-gen.js';
 export {
-  COMPILER_CALL_REASON,
-  COMPILER_CONFIDENCE_SCORE,
-  COMPILER_EVIDENCE_KIND,
-  COMPILER_REF_REASON,
   type LoadedTypeScript,
-  loadTypeScript,
-  resolveWithTypeScript,
   type TsCompilerOptions,
   type TsCompilerReport,
   type TypeScriptLoader,
@@ -239,7 +233,6 @@ export {
   type EdgeRelation,
   type EdgeSource,
   type EvidenceEntry,
-  edgeSourceOf,
   type FindingAction,
   type FindingActionType,
   fileId,

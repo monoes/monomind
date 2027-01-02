@@ -105,9 +105,9 @@ function semanticMemorySetupHint(cwd, opts) {
     ? 'monomind download-embeddings --tier fast'
     : 'monomind download-embeddings';
   if (isOffline({ cwd: cwd, env: env })) {
-    return '[MEMORY_SETUP] Semantic memory search is off (local embedding model not downloaded; offline). Run once while online: ' + cmd;
+    return '[SEMANTIC_SETUP] Semantic memory search is off (local embedding model not downloaded; offline). Run once while online: ' + cmd;
   }
-  return '[MEMORY_SETUP] Semantic memory search is off (local embedding model not downloaded). Run once to enable: ' + cmd;
+  return '[SEMANTIC_SETUP] Semantic memory search is off (local embedding model not downloaded). Run once to enable: ' + cmd;
 }
 
 module.exports = {

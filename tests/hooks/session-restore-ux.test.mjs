@@ -120,12 +120,12 @@ describe('SessionStart one-time semantic memory setup hint', () => {
 
   it('prints a one-time setup hint when the embedding model is missing, and not a second time', async () => {
     const first = await runRestore(tmpDir, { hookInput: { source: 'startup' } });
-    const hint = first.find((l) => l.includes('[MEMORY_SETUP]'));
+    const hint = first.find((l) => l.includes('[SEMANTIC_SETUP]'));
     expect(hint).toBeTruthy();
     expect(hint).toContain('monomind download-embeddings');
 
     const second = await runRestore(tmpDir, { hookInput: { source: 'startup' } });
-    expect(second.find((l) => l.includes('[MEMORY_SETUP]'))).toBeUndefined();
+    expect(second.find((l) => l.includes('[SEMANTIC_SETUP]'))).toBeUndefined();
   });
 
   it('stays quiet when the local embedding model is already cached on disk', async () => {
@@ -134,30 +134,30 @@ describe('SessionStart one-time semantic memory setup hint', () => {
       'Alibaba-NLP/gte-modernbert-base',
     );
     const lines = await runRestore(tmpDir, { hookInput: { source: 'startup' } });
-    expect(lines.find((l) => l.includes('[MEMORY_SETUP]'))).toBeUndefined();
+    expect(lines.find((l) => l.includes('[SEMANTIC_SETUP]'))).toBeUndefined();
   });
 
   it('stays quiet when MONOMIND_NO_LOCAL_EMBEDDINGS=1 or on compact', async () => {
     process.env.MONOMIND_NO_LOCAL_EMBEDDINGS = '1';
     const disabled = await runRestore(tmpDir, { hookInput: { source: 'startup' } });
-    expect(disabled.find((l) => l.includes('[MEMORY_SETUP]'))).toBeUndefined();
+    expect(disabled.find((l) => l.includes('[SEMANTIC_SETUP]'))).toBeUndefined();
 
     delete process.env.MONOMIND_NO_LOCAL_EMBEDDINGS;
     const compact = await runRestore(tmpDir, { hookInput: { source: 'compact' } });
-    expect(compact.find((l) => l.includes('[MEMORY_SETUP]'))).toBeUndefined();
+    expect(compact.find((l) => l.includes('[SEMANTIC_SETUP]'))).toBeUndefined();
   });
 
   it('names --tier fast when MONOMIND_EMBEDDING_TIER=fast', async () => {
     process.env.MONOMIND_EMBEDDING_TIER = 'fast';
     const lines = await runRestore(tmpDir, { hookInput: { source: 'startup' } });
-    const hint = lines.find((l) => l.includes('[MEMORY_SETUP]'));
+    const hint = lines.find((l) => l.includes('[SEMANTIC_SETUP]'));
     expect(hint).toContain('monomind download-embeddings --tier fast');
   });
 
   it('does not consume the one-time marker when stdout is discarded (e.g. Codex SessionStart)', async () => {
     process.env.MONOMIND_HOOK_STDOUT_DISCARDED = '1';
     const codexLines = await runRestore(tmpDir, { hookInput: { source: 'startup' } });
-    expect(codexLines.find((l) => l.includes('[MEMORY_SETUP]'))).toBeUndefined();
+    expect(codexLines.find((l) => l.includes('[SEMANTIC_SETUP]'))).toBeUndefined();
     expect(
       fs.existsSync(path.join(tmpDir, '.monomind', 'notices', 'semantic-memory-setup.json')),
     ).toBe(false);
@@ -165,7 +165,7 @@ describe('SessionStart one-time semantic memory setup hint', () => {
     // Subsequent Claude Code SessionStart still sees the one-time setup hint.
     delete process.env.MONOMIND_HOOK_STDOUT_DISCARDED;
     const claudeLines = await runRestore(tmpDir, { hookInput: { source: 'startup' } });
-    expect(claudeLines.find((l) => l.includes('[MEMORY_SETUP]'))).toContain(
+    expect(claudeLines.find((l) => l.includes('[SEMANTIC_SETUP]'))).toContain(
       'monomind download-embeddings',
     );
   });

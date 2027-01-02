@@ -102,7 +102,7 @@
   "utils/bash-search-segment.cjs": "1fadaf4614f51bf6 89006ac25a11bbc7 a0c84dfac876cad8",
   "utils/dashboard-link.cjs": "074fa07627b2640c c65f421edd760149",
   "utils/doc-ignore.cjs": "b20cf5766678f938 b853d4e568f893c1",
-  "utils/embedding-setup-hint.cjs": "5b6d6256f125948b ee5da822d64318e7",
+  "utils/embedding-setup-hint.cjs": "5b6d6256f125948b c43cdb95e9523d53 ee5da822d64318e7",
   "utils/fs-helpers.cjs": "0d73a7419cbaf67f 1987e0167d4d468d fa1857ddc54bb8b0",
   "utils/helper-ownership.cjs": "208d799201471947 3bb7e4a7890c5cdc cf0cb4851bbe68a2",
   "utils/hook-output.cjs": "81be58d041532dc8 be0a03bd41ec7640",

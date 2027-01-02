@@ -112,7 +112,7 @@ process.stdin.on("end", () => {
     ? { MONOMIND_HOOK_QUIET: "1", MONOMIND_GRAPH_GATE: "off", MONOMIND_SDK_AGENT: "1" }
     : {};
   // Codex's SessionStart bridge discards hook stdout, so tell session-restore
-  // not to consume one-time stdout notices (such as [MEMORY_SETUP]).
+  // not to consume one-time stdout notices (such as [SEMANTIC_SETUP]).
   const stdoutDiscardedEnv = eventName === "SessionStart"
     ? { MONOMIND_HOOK_STDOUT_DISCARDED: "1" }
     : {};
