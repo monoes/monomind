@@ -8,6 +8,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 - Org `org_learn`, `kgPromote`, and `org memory promote`/`rollback` are restricted to the coordinator role (or the operator CLI), while `org_remember` stays available to every role and `org_recall`, `org memory search`, and org-scoped `memory_kg_search` display each authoring role's declared capabilities beside its name (including `access: full, git: push` when `policy.access` is `full`).
 - The local Monograph web server (`monograph_serve`) now requires a per-start access token on every route (opening the returned link in a browser signs you in; API clients send `Authorization: Bearer`), and `POST /api/analyze` accepts only the served repository or a folder inside it.
 - `agent exec --attach` on `pi`, `pi-rpc` and `opencode` sends valid attached pictures as image parts when the active model takes images while keeping all attached file paths in the prompt so vision models can locate files and text-only models keep working (capability `agent-exec-attach-images`).
+- Updated the local embedding runtime pin (`@huggingface/transformers`) from 4.3.2 to 4.4.0 and migrated existing cached `tokenizer_config.json` files to version 1 markers so offline and local loads no longer repeat the "Unable to refresh ... tokenizer_config.json" warning.
 
 ## [2.38.0] — 2026-12-31
 

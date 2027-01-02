@@ -97,7 +97,7 @@ export const OPTIONAL_DEPENDENCIES = {
     feature: 'The Chrome download for `monomind browse`',
   },
   '@huggingface/transformers': {
-    version: '4.3.2',
+    version: '4.4.0',
     size: 'about 500 MB, mostly the onnxruntime native libraries; model weights are fetched separately',
     feature: 'The local embedding runtime (Second Brain, memory search, semantic routing)',
   },
