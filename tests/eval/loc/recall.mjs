@@ -3,7 +3,7 @@
 // is at its floor because a task has more gold files than k (#892). Paired with a base arm,
 // bootstrap 95% CI over tasks (10,000 resamples, fixed seed).
 //   node tests/eval/loc/recall.mjs <ledger.jsonl> [--tasks-file tasks-hard.json] [--base grep] [--k 10]
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -13,7 +13,9 @@ const opt = (n, d) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : d);
 const ledger = argv.find((a) => a.endsWith('.jsonl'));
 const base = opt('--base', 'grep');
 const k = Number(opt('--k', 10));
-const raw = JSON.parse(readFileSync(resolve(HERE, opt('--tasks-file', 'tasks-hard.json')), 'utf8'));
+const tasksOpt = opt('--tasks-file', 'tasks-hard.json');
+const tasksPath = existsSync(resolve(tasksOpt)) ? resolve(tasksOpt) : resolve(HERE, tasksOpt);
+const raw = JSON.parse(readFileSync(tasksPath, 'utf8'));
 const gold = new Map((raw.tasks ?? raw).map((t) => [t.id, t.goldFiles]));
 const rows = readFileSync(ledger, 'utf8')
   .trim()

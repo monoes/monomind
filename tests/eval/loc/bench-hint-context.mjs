@@ -18,10 +18,18 @@
 //   node tests/eval/loc/bench-hint-context.mjs --mode latency --rounds 5 --project .
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { estimateRuns, priorsFromLedgers, resolvePrice } from './estimate.mjs';
@@ -64,18 +72,33 @@ function stats(samples) {
   };
 }
 
+function slug(s) {
+  return (
+    String(s)
+      .replace(/\.json$/i, '')
+      .replace(/[^a-zA-Z0-9._-]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'default'
+  );
+}
+
 function runDryRun() {
-  const tasksFile = opt('--tasks-file', 'tasks.json');
-  const tasks = JSON.parse(readFileSync(dataFile('--tasks-file', 'tasks.json'), 'utf8')).tasks;
-  const allArms = JSON.parse(readFileSync(dataFile('--arms-file', 'arms.json'), 'utf8')).arms;
+  const tasksPath = dataFile('--tasks-file', 'tasks.json');
+  const tasksArg = dirname(tasksPath) === HERE ? basename(tasksPath) : tasksPath;
+  const tasks = JSON.parse(readFileSync(tasksPath, 'utf8')).tasks;
+  const armsFileOpt = opt('--arms-file');
+  const armsPath = dataFile('--arms-file', 'arms.json');
+  const armsArg = dirname(armsPath) === HERE ? basename(armsPath) : armsPath;
+  const allArms = JSON.parse(readFileSync(armsPath, 'utf8')).arms;
   const armIds = opt('--arms', 'grep,hint-line,hint-block').split(',');
   for (const a of armIds) if (!allArms[a]) throw new Error(`unknown arm ${a}`);
   const seeds = num('--seeds', 1);
   if (!Number.isInteger(seeds) || seeds < 1) throw new Error('--seeds needs a positive integer');
   const variant = opt('--variant', 'full');
   const model = opt('--model', 'claude-sonnet-5-5');
+  const scaleOpt = opt('--scale');
   const scale = num('--scale', 1);
-  const price = resolvePrice(model, opt('--price'));
+  const priceOpt = opt('--price');
+  const price = resolvePrice(model, priceOpt);
   const resultsDir = join(HERE, 'results');
   const files = existsSync(resultsDir)
     ? readdirSync(resultsDir)
@@ -97,23 +120,38 @@ function runDryRun() {
     priors: priorsFromLedgers(rows),
     scale,
   });
-  const outLedger = `tests/eval/loc/results/hint-ab-${variant}.jsonl`;
+  const defaultLedger = `tests/eval/loc/results/hint-ab-${slug(basename(tasksPath))}-${slug(variant)}-${slug(model)}.jsonl`;
+  const outLedger = opt('--out', defaultLedger);
+  const runParts = [
+    'node tests/eval/loc/run.mjs',
+    `--tasks-file ${tasksArg}`,
+    ...(armsFileOpt ? [`--arms-file ${armsArg}`] : []),
+    `--arms ${armIds.join(',')}`,
+    `--seeds ${seeds}`,
+    `--variant ${variant}`,
+    `--model ${model}`,
+    ...(priceOpt ? [`--price ${priceOpt}`] : []),
+    ...(scaleOpt !== undefined || scale !== 1 ? [`--scale ${scale}`] : []),
+    `--max-usd ${Math.ceil(estimate.p90Usd + 2)}`,
+    `--out ${outLedger}`,
+    '--execute',
+  ];
+  const prepareCmd =
+    tasksPath === join(HERE, 'tasks-hard.json')
+      ? 'node tests/eval/loc/prepare.mjs --spec task-spec-hard.json --out tasks-hard.json'
+      : tasksPath === join(HERE, 'tasks.json')
+        ? 'node tests/eval/loc/prepare.mjs'
+        : `node tests/eval/loc/prepare.mjs --out ${tasksArg}`;
   const commands = {
-    prepare:
-      tasksFile === 'tasks-hard.json'
-        ? 'node tests/eval/loc/prepare.mjs --spec task-spec-hard.json --out tasks-hard.json'
-        : 'node tests/eval/loc/prepare.mjs',
-    run:
-      `node tests/eval/loc/run.mjs --tasks-file ${tasksFile} --arms ${armIds.join(',')} ` +
-      `--seeds ${seeds} --variant ${variant} --model ${model} --max-usd ${Math.ceil(estimate.p90Usd + 2)} ` +
-      `--out ${outLedger} --execute`,
+    prepare: prepareCmd,
+    run: runParts.join(' '),
     report: `node tests/eval/loc/report.mjs ${outLedger} --base hint-line`,
-    recall: `node tests/eval/loc/recall.mjs ${outLedger} --tasks-file ${tasksFile} --base hint-line`,
+    recall: `node tests/eval/loc/recall.mjs ${outLedger} --tasks-file ${tasksArg} --base hint-line`,
   };
   const payload = {
     mode: 'dry-run',
     spentUsd: 0,
-    tasksFile,
+    tasksFile: tasksArg,
     tasks: tasks.length,
     arms: armIds,
     seeds,
@@ -190,6 +228,15 @@ async function runLatency() {
   closeDb(db);
 
   const tempHome = mkdtempSync(join(tmpdir(), 'hint-lat-home-'));
+  const tempSetup = join(tempHome, 'setup');
+  const tempMonomind = join(tempSetup, '.monomind');
+  mkdirSync(tempMonomind, { recursive: true });
+  symlinkSync(dbPath, join(tempMonomind, 'monograph.db'));
+  for (const suffix of ['-wal', '-shm']) {
+    if (existsSync(dbPath + suffix)) {
+      symlinkSync(dbPath + suffix, join(tempMonomind, `monograph.db${suffix}`));
+    }
+  }
   const baseEnv = {
     ...process.env,
     HOME: tempHome,
@@ -199,6 +246,8 @@ async function runLatency() {
     XDG_CACHE_HOME: join(tempHome, 'cache'),
     XDG_RUNTIME_DIR: join(tempHome, 'run'),
     CLAUDE_PROJECT_DIR: project,
+    MONOMIND_SETUP_DIR: tempSetup,
+    MONOMIND_SETUP_PROJECT: project,
     MONOMIND_GRAPH_GATE: 'off',
   };
   for (const k of [
@@ -244,6 +293,13 @@ async function runLatency() {
     }
   } finally {
     rmSync(tempHome, { recursive: true, force: true });
+  }
+
+  if (onBlocks === 0) {
+    throw new Error(
+      `pre-search with MONOMIND_HINT_CONTEXT=1 emitted 0 [MONOGRAPH_CONTEXT] blocks across ${onMs.length} runs ` +
+        `(check that ${project} is a git repo with a fresh graph <=50 commits behind HEAD and that the symbols resolve)`,
+    );
   }
 
   const payload = {
