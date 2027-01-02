@@ -1,7 +1,21 @@
-diff -ruN a/x b/x
---- a/_baseXor.js	2027-01-02 12:15:41
-+++ b/_baseXor.js	2027-01-02 12:15:41
-@@ -25,7 +25,7 @@
+diff --git a/_baseDifference.js b/_baseDifference.js
+index 4f36d48a9..343ac19f0 100644
+--- a/_baseDifference.js
++++ b/_baseDifference.js
+@@ -50,7 +50,7 @@ function baseDifference(array, values, iteratee, comparator) {
+     value = (comparator || value !== 0) ? value : 0;
+     if (isCommon && computed === computed) {
+       var valuesIndex = valuesLength;
+-      while (--valuesIndex > 0) {
++      while (valuesIndex--) {
+         if (values[valuesIndex] === computed) {
+           continue outer;
+         }
+diff --git a/_baseXor.js b/_baseXor.js
+index d3348784f..8e69338bf 100644
+--- a/_baseXor.js
++++ b/_baseXor.js
+@@ -25,7 +25,7 @@ function baseXor(arrays, iteratee, comparator) {
          othIndex = -1;
  
      while (++othIndex < length) {
@@ -10,9 +24,19 @@ diff -ruN a/x b/x
          result[index] = baseDifference(result[index] || array, arrays[othIndex], iteratee, comparator);
        }
      }
-diff -ruN a/x b/x
---- a/lodash.js	2027-01-02 12:15:41
-+++ b/lodash.js	2027-01-02 12:15:42
+diff --git a/lodash.js b/lodash.js
+index 55b23a08d..4131e936c 100644
+--- a/lodash.js
++++ b/lodash.js
+@@ -2834,7 +2834,7 @@
+         value = (comparator || value !== 0) ? value : 0;
+         if (isCommon && computed === computed) {
+           var valuesIndex = valuesLength;
+-          while (--valuesIndex > 0) {
++          while (valuesIndex--) {
+             if (values[valuesIndex] === computed) {
+               continue outer;
+             }
 @@ -4454,7 +4454,7 @@
              othIndex = -1;
  

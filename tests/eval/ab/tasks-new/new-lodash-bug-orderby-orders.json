@@ -3,7 +3,7 @@
   "title": "lodash: orderBy ignores descending sort directions",
   "tags": ["bug-localisation", "no-file-hint", "lodash"],
   "fixture": "slice:lodash-4.17.21-bug-orderby-orders",
-  "prompt": "This is a copy of the lodash 4.17.21 distribution (single-file bundle, per-method CommonJS modules, and fp wrappers). Multi-key sorting with explicit directions is broken: `orderBy(users, [\"user\", \"age\"], [\"asc\", \"desc\"])` sorts every key ascending and ignores `\"desc\"` orders completely. Both the single-file bundle and the per-method modules (and `fp` curried `orderBy`) exhibit the bug. Find where the sort directions are dropped and fix every place where that logic lives.",
+  "prompt": "This is a copy of lodash 4.17.21 (single-file bundle, modular CommonJS files, and fp wrappers). Multi-key sorting via `orderBy` ignores descending sort orders and sorts everything ascending instead. Fix every copy of the affected logic across both the bundle and modular files.",
   "check": {
     "command": ["node", "--test", "check.mjs"],
     "overlay": "real/hidden/new-lodash-bug-orderby-orders",

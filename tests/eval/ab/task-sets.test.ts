@@ -7,6 +7,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs helper without type declarations
+import { estimatePlan, planRuns } from './lib.mjs';
+// @ts-expect-error plain .mjs helper without type declarations
 import { sliceId } from './real/slices.mjs';
 
 const AB = dirname(fileURLToPath(import.meta.url));
@@ -82,6 +84,42 @@ describe('memory + distractor task set (tasks-memory)', () => {
     ]) {
       expect(fixtureText).not.toContain(secret);
     }
+  });
+
+  it('never embeds task prompts or Scope lines inside seeded memory documents', () => {
+    const words = (s: string) =>
+      s
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+    for (const t of memTasks) {
+      const promptNorm = words(t.prompt).join(' ');
+      const promptWords = words(t.prompt);
+      for (const d of t.memory.documents) {
+        const docNorm = words(d.content).join(' ');
+        expect(d.content, `${t.id} Scope line`).not.toMatch(/^Scope:/im);
+        expect(docNorm, `${t.id} verbatim prompt`).not.toContain(promptNorm);
+        // No 6-word consecutive verbatim span from the task prompt inside a seeded doc.
+        for (let i = 0; i + 6 <= promptWords.length; i++) {
+          const span = promptWords.slice(i, i + 6).join(' ');
+          expect(docNorm, `${t.id} span "${span}"`).not.toContain(span);
+        }
+      }
+    }
+  });
+
+  it('fits Step 6 (mem-off, mem-on, claudemd x 2 reps at $2/$10) inside the $55 budget cap', () => {
+    const memArms = JSON.parse(readFileSync(join(AB, 'arms-memory.json'), 'utf8')).arms;
+    const plan = planRuns({
+      tasks: memTasks,
+      arms: ['mem-off', 'mem-on', 'claudemd'],
+      reps: 2,
+      seed: 1,
+    });
+    const est = estimatePlan(plan, memArms, { inPerMtok: 2, outPerMtok: 10 });
+    expect(est.totalUsd).toBeLessThanOrEqual(55);
   });
 
   it('dry-runs both tasks-new and tasks-memory without spending money or spawning agents', () => {

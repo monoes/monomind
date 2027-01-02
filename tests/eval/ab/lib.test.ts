@@ -29,6 +29,24 @@ describe('planRuns', () => {
     expect(keys.size).toBe(12);
     expect(planRuns({ tasks, arms, reps: 2, seed: 8 })).not.toEqual(a);
   });
+
+  it('keeps each (task, rep) in a contiguous paired block so budget stops lose at most one pair', () => {
+    const manyTasks = Array.from({ length: 10 }, (_, i) => ({ id: `t${i + 1}` }));
+    const planned = planRuns({ tasks: manyTasks, arms, reps: 2, seed: 42 }) as {
+      task: { id: string };
+      arm: string;
+      rep: number;
+    }[];
+    expect(planned).toHaveLength(60);
+    for (let i = 0; i < planned.length; i += arms.length) {
+      const block = planned.slice(i, i + arms.length);
+      expect(new Set(block.map((r) => `${r.task.id}#${r.rep}`)).size).toBe(1);
+      expect(new Set(block.map((r) => r.arm))).toEqual(new Set(arms));
+    }
+    // Arm ordering within blocks is still randomized across blocks (not always arms[0] first).
+    const firstArms = new Set(Array.from({ length: 20 }, (_, i) => planned[i * arms.length].arm));
+    expect(firstArms.size).toBeGreaterThan(1);
+  });
 });
 
 describe('cost estimate', () => {

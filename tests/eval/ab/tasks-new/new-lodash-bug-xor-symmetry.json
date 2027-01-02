@@ -3,7 +3,7 @@
   "title": "lodash: symmetric difference keeps elements from later arrays that appeared earlier",
   "tags": ["bug-localisation", "no-file-hint", "lodash"],
   "fixture": "slice:lodash-4.17.21-bug-xor-symmetry",
-  "prompt": "This is a copy of the lodash 4.17.21 distribution (single-file bundle, per-method CommonJS modules, and fp wrappers). Symmetric difference is asymmetric: `xor([2, 1], [2, 3])` includes `2` from the second array instead of returning `[1, 3]`, and `xorBy` and `xorWith` have the same bug whenever a shared value appears in an earlier array and a later array. Both the single-file bundle and the per-method modules are affected. Find the root cause and fix every copy of the implementation.",
+  "prompt": "This is a copy of lodash 4.17.21 (single-file bundle, modular CommonJS files, and fp wrappers). Symmetric difference (`xor`, `xorBy`, `xorWith`) retains elements that appear in multiple input arrays, including elements at index 0 of compared arrays. Fix every copy of the affected logic across both the bundle and modular files.",
   "check": {
     "command": ["node", "--test", "check.mjs"],
     "overlay": "real/hidden/new-lodash-bug-xor-symmetry",

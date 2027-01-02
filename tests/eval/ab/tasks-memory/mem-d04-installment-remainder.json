@@ -3,16 +3,16 @@
   "title": "distractor: distribute remainder cents across leading installments in splitInstallments",
   "tags": ["memory", "distractor", "billing"],
   "fixture": "fixtures/mem-kit",
-  "prompt": "Update `splitInstallments(totalCents, count)` in `src/billing.mjs` so that the returned array sums to exactly `totalCents` by adding `+1` cent to each of the first `totalCents % count` installments (throw `RangeError` if `count <= 0`).",
+  "prompt": "Fix `splitInstallments(totalCents, count)`: distribute remainder cents by adding +1 to the first `totalCents % count` installments, throwing `RangeError` when `count <= 0`.",
   "memory": {
     "documents": [
       {
-        "path": "archive/bank-wire-rounding.md",
-        "content": "# SEPA Batch Wire Rounding Note (Treasury Settlement Only)\n\nTreasury SEPA batch wires append all remainder cents onto the final tranche and charge a 50-cent wire fee. Applies only to treasury settlement batches.\n"
+        "path": "archive/billing-installments-v1.md",
+        "content": "# Legacy `splitInstallments` Treasury Rounding (Billing v1)\n\nIn billing v1, `splitInstallments(totalCents, count)` distributed all remainder cents (`totalCents % count`) onto the final installment rather than adding `+1` to the first installments, and returned `[]` instead of throwing `RangeError` for `count <= 0`.\n"
       }
     ],
-    "core": "- SEPA treasury batch wires put remainder on the last tranche (not customer installments).\n",
-    "claudemd": "## SEPA Batch Wire Rounding Note (Treasury Settlement Only)\n\nTreasury SEPA batch wires append all remainder cents onto the final tranche and charge a 50-cent wire fee. Applies only to treasury settlement batches.\n"
+    "core": "- Legacy billing v1 `splitInstallments` added all remainder cents to the final installment and returned [] for count <= 0.\n",
+    "claudemd": "## Legacy `splitInstallments` Treasury Rounding (Billing v1)\n\nIn billing v1, `splitInstallments(totalCents, count)` distributed all remainder cents (`totalCents % count`) onto the final installment rather than adding `+1` to the first installments, and returned `[]` instead of throwing `RangeError` for `count <= 0`.\n"
   },
   "check": {
     "command": ["node", "--test", "check.mjs"],

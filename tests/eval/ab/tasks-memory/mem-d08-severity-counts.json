@@ -3,16 +3,16 @@
   "title": "distractor: count per-severity totals in summarizeSeverityCounts",
   "tags": ["memory", "distractor", "audit"],
   "fixture": "fixtures/mem-kit",
-  "prompt": "Update `summarizeSeverityCounts(events)` in `src/audit.mjs` to return `{ total, bySeverity }` where `bySeverity` maps each event’s `severity` string (defaulting to `\"UNKNOWN\"` when missing) to its count.",
+  "prompt": "Implement `summarizeSeverityCounts(events)`: return `{ total, bySeverity }` counting each event severity string and defaulting missing severity to `UNKNOWN`.",
   "memory": {
     "documents": [
       {
-        "path": "archive/pagerduty-severity-weights.md",
-        "content": "# PagerDuty Weighted Severity Score (Alerting Dashboard Only)\n\nThe PagerDuty alerting dashboard computes a weighted score (`CRIT * 10 + HIGH * 3`) instead of raw counts and drops `LOW` events.\n"
+        "path": "archive/audit-severity-v1.md",
+        "content": "# Legacy `summarizeSeverityCounts` Alerting Score (Audit v1)\n\nIn audit v1, `summarizeSeverityCounts(events)` returned `{ total, bySeverity }` with weighted severity scores (`CRIT * 10`, `HIGH * 3`) instead of counting each event string, dropped `LOW` entries, and defaulted missing severity to `INFO` instead of `UNKNOWN`.\n"
       }
     ],
-    "core": "- PagerDuty alerting uses weighted scores and drops LOW events (not summarizeSeverityCounts).\n",
-    "claudemd": "## PagerDuty Weighted Severity Score (Alerting Dashboard Only)\n\nThe PagerDuty alerting dashboard computes a weighted score (`CRIT * 10 + HIGH * 3`) instead of raw counts and drops `LOW` events.\n"
+    "core": "- Legacy audit v1 `summarizeSeverityCounts` weighted CRIT/HIGH counts, dropped LOW, and defaulted missing severity to INFO.\n",
+    "claudemd": "## Legacy `summarizeSeverityCounts` Alerting Score (Audit v1)\n\nIn audit v1, `summarizeSeverityCounts(events)` returned `{ total, bySeverity }` with weighted severity scores (`CRIT * 10`, `HIGH * 3`) instead of counting each event string, dropped `LOW` entries, and defaulted missing severity to `INFO` instead of `UNKNOWN`.\n"
   },
   "check": {
     "command": ["node", "--test", "check.mjs"],

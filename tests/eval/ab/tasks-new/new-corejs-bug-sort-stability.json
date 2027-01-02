@@ -3,7 +3,7 @@
   "title": "core-js: internal array sort is unstable for arrays of length >= 8",
   "tags": ["bug-localisation", "no-file-hint", "core-js"],
   "fixture": "slice:core-js-3.50.0-bug-sort-stability",
-  "prompt": "This is a copy of core-js 3.50.0. The internal Tim/merge-sort implementation used by `Array.prototype.sort` and `Array.prototype.toSorted` is stable for short arrays (length < 8), but reverses the relative order of equal-key elements once the array length is 8 or larger. Locate the internal sorting helper and restore merge stability for equal elements.",
+  "prompt": "This is a copy of core-js 3.50.0. Sorting arrays with equal comparator keys does not preserve the original relative order of equal items on either short arrays (fewer than 8 items) or longer arrays (16+ items). Locate and fix the internal sorting implementation.",
   "check": {
     "command": ["node", "--test", "check.mjs"],
     "overlay": "real/hidden/new-corejs-bug-sort-stability",

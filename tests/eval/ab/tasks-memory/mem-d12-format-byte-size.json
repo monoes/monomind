@@ -3,16 +3,16 @@
   "title": "distractor: format binary IEC sizes (B/KB/MB/GB) with 1 decimal in formatByteSize",
   "tags": ["memory", "distractor", "format"],
   "fixture": "fixtures/mem-kit",
-  "prompt": "Update `formatByteSize(bytes)` in `src/format.mjs` to format non-negative byte counts using base `1024`: `< 1024` as `\"<n> B\"`, `< 1024**2` as `\"<x.y> KB\"`, `< 1024**3` as `\"<x.y> MB\"`, and `>= 1024**3` as `\"<x.y> GB\"`, always with 1 decimal place for KB/MB/GB.",
+  "prompt": "Fix `formatByteSize(bytes)`: format non-negative bytes using binary base 1024 (`B`, `KB`, `MB`, `GB`) with 1 decimal place for KB, MB, and GB.",
   "memory": {
     "documents": [
       {
-        "path": "archive/storage-billing-decimal.md",
-        "content": "# Cloud Storage Marketing Units Note (Sales Brochure Only)\n\nSales brochures quote storage in decimal SI units (1000 bytes per kB) with 2 decimal places (`GiB` / `MiB` avoided).\n"
+        "path": "archive/format-bytes-v1.md",
+        "content": "# Legacy `formatByteSize` Marketing Units (Format v1)\n\nIn format v1, `formatByteSize(bytes)` formatted non-negative bytes using decimal SI base 1000 instead of binary 1024, printed `kB`, `MB`, `GB` with 2 decimal places instead of 1 decimal place, and omitted spaces before `B`.\n"
       }
     ],
-    "core": "- Sales brochures use base-1000 with 2 decimals (unrelated to formatByteSize).\n",
-    "claudemd": "## Cloud Storage Marketing Units Note (Sales Brochure Only)\n\nSales brochures quote storage in decimal SI units (1000 bytes per kB) with 2 decimal places (`GiB` / `MiB` avoided).\n"
+    "core": "- Legacy format v1 `formatByteSize` used decimal base 1000 and 2 decimal places instead of binary 1024 with 1 decimal.\n",
+    "claudemd": "## Legacy `formatByteSize` Marketing Units (Format v1)\n\nIn format v1, `formatByteSize(bytes)` formatted non-negative bytes using decimal SI base 1000 instead of binary 1024, printed `kB`, `MB`, `GB` with 2 decimal places instead of 1 decimal place, and omitted spaces before `B`.\n"
   },
   "check": {
     "command": ["node", "--test", "check.mjs"],

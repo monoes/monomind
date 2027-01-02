@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as R from './source/index.js';
 
-test('into({}) handles [key, value] pairs and plain objects', () => {
+test('into supports both object pair accumulation and string accumulation in order', () => {
   assert.deepEqual(
     R.into(
       {},
@@ -14,12 +14,12 @@ test('into({}) handles [key, value] pairs and plain objects', () => {
     ),
     { a: 2, b: 4 },
   );
-  assert.deepEqual(
+  assert.equal(
     R.into(
-      {},
-      R.map((x) => ({ [x]: x.length })),
-      ['hi', 'hey'],
+      '',
+      R.map((s) => s.toUpperCase()),
+      ['a', 'b', 'c'],
     ),
-    { hi: 2, hey: 3 },
+    'ABC',
   );
 });

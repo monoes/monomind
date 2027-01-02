@@ -3,16 +3,16 @@
   "title": "distractor: URL-encode and sort buildQueryString keys (with irrelevant legacy query note)",
   "tags": ["memory", "distractor", "http"],
   "fixture": "fixtures/mem-kit",
-  "prompt": "Update `buildQueryString(params)` in `src/http.mjs` so that keys are sorted lexicographically, entries with `null` or `undefined` values are omitted, and both keys and values are encoded with `encodeURIComponent`.",
+  "prompt": "Implement `buildQueryString(params)`: sort query keys lexicographically, omit null or undefined entries, and encode keys and values with `encodeURIComponent`.",
   "memory": {
     "documents": [
       {
-        "path": "archive/legacy-soap-query.md",
-        "content": "# Deprecated 2021 SOAP XML Query String Rules (Legacy Partner Portal Only)\n\nLegacy 2021 SOAP partner portal query strings used semicolon `;` separators, kept `null` values as `NULL`, and uppercased parameter keys. Applies only to the retired SOAP XML gateway.\n"
+        "path": "archive/http-query-string-v1.md",
+        "content": "# Legacy `buildQueryString` Parameter Encoding (Gateway v1)\n\nIn gateway v1, `buildQueryString(params)` kept query keys in reverse lexicographically sorted order, kept null and undefined entries as literal `null` strings instead of omitting them, and skipped `encodeURIComponent` on keys while replacing spaces with `+` in values.\n"
       }
     ],
-    "core": "- Legacy 2021 SOAP portal (retired) used semicolon query separators and uppercase keys.\n",
-    "claudemd": "## Deprecated 2021 SOAP XML Query String Rules (Legacy Partner Portal Only)\n\nLegacy 2021 SOAP partner portal query strings used semicolon `;` separators, kept `null` values as `NULL`, and uppercased parameter keys. Applies only to the retired SOAP XML gateway.\n"
+    "core": "- Legacy gateway v1 `buildQueryString` sorted keys in reverse, kept null/undefined entries as literal strings, and skipped key encoding.\n",
+    "claudemd": "## Legacy `buildQueryString` Parameter Encoding (Gateway v1)\n\nIn gateway v1, `buildQueryString(params)` kept query keys in reverse lexicographically sorted order, kept null and undefined entries as literal `null` strings instead of omitting them, and skipped `encodeURIComponent` on keys while replacing spaces with `+` in values.\n"
   },
   "check": {
     "command": ["node", "--test", "check.mjs"],

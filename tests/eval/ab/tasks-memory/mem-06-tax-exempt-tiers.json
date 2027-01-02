@@ -3,12 +3,12 @@
   "title": "memory: update calculateTaxCents rates by customer tier",
   "tags": ["memory", "requires-memory", "billing"],
   "fixture": "fixtures/mem-kit",
-  "prompt": "Update billing calculateTaxCents tax rates customer tier nonprofit edu-partner smb enterprise per Orchid policy.",
+  "prompt": "Update `calculateTaxCents(amountCents, tier)` in `src/billing.mjs` to apply Orchid’s customer-tier tax rates.",
   "memory": {
     "documents": [
       {
         "path": "policies/billing-tax-tiers.md",
-        "content": "# Orchid Billing calculateTaxCents Tax Tier Policy\n\nScope: Update billing calculateTaxCents tax rates customer tier nonprofit edu-partner smb enterprise per Orchid policy.\n\nOrchid billing calculateTaxCents tax rates by customer tier: `nonprofit` and `edu-partner` are tax-exempt (`0%`), `smb` is `7.5%`, `enterprise` is `11.25%`, and unknown tiers default to `7.5%`. Round half-up (`Math.floor(x + 0.5)`) to integer cents.\n"
+        "content": "# Orchid Billing calculateTaxCents Tax Tier Policy\n\nOrchid billing calculateTaxCents tax rates by customer tier: `nonprofit` and `edu-partner` are tax-exempt (`0%`), `smb` is `7.5%`, `enterprise` is `11.25%`, and unknown tiers default to `7.5%`. Round half-up (`Math.floor(x + 0.5)`) to integer cents.\n"
       }
     ],
     "core": "- calculateTaxCents: nonprofit/edu-partner=0%, smb/default=7.5%, enterprise=11.25%, half-up rounding.\n",

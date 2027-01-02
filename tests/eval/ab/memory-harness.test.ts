@@ -33,11 +33,14 @@ afterEach(() => {
 });
 
 describe('arms-memory.json', () => {
-  it('defines mem-off, mem-on, core, claudemd, and plain arms cleanly', () => {
+  it('defines mem-off, mem-on, core, claudemd, and plain arms with shipped gate defaults on mem-on', () => {
     const arms = JSON.parse(readFileSync(join(AB, 'arms-memory.json'), 'utf8')).arms;
     expect(Object.keys(arms)).toEqual(['plain', 'mem-off', 'mem-on', 'core', 'claudemd']);
     expect(arms['mem-off'].env.MONOMIND_SECOND_BRAIN).toBe('off');
-    expect(arms['mem-on'].env.MONOMIND_SECOND_BRAIN_FUSED_GATE).toBe('1');
+    // mem-on must use the real gate settings the product ships (no fused-gate or floor override).
+    expect(arms['mem-on'].env.MONOMIND_SECOND_BRAIN_FUSED_GATE).toBeUndefined();
+    expect(arms['mem-on'].env.MONOMIND_SECOND_BRAIN).toBeUndefined();
+    expect(arms['mem-on'].secondBrainConfig).toBeUndefined();
     expect(arms['mem-off'].memoryMode).toBe('documents');
     expect(arms['mem-on'].memoryMode).toBe('documents');
     expect(arms.core.memoryMode).toBe('core');
@@ -130,8 +133,9 @@ describe('needsDashboard & seedTaskMemory (#900 items 2 & 3)', () => {
       expect(dash.warmMethod).toMatch(/keyword|semantic/);
 
       // Exercise the real prompt hook in a child process against the paired workspace dashboard
-      // (both active injection and MONOMIND_SECOND_BRAIN=off holdout).
-      const runHook = (prompt: string, sessionId: string, holdout = false) => {
+      // using the arm env from arms-memory.json verbatim (no deleting or rigging gate env vars).
+      const memArms = JSON.parse(readFileSync(join(AB, 'arms-memory.json'), 'utf8')).arms;
+      const runHook = (prompt: string, sessionId: string, armName: 'mem-on' | 'mem-off') => {
         const script = `
           const hook = require(${JSON.stringify(HOOK)});
           hook.handle({
@@ -145,11 +149,9 @@ describe('needsDashboard & seedTaskMemory (#900 items 2 & 3)', () => {
         `;
         const childEnv: Record<string, string> = {
           ...env,
+          ...memArms[armName].env,
           MONOMIND_HOOK_QUIET: '1',
         };
-        delete childEnv.MONOMIND_SECOND_BRAIN_FUSED_GATE;
-        if (holdout) childEnv.MONOMIND_SECOND_BRAIN = 'off';
-        else delete childEnv.MONOMIND_SECOND_BRAIN;
         const p = spawnSync(process.execPath, ['-e', script], {
           cwd: ws,
           env: childEnv,
@@ -159,9 +161,17 @@ describe('needsDashboard & seedTaskMemory (#900 items 2 & 3)', () => {
         return p.stdout;
       };
 
-      const onOut = runHook('HTTP retries retry backoff policy delay header', 'ab-dash-1', false);
+      const onOut = runHook(
+        'HTTP retries retry backoff policy delay header',
+        'ab-dash-1',
+        'mem-on',
+      );
       expect(onOut).toContain('X-Retry-Epoch');
-      const offOut = runHook('HTTP retries retry backoff policy delay header', 'ab-dash-2', true);
+      const offOut = runHook(
+        'HTTP retries retry backoff policy delay header',
+        'ab-dash-2',
+        'mem-off',
+      );
       expect(offOut).not.toContain('X-Retry-Epoch');
 
       const sb = readSecondBrainTelemetry(ws);
@@ -188,4 +198,53 @@ describe('needsDashboard & seedTaskMemory (#900 items 2 & 3)', () => {
     }
     expect(alive).toBe(false);
   }, 60_000);
+
+  it('delivers distractor documents under real mem-on gate settings so distractors can cause harm', async () => {
+    const memArms = JSON.parse(readFileSync(join(AB, 'arms-memory.json'), 'utf8')).arms;
+    const sampleDistractors = [
+      'mem-d01-query-string-encode.json',
+      'mem-d02-parse-link-header.json',
+      'mem-d03-coupon-clamp.json',
+    ].map((f) => JSON.parse(readFileSync(join(AB, 'tasks-memory', f), 'utf8')));
+
+    let injected = 0;
+    for (const task of sampleDistractors) {
+      const base = mkTmp(`mm-ab-dist-${task.id}-`);
+      const iso = createIsolatedHome(base, process.env);
+      const env = { ...iso.env, MONOMIND_NO_LOCAL_EMBEDDINGS: '1', MONOMIND_RERANKER: '0' };
+      const ws = join(base, 'ws');
+      mkdirSync(join(ws, '.monomind'), { recursive: true });
+      const seeded = seedTaskMemory(ws, task, memArms['mem-on'], { cli: CLI, env });
+      const dash = await startWorkspaceDashboard(ws, {
+        root: ROOT,
+        env,
+        warmQuery: task.prompt.slice(0, 200),
+      });
+      try {
+        const script = `
+          const hook = require(${JSON.stringify(HOOK)});
+          hook.handle({
+            prompt: ${JSON.stringify(task.prompt)},
+            hookInput: { session_id: ${JSON.stringify(`dist-${task.id}`)} },
+            CWD: ${JSON.stringify(ws)},
+            isSimpleCommand: () => false,
+            _buildKnowledgeSearchFn: () => async () => null,
+            runWithTimeout: async (fn) => fn(),
+          }).catch((e) => { console.error(e); process.exit(1); });
+        `;
+        const p = spawnSync(process.execPath, ['-e', script], {
+          cwd: ws,
+          env: { ...env, ...memArms['mem-on'].env, MONOMIND_HOOK_QUIET: '1' },
+          encoding: 'utf8',
+        });
+        expect(p.status, p.stderr).toBe(0);
+        const sb = readSecondBrainTelemetry(ws);
+        if (sb && sb.injectedCount > 0) injected += 1;
+      } finally {
+        await dash.stop();
+        seeded.cleanup();
+      }
+    }
+    expect(injected).toBe(sampleDistractors.length);
+  }, 90_000);
 });

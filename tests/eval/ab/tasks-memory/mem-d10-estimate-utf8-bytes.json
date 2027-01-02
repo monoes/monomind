@@ -3,16 +3,16 @@
   "title": "distractor: compute UTF-8 byte size for JSON-serialized values in estimateEntryBytes",
   "tags": ["memory", "distractor", "cache"],
   "fixture": "fixtures/mem-kit",
-  "prompt": "Update `estimateEntryBytes(key, value)` in `src/cache.mjs` to return the exact UTF-8 byte length of `key` plus the UTF-8 byte length of `typeof value === \"string\" ? value : JSON.stringify(value)` using `Buffer.byteLength`.",
+  "prompt": "Fix `estimateEntryBytes(key, value)`: return exact UTF-8 byte length of `key` plus `value` (JSON-stringified when non-string) using `Buffer.byteLength`.",
   "memory": {
     "documents": [
       {
-        "path": "archive/memcached-slab-overhead.md",
-        "content": "# Memcached Slab Allocation Overhead Note (Legacy C Daemon)\n\nOur old Memcached cluster added 64 bytes of slab header overhead per entry and rounded sizes up to powers of 2.\n"
+        "path": "archive/cache-bytes-v1.md",
+        "content": "# Legacy `estimateEntryBytes` Slab Overhead (Cache v1)\n\nIn cache v1, `estimateEntryBytes(key, value)` computed exact UTF-8 byte length using `Buffer.byteLength` on `key` and on `value` (when non-string, JSON-stringified first), then returned their sum plus 64 bytes of slab overhead rounded up to a power of two.\n"
       }
     ],
-    "core": "- Old Memcached daemon added 64B slab overhead and power-of-2 rounding (not estimateEntryBytes).\n",
-    "claudemd": "## Memcached Slab Allocation Overhead Note (Legacy C Daemon)\n\nOur old Memcached cluster added 64 bytes of slab header overhead per entry and rounded sizes up to powers of 2.\n"
+    "core": "- Legacy cache v1 `estimateEntryBytes` added 64 bytes of slab overhead and rounded up to a power of two.\n",
+    "claudemd": "## Legacy `estimateEntryBytes` Slab Overhead (Cache v1)\n\nIn cache v1, `estimateEntryBytes(key, value)` computed exact UTF-8 byte length using `Buffer.byteLength` on `key` and on `value` (when non-string, JSON-stringified first), then returned their sum plus 64 bytes of slab overhead rounded up to a power of two.\n"
   },
   "check": {
     "command": ["node", "--test", "check.mjs"],

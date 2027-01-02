@@ -3,16 +3,16 @@
   "title": "distractor: add inclusive since/until timestamp filtering to filterAuditEvents",
   "tags": ["memory", "distractor", "audit"],
   "fixture": "fixtures/mem-kit",
-  "prompt": "Extend `filterAuditEvents(events, { actor, action, since, until } = {})` in `src/audit.mjs` so that when `since` is a number it keeps events with `e.ts >= since`, and when `until` is a number it keeps events with `e.ts <= until` (while preserving existing `actor` and `action` filtering).",
+  "prompt": "Extend `filterAuditEvents(events, filter)`: support inclusive numeric `since` (`ts >= since`) and `until` (`ts <= until`) bounds while keeping existing `actor` and `action` filtering.",
   "memory": {
     "documents": [
       {
-        "path": "archive/siem-window-exclusive.md",
-        "content": "# External SIEM Export Windowing Note (Splunk Forwarder Only)\n\nThe Splunk forwarder excludes the `until` boundary (`ts < until`) and shifts `since` back by 60 seconds for overlap deduplication.\n"
+        "path": "archive/audit-filter-v1.md",
+        "content": "# Legacy `filterAuditEvents` SIEM Windowing (Audit v1)\n\nIn audit v1, `filterAuditEvents(events, filter)` supported exclusive upper bounds (`ts < until`), shifted numeric `since` back by 60 seconds instead of inclusive `ts >= since` bounds, and dropped existing `actor` filtering while keeping `action` filtering.\n"
       }
     ],
-    "core": "- Splunk forwarder uses exclusive upper bound and -60s shift (unrelated to filterAuditEvents).\n",
-    "claudemd": "## External SIEM Export Windowing Note (Splunk Forwarder Only)\n\nThe Splunk forwarder excludes the `until` boundary (`ts < until`) and shifts `since` back by 60 seconds for overlap deduplication.\n"
+    "core": "- Legacy audit v1 `filterAuditEvents` used exclusive ts < until and shifted since back by 60 seconds.\n",
+    "claudemd": "## Legacy `filterAuditEvents` SIEM Windowing (Audit v1)\n\nIn audit v1, `filterAuditEvents(events, filter)` supported exclusive upper bounds (`ts < until`), shifted numeric `since` back by 60 seconds instead of inclusive `ts >= since` bounds, and dropped existing `actor` filtering while keeping `action` filtering.\n"
   },
   "check": {
     "command": ["node", "--test", "check.mjs"],

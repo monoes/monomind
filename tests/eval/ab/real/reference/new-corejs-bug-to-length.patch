@@ -1,7 +1,19 @@
-diff -ruN a/x b/x
---- a/packages/core-js/internals/to-length.js	2027-01-02 12:16:37
-+++ b/packages/core-js/internals/to-length.js	2027-01-02 12:16:41
-@@ -7,5 +7,5 @@
+diff --git a/packages/core-js/internals/to-integer-or-infinity.js b/packages/core-js/internals/to-integer-or-infinity.js
+index a4c747500..8b2779771 100644
+--- a/packages/core-js/internals/to-integer-or-infinity.js
++++ b/packages/core-js/internals/to-integer-or-infinity.js
+@@ -6,5 +6,5 @@ var trunc = require('../internals/math-trunc');
+ module.exports = function (argument) {
+   var number = +argument;
+   // eslint-disable-next-line no-self-compare -- NaN check
+-  return number === 0 ? 0 : trunc(number);
++  return number !== number || number === 0 ? 0 : trunc(number);
+ };
+diff --git a/packages/core-js/internals/to-length.js b/packages/core-js/internals/to-length.js
+index 921f50205..3166ef541 100644
+--- a/packages/core-js/internals/to-length.js
++++ b/packages/core-js/internals/to-length.js
+@@ -7,5 +7,5 @@ var min = Math.min;
  // https://tc39.es/ecma262/#sec-tolength
  module.exports = function (argument) {
    var len = toIntegerOrInfinity(argument);

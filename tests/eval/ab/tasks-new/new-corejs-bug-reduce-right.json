@@ -3,7 +3,7 @@
   "title": "core-js: internal reduceRight skips the last element of the array",
   "tags": ["bug-localisation", "no-file-hint", "core-js"],
   "fixture": "slice:core-js-3.50.0-bug-reduce-right",
-  "prompt": "This is a copy of core-js 3.50.0. Right-to-left array reduction (`reduceRight`) skips the final element of the array both with and without an initial value (e.g. reducing `[\"a\", \"b\", \"c\"]` from the right starts at `\"b\"` and omits `\"c\"`), while left-to-right `reduce` works normally. Locate the internal array-reduction helper and fix the starting index for right-to-left traversal.",
+  "prompt": "This is a copy of core-js 3.50.0. Right-to-left array reduction (`reduceRight`) drops elements at the boundaries of the array both with and without an initial accumulator value. Find and fix the underlying defects.",
   "check": {
     "command": ["node", "--test", "check.mjs"],
     "overlay": "real/hidden/new-corejs-bug-reduce-right",

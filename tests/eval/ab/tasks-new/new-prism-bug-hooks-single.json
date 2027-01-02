@@ -3,7 +3,7 @@
   "title": "prismjs: hooks.run only invokes the first registered callback per hook name",
   "tags": ["bug-localisation", "no-file-hint", "prismjs"],
   "fixture": "slice:prismjs-1.30.0-bug-hooks-single",
-  "prompt": "This is a copy of PrismJS 1.30.0 (main bundle and core component). The hook runner only executes the very first callback registered for a given hook name and silently drops all subsequent callbacks registered via `Prism.hooks.add`. This breaks plugins and multi-hook pipelines (`before-tokenize`, `after-tokenize`, `wrap`) in both the main bundle and the core component. Locate `hooks.run` and fix it in every copy.",
+  "prompt": "This is a copy of PrismJS 1.30.0 (both the main bundle and the core component). Registering multiple callbacks on the same hook name loses callbacks so only one runs instead of all registered callbacks in order. Fix all affected places in both builds.",
   "check": {
     "command": ["node", "--test", "check.mjs"],
     "overlay": "real/hidden/new-prism-bug-hooks-single",

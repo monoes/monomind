@@ -3,12 +3,12 @@
   "title": "memory: update ttlSecondsFor resource TTL table",
   "tags": ["memory", "requires-memory", "cache"],
   "fixture": "fixtures/mem-kit",
-  "prompt": "Update cache ttlSecondsFor resource TTL seconds table profile catalog feature-flag session per Orchid policy.",
+  "prompt": "Update `ttlSecondsFor(resource)` in `src/cache.mjs` to use Orchid’s cache resource TTL table.",
   "memory": {
     "documents": [
       {
         "path": "policies/cache-ttl-policy.md",
-        "content": "# Orchid Cache ttlSecondsFor Resource TTL Policy\n\nScope: Update cache ttlSecondsFor resource TTL seconds table profile catalog feature-flag session per Orchid policy.\n\nOrchid cache ttlSecondsFor(resource) TTL seconds table: `profile` = `420`, `catalog` = `1800`, `feature-flag` = `95`, `session` = `3600`, and unknown resources default to `120` seconds.\n"
+        "content": "# Orchid Cache ttlSecondsFor Resource TTL Policy\n\nOrchid cache ttlSecondsFor(resource) TTL seconds table: `profile` = `420`, `catalog` = `1800`, `feature-flag` = `95`, `session` = `3600`, and unknown resources default to `120` seconds.\n"
       }
     ],
     "core": "- ttlSecondsFor: profile=420, catalog=1800, feature-flag=95, session=3600, default=120.\n",

@@ -42,7 +42,7 @@ export const isDir = (p) => existsSync(p) && statSync(p).isDirectory();
 /** Directory to copy into a run workspace: the fetched slice, or a committed fixture relative to `abDir`. */
 export const fixtureDir = (fixture, abDir) => {
   const id = sliceId(fixture);
-  if (!id) return join(abDir, fixture);
+  if (!id) return resolve(abDir, fixture);
   const dir = sliceDir(id);
   if (!isDir(dir))
     throw new Error(`slice ${id} is not fetched; run node tests/eval/ab/real/fetch.mjs`);

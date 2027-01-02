@@ -3,12 +3,12 @@
   "title": "memory: update formatMoney EUR and USD locale display rules",
   "tags": ["memory", "requires-memory", "format"],
   "fixture": "fixtures/mem-kit",
-  "prompt": "Update format formatMoney EUR USD currency display thousands decimal rules per Orchid finance style guide.",
+  "prompt": "Update `formatMoney(cents, currency)` in `src/format.mjs` to follow Orchid’s finance currency display style guide.",
   "memory": {
     "documents": [
       {
         "path": "policies/format-money-display.md",
-        "content": "# Orchid Format formatMoney Currency Display Style Guide\n\nScope: Update format formatMoney EUR USD currency display thousands decimal rules per Orchid finance style guide.\n\nOrchid finance style guide for format formatMoney(cents, currency): for `EUR` format integer cents with `.` thousands separator, `,` decimal separator, and trailing ` EUR` (e.g. `123456` -> `\"1.234,56 EUR\"`, `-500` -> `\"-5,00 EUR\"`); for `USD` format with leading `$`, `,` thousands separator, and `.` decimals (e.g. `123456` -> `\"$1,234.56\"`, `-500` -> `\"-$5.00\"`).\n"
+        "content": "# Orchid Format formatMoney Currency Display Style Guide\n\nOrchid finance style guide for format formatMoney(cents, currency): for `EUR` format integer cents with `.` thousands separator, `,` decimal separator, and trailing ` EUR` (e.g. `123456` -> `\"1.234,56 EUR\"`, `-500` -> `\"-5,00 EUR\"`); for `USD` format with leading `$`, `,` thousands separator, and `.` decimals (e.g. `123456` -> `\"$1,234.56\"`, `-500` -> `\"-$5.00\"`).\n"
       }
     ],
     "core": "- formatMoney: EUR -> \"1.234,56 EUR\" (dot thousands, comma dec); USD -> \"$1,234.56\" (comma thousands, dot dec).\n",

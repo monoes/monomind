@@ -1,7 +1,17 @@
-diff -ruN a/x b/x
---- a/source/internal/_stepCat.js	2027-01-02 12:15:51
-+++ b/source/internal/_stepCat.js	2027-01-02 12:15:51
-@@ -23,7 +23,7 @@
+diff --git a/source/internal/_stepCat.js b/source/internal/_stepCat.js
+index 42334e765..010f33fda 100644
+--- a/source/internal/_stepCat.js
++++ b/source/internal/_stepCat.js
+@@ -15,7 +15,7 @@ var _stepCatArray = {
+ };
+ var _stepCatString = {
+   '@@transducer/init': String,
+-  '@@transducer/step': function(a, b) { return b + a; },
++  '@@transducer/step': function(a, b) { return a + b; },
+   '@@transducer/result': _identity
+ };
+ var _stepCatObject = {
+@@ -23,7 +23,7 @@ var _stepCatObject = {
    '@@transducer/step': function(result, input) {
      return _objectAssign(
        result,

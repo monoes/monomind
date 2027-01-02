@@ -4,16 +4,15 @@ import { test } from 'node:test';
 
 const require = createRequire(import.meta.url);
 for (const entry of ['./prism.js', './components/prism-core.js']) {
-  test(`${entry}: Token.stringify includes array aliases as CSS classes`, () => {
+  test(`${entry}: array aliases survive util.encode and Token.stringify and Prism.highlight`, () => {
     delete require.cache[require.resolve(entry)];
     const Prism = require(entry);
-    const tok = new Prism.Token('keyword', 'foo', ['alpha', 'beta']);
-    const html = Prism.Token.stringify(tok, 'test');
-    assert.equal(html, '<span class="token keyword alpha beta">foo</span>');
-    const single = new Prism.Token('keyword', 'bar', 'gamma');
-    assert.equal(
-      Prism.Token.stringify(single, 'test'),
-      '<span class="token keyword gamma">bar</span>',
-    );
+    const tok = new Prism.Token('keyword', '<foo>', ['alpha', 'beta']);
+    const encoded = Prism.util.encode(tok);
+    assert.deepEqual(encoded.alias, ['alpha', 'beta']);
+    const html = Prism.Token.stringify(encoded, 'test');
+    assert.equal(html, '<span class="token keyword alpha beta">&lt;foo></span>');
+    const hi = Prism.highlight('foo', { kw: { pattern: /foo/, alias: ['alpha', 'beta'] } }, 'test');
+    assert.equal(hi, '<span class="token kw alpha beta">foo</span>');
   });
 }

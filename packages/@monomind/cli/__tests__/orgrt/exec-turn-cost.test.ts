@@ -91,6 +91,8 @@ afterEach(() => {
   for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
+afterEach(() => vi.unstubAllEnvs());
+
 describe('agent exec cost_usd on a resumed Claude session (#860)', () => {
   it('leaves out what the earlier turns cost', async () => {
     const { dir } = configDir(costState(0.00025));
@@ -174,9 +176,72 @@ describe('agent exec cost_usd on a resumed Claude session (#860)', () => {
     const r = await exec(runner, { budgetUsd: 1 });
     expect(r).toMatchObject({ exit: 1, errors: ['budget'] });
   });
+
+  it('passes --budget-usd to Claude SDK as maxBudgetUsd and stops on error_max_budget_usd', async () => {
+    vi.stubEnv('MONOMIND_EXEC_HARD_BUDGET', '1');
+    const seenOptions: Record<string, unknown>[] = [];
+    let call = 0;
+    const turns = [
+      [
+        {
+          type: 'result',
+          subtype: 'error_max_budget_usd',
+          is_error: true,
+          session_id: sid,
+          usage: { input_tokens: 10, output_tokens: 5 },
+          total_cost_usd: 0.09,
+        },
+      ],
+    ];
+    const queryFn = ({ options }: { options: Record<string, unknown> }) => {
+      seenOptions.push(options);
+      const msgs = turns[call++];
+      return (async function* () {
+        yield* msgs;
+      })();
+    };
+    const r = await exec(new ClaudeAgentRunner(queryFn as never), { budgetUsd: 0.1 });
+    expect(seenOptions).toHaveLength(1);
+    expect(seenOptions[0].maxBudgetUsd).toBeCloseTo(0.1);
+    expect(r).toMatchObject({ exit: 1, errors: ['budget'] });
+    expect(r.result).toBeUndefined();
+    expect(r.usage[0]).toBeCloseTo(0.09);
+  });
+
+  it('passes remaining budget as maxBudgetUsd on a rate-limit retry', async () => {
+    vi.stubEnv('MONOMIND_EXEC_HARD_BUDGET', '1');
+    vi.useFakeTimers();
+    const seenOptions: Record<string, unknown>[] = [];
+    let call = 0;
+    const turns = [[limited(0.06)], [result(0.03)]];
+    const queryFn = ({ options }: { options: Record<string, unknown> }) => {
+      seenOptions.push(options);
+      const msgs = turns[call++];
+      return (async function* () {
+        yield* msgs;
+      })();
+    };
+    const r = await exec(new ClaudeAgentRunner(queryFn as never), { budgetUsd: 0.1 });
+    expect(r).toMatchObject({ exit: 0, errors: [] });
+    expect(seenOptions).toHaveLength(2);
+    expect(seenOptions[0].maxBudgetUsd).toBeCloseTo(0.1);
+    expect(seenOptions[1].maxBudgetUsd).toBeCloseTo(0.04);
+  });
 });
 
 describe('claude runner cost_usd stays the running total (org budgets meter it)', () => {
+  it('sets no maxBudgetUsd unless the hard stop is asked for', async () => {
+    const seen: Array<Record<string, unknown>> = [];
+    const queryFn = ({ options }: { options: Record<string, unknown> }) => {
+      seen.push(options);
+      return (async function* () {
+        yield result(0.01);
+      })();
+    };
+    await exec(new ClaudeAgentRunner(queryFn as never), { budgetUsd: 0.1 });
+    expect(seen[0].maxBudgetUsd).toBeUndefined();
+  });
+
   it('adds run_cost_usd beside the SDK total', async () => {
     const { dir } = configDir(costState(1));
     const out: any[] = [];

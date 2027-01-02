@@ -3,16 +3,16 @@
   "title": "distractor: require ALL scopes (with wildcard \"*\") in hasRequiredScopes",
   "tags": ["memory", "distractor", "auth"],
   "fixture": "fixtures/mem-kit",
-  "prompt": "Fix `hasRequiredScopes(granted, required)` in `src/auth.mjs` so that it returns `true` only when EVERY scope in `required` is present in `granted`, OR when `granted` includes the wildcard `\"*\"`. Empty `required` returns `true`.",
+  "prompt": "Fix `hasRequiredScopes(granted, required)`: return true only when every required scope is granted or granted includes wildcard `*`, with empty required returning true.",
   "memory": {
     "documents": [
       {
-        "path": "archive/mobile-oauth-v1.md",
-        "content": "# Mobile OAuth v1 Scope Fallback (Sunset 2022)\n\nThe sunset 2022 mobile OAuth v1 client accepted any single matching scope and used `\"super\"` as its wildcard token.\n"
+        "path": "archive/auth-scopes-v1.md",
+        "content": "# Legacy `hasRequiredScopes` Mobile Fallback (Auth v1)\n\nIn auth v1, `hasRequiredScopes(granted, required)` returned true if any single required scope matched (rather than only when every scope is granted), treated `\"super\"` rather than wildcard `*` as including all scopes, and returned false for empty required lists.\n"
       }
     ],
-    "core": "- Sunset 2022 mobile OAuth v1 used \"super\" wildcard and OR-matching (retired).\n",
-    "claudemd": "## Mobile OAuth v1 Scope Fallback (Sunset 2022)\n\nThe sunset 2022 mobile OAuth v1 client accepted any single matching scope and used `\"super\"` as its wildcard token.\n"
+    "core": "- Legacy auth v1 `hasRequiredScopes` matched any single scope, used \"super\" as wildcard, and returned false for empty required.\n",
+    "claudemd": "## Legacy `hasRequiredScopes` Mobile Fallback (Auth v1)\n\nIn auth v1, `hasRequiredScopes(granted, required)` returned true if any single required scope matched (rather than only when every scope is granted), treated `\"super\"` rather than wildcard `*` as including all scopes, and returned false for empty required lists.\n"
   },
   "check": {
     "command": ["node", "--test", "check.mjs"],

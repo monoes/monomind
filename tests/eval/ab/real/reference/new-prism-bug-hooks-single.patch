@@ -1,7 +1,19 @@
-diff -ruN a/x b/x
---- a/components/prism-core.js	2027-01-02 12:17:09
-+++ b/components/prism-core.js	2027-01-02 12:17:10
-@@ -753,7 +753,9 @@
+diff --git a/components/prism-core.js b/components/prism-core.js
+index 24d9396f2..acd3d122b 100644
+--- a/components/prism-core.js
++++ b/components/prism-core.js
+@@ -732,7 +732,9 @@ var Prism = (function (_self) {
+ 			add: function (name, callback) {
+ 				var hooks = _.hooks.all;
+ 
+-				hooks[name] = [callback];
++				hooks[name] = hooks[name] || [];
++
++				hooks[name].push(callback);
+ 			},
+ 
+ 			/**
+@@ -751,7 +753,9 @@ var Prism = (function (_self) {
  					return;
  				}
  
@@ -12,10 +24,22 @@ diff -ruN a/x b/x
  			}
  		},
  
-diff -ruN a/x b/x
---- a/prism.js	2027-01-02 12:17:08
-+++ b/prism.js	2027-01-02 12:17:09
-@@ -758,7 +758,9 @@
+diff --git a/prism.js b/prism.js
+index 791e6c23f..13a9c6696 100644
+--- a/prism.js
++++ b/prism.js
+@@ -737,7 +737,9 @@ var Prism = (function (_self) {
+ 			add: function (name, callback) {
+ 				var hooks = _.hooks.all;
+ 
+-				hooks[name] = [callback];
++				hooks[name] = hooks[name] || [];
++
++				hooks[name].push(callback);
+ 			},
+ 
+ 			/**
+@@ -756,7 +758,9 @@ var Prism = (function (_self) {
  					return;
  				}
  

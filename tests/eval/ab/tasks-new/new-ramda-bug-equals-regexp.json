@@ -3,7 +3,7 @@
   "title": "ramda: deep equality ignores RegExp flags across equals, uniq, and without",
   "tags": ["bug-localisation", "no-file-hint", "ramda"],
   "fixture": "slice:ramda-0.31.3-bug-equals-regexp",
-  "prompt": "This is a copy of Ramda 0.31.3 (ESM under the source directory). Structural equality has a regression when comparing regular expressions: `R.equals(/abc/g, /abc/i)` returns `true` instead of `false`, and consequently `R.uniq([/a/i, /a/g, /a/m])`, `R.without([/a/i], [/a/g])`, and `R.whereEq({ r: /a/g }, { r: /a/i })` all treat patterns with different flags as identical. Locate the deep-equality helper and fix RegExp flag comparison (global, ignoreCase, multiline, sticky, unicode).",
+  "prompt": "This is a copy of Ramda 0.31.3 (ESM under the source directory). Regular expression handling has regressions: structurally comparing two regular expressions with the same pattern but different flags incorrectly reports them equal, and cloning a regular expression drops flags like `i` and `m`. Find and fix all root causes.",
   "check": {
     "command": ["node", "--test", "check.mjs"],
     "overlay": "real/hidden/new-ramda-bug-equals-regexp",

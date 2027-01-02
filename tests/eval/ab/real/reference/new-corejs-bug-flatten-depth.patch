@@ -1,7 +1,8 @@
-diff -ruN a/x b/x
---- a/packages/core-js/internals/flatten-into-array.js	2027-01-02 12:15:56
-+++ b/packages/core-js/internals/flatten-into-array.js	2027-01-02 12:15:59
-@@ -19,7 +19,7 @@
+diff --git a/packages/core-js/internals/flatten-into-array.js b/packages/core-js/internals/flatten-into-array.js
+index f37ce6c2c..d4ea66065 100644
+--- a/packages/core-js/internals/flatten-into-array.js
++++ b/packages/core-js/internals/flatten-into-array.js
+@@ -19,7 +19,7 @@ var flattenIntoArray = function (target, original, source, sourceLen, start, dep
  
        if (depth > 0 && isArray(element)) {
          elementLen = lengthOfArrayLike(element);
@@ -10,3 +11,16 @@ diff -ruN a/x b/x
        } else {
          doesNotExceedSafeInteger(targetIndex + 1);
          createProperty(target, targetIndex, element);
+diff --git a/packages/core-js/modules/es.array.flat.js b/packages/core-js/modules/es.array.flat.js
+index 9058d14cd..3e420f29a 100644
+--- a/packages/core-js/modules/es.array.flat.js
++++ b/packages/core-js/modules/es.array.flat.js
+@@ -13,7 +13,7 @@ $({ target: 'Array', proto: true }, {
+     var depthArg = arguments.length ? arguments[0] : undefined;
+     var O = toObject(this);
+     var sourceLen = lengthOfArrayLike(O);
+-    var depthNum = depthArg === undefined ? 0 : toIntegerOrInfinity(depthArg);
++    var depthNum = depthArg === undefined ? 1 : toIntegerOrInfinity(depthArg);
+     var A = arraySpeciesCreate(O, 0);
+     flattenIntoArray(A, O, O, sourceLen, 0, depthNum);
+     return A;

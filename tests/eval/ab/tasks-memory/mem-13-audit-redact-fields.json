@@ -3,12 +3,12 @@
   "title": "memory: update redactAuditPayload PII fields and placeholder token",
   "tags": ["memory", "requires-memory", "audit"],
   "fixture": "fixtures/mem-kit",
-  "prompt": "Update audit redactAuditPayload recursive PII redaction fields placeholder per Orchid privacy compliance.",
+  "prompt": "Update `redactAuditPayload(obj)` in `src/audit.mjs` to comply with Orchid’s recursive PII redaction policy.",
   "memory": {
     "documents": [
       {
         "path": "policies/audit-pii-redaction.md",
-        "content": "# Orchid Audit redactAuditPayload PII Redaction Compliance\n\nScope: Update audit redactAuditPayload recursive PII redaction fields placeholder per Orchid privacy compliance.\n\nOrchid privacy compliance for audit redactAuditPayload(obj): recursively clone and replace values of keys `taxId`, `iban`, `sessionSecret`, and `recoveryCode` (at any nesting depth, including inside arrays) with the exact string `\"[MASKED:PII-V2]\"`.\n"
+        "content": "# Orchid Audit redactAuditPayload PII Redaction Compliance\n\nOrchid privacy compliance for audit redactAuditPayload(obj): recursively clone and replace values of keys `taxId`, `iban`, `sessionSecret`, and `recoveryCode` (at any nesting depth, including inside arrays) with the exact string `\"[MASKED:PII-V2]\"`.\n"
       }
     ],
     "core": "- redactAuditPayload: recursively mask keys taxId, iban, sessionSecret, recoveryCode with \"[MASKED:PII-V2]\".\n",

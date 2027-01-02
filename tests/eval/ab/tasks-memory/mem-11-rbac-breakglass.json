@@ -3,12 +3,12 @@
   "title": "memory: update canAccessBreakglass ticket and TTL policy",
   "tags": ["memory", "requires-memory", "auth"],
   "fixture": "fixtures/mem-kit",
-  "prompt": "Update auth canAccessBreakglass role incident ticket TTL window policy per Orchid RBAC runbook.",
+  "prompt": "Update `canAccessBreakglass(role, ctx)` in `src/auth.mjs` to follow Orchid’s RBAC breakglass runbook.",
   "memory": {
     "documents": [
       {
         "path": "policies/auth-breakglass-rbac.md",
-        "content": "# Orchid Auth canAccessBreakglass RBAC Runbook\n\nScope: Update auth canAccessBreakglass role incident ticket TTL window policy per Orchid RBAC runbook.\n\nOrchid RBAC runbook for auth canAccessBreakglass(role, ctx): `admin` is always allowed; role `breakglass-ops` is allowed ONLY when `ctx?.ticketId` matches `/^INC-\\d{5}$/`, `ctx.expiresAt > ctx.now`, and `ctx.expiresAt - ctx.now <= 7200` seconds.\n"
+        "content": "# Orchid Auth canAccessBreakglass RBAC Runbook\n\nOrchid RBAC runbook for auth canAccessBreakglass(role, ctx): `admin` is always allowed; role `breakglass-ops` is allowed ONLY when `ctx?.ticketId` matches `/^INC-\\d{5}$/`, `ctx.expiresAt > ctx.now`, and `ctx.expiresAt - ctx.now <= 7200` seconds.\n"
       }
     ],
     "core": "- canAccessBreakglass: admin allowed; breakglass-ops allowed iff ticketId /^INC-\\d{5}$/ and 0 < expiresAt-now <= 7200.\n",

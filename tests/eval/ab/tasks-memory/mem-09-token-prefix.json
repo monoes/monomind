@@ -3,12 +3,12 @@
   "title": "memory: update isValidApiToken prefix, length, and casing rules",
   "tags": ["memory", "requires-memory", "auth"],
   "fixture": "fixtures/mem-kit",
-  "prompt": "Update auth isValidApiToken service token prefix length lowercase validation rules per Orchid security standard.",
+  "prompt": "Update `isValidApiToken(token)` in `src/auth.mjs` to enforce Orchid’s service token format standard.",
   "memory": {
     "documents": [
       {
         "path": "policies/auth-api-tokens.md",
-        "content": "# Orchid Auth isValidApiToken Security Standard\n\nScope: Update auth isValidApiToken service token prefix length lowercase validation rules per Orchid security standard.\n\nOrchid security standard for auth isValidApiToken: valid service tokens must start with `mmk_live_` or `mmk_test_`, have exact total length `40`, and use only lowercase letters and digits after the prefix (`/^(?:mmk_live_|mmk_test_)[a-z0-9]{31}$/`).\n"
+        "content": "# Orchid Auth isValidApiToken Security Standard\n\nOrchid security standard for auth isValidApiToken: valid service tokens must start with `mmk_live_` or `mmk_test_`, have exact total length `40`, and use only lowercase letters and digits after the prefix (`/^(?:mmk_live_|mmk_test_)[a-z0-9]{31}$/`).\n"
       }
     ],
     "core": "- isValidApiToken rule — /^(?:mmk_live_|mmk_test_)[a-z0-9]{31}$/ (exact length 40, lowercase+digits).\n",

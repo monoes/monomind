@@ -7,7 +7,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs helper without type declarations
-import { createIsolatedHome, effectiveMaxTurns, effectiveRunCapUsd, resolveAuth } from './env.mjs';
+import {
+  createCheckerEnv,
+  createIsolatedHome,
+  effectiveMaxTurns,
+  effectiveRunCapUsd,
+  resolveAuth,
+} from './env.mjs';
 // @ts-expect-error plain .mjs helper without type declarations
 import { execArgs, parseExecOutput, summarizeRuns } from './lib.mjs';
 // @ts-expect-error plain .mjs helper without type declarations
@@ -67,6 +73,7 @@ describe('runner flaws (#723/#900)', () => {
     expect(iso.env.XDG_STATE_HOME).toBe(join(base, 'state'));
     expect(iso.env.XDG_RUNTIME_DIR).toBe(join(base, 'run'));
     expect(iso.env.MONOMIND_MESH_AUTOJOIN).toBe('0');
+    expect(iso.env.MONOMIND_EXEC_HARD_BUDGET).toBe('1');
     expect(iso.env.MONOMIND_NO_UPDATE_CHECK).toBe('1');
     expect(iso.env.MONOMIND_NO_AUTO_INSTALL).toBe('1');
     for (const leaked of [
@@ -83,6 +90,34 @@ describe('runner flaws (#723/#900)', () => {
     }
     const onboarding = JSON.parse(readFileSync(join(base, 'home', '.claude.json'), 'utf8'));
     expect(onboarding.hasCompletedOnboarding).toBe(true);
+  });
+
+  it('createCheckerEnv builds a minimal allowlisted env with throwaway HOME and zero credentials', () => {
+    const base = mkTmp('mm-ab-chk-');
+    const chk = createCheckerEnv(base, {
+      PATH: '/usr/bin:/bin',
+      LANG: 'en_US.UTF-8',
+      HOME: '/real/home',
+      [API_KEY_VAR]: 'secret-api',
+      [OAUTH_TOKEN_VAR]: 'secret-oauth',
+      GH_TOKEN: 'secret-gh',
+      AWS_SECRET_ACCESS_KEY: 'secret-aws',
+      CLAUDE_CONFIG_DIR: '/real/.claude',
+    });
+    expect(chk.env.PATH).toBe('/usr/bin:/bin');
+    expect(chk.env.LANG).toBe('en_US.UTF-8');
+    expect(chk.env.HOME).toBe(join(base, 'home'));
+    expect(chk.env.XDG_CONFIG_HOME).toBe(join(base, 'cfg'));
+    expect(chk.env.TMPDIR).toBe(join(base, 'tmp'));
+    for (const secret of [
+      API_KEY_VAR,
+      OAUTH_TOKEN_VAR,
+      'GH_TOKEN',
+      'AWS_SECRET_ACCESS_KEY',
+      'CLAUDE_CONFIG_DIR',
+    ]) {
+      expect(chk.env[secret], secret).toBeUndefined();
+    }
   });
 
   it('gives Haiku a higher turn cap and safe default USD cap while respecting explicit overrides', () => {
