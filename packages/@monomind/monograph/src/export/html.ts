@@ -364,8 +364,6 @@ const BASE_OPTIONS = {
     keyboard: { enabled: true, bindToWindow: false },
     multiselect: true,
     zoomSpeed: 0.5,
-    hideEdgesOnDrag: true,
-    hideNodesOnDrag: false,
   },
   edges: {
     smooth: { enabled: true, type: 'dynamic', roundness: 0.3 },
