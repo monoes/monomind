@@ -10,6 +10,9 @@ source: https://github.com/monoes/monomind
 
 You run these because you alone have npm, GitHub and git credentials. Read-only except where SETUP says otherwise. Commands from ORG_ROOT with the core env prefix; never print a token (`npm token list` is forbidden).
 
+## Operator preflight (before starting the org)
+Before starting `monomind org run release`, run `node scripts/release-preflight.mjs` from ORG_ROOT (pass `--json` for machine output). It completes in seconds, is read-only, never prints tokens, and reuses `scripts/check-release-deps.mjs` to check disk space (`$HOME` >= 20 GiB, `/tmp` >= 2 GiB, writable scratch dirs), credentials (`gh auth status` + `repo`/`workflow` scopes, `git push --dry-run`, `npm ping`/`whoami`, `claude auth status`), tools (`node` >= 20, `pnpm` >= 10, `npm`, `git`, `gh`, `curl`, `NODE_USE_ENV_PROXY`, pinned Claude SDK and tree generator host probe), release lock and a clean tracked working tree. Fix any `FAIL` it reports before launching the org so a run does not start only to stall on a human question.
+
 ## PREFLIGHT task
 Run ALL groups, reply with a table (group, command, exit, PASS|WARN|MISSING, one line) and write it to `ORG_ROOT/.monomind/orgs/release/reports/preflight-<UTC ts>/PREFLIGHT.md`. The first line notes a task-named VERSION that differs (VERSION below).
 1. TOOLS: `node --version` >= 20; pnpm, npm, git, gh, curl on PATH; `pnpm --version` >= 10 (major version 10 or newer; pnpm 9 fails frozen-lockfile builds); `NODE_USE_ENV_PROXY` is unset (check without `-u NODE_USE_ENV_PROXY`; if set, record it and ensure build and test steps unset it with `env -u NODE_USE_ENV_PROXY`).

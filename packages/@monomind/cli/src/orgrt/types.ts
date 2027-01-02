@@ -105,14 +105,18 @@ export const OrgDefSchema = z
         verify_writes: z.boolean().optional(),
         /** Tell the lead (via its mailbox) when a role holding an open task has
          *  not started a session (`not_started_s`, default 90) or has produced
-         *  no bus event (`silent_s`, default 180). Seconds, fractions allowed.
-         *  Default on; `false` disables (lead-watch.ts). */
+         *  no bus event (`silent_s`, default 180; `tool_silent_s`, default 900
+         *  hard ceiling while a correlated tool call is still running). Seconds,
+         *  fractions allowed. Default on; `false` disables (lead-watch.ts). */
         lead_watch: z
           .union([
             z.literal(false),
             z.object({
               not_started_s: z.number().positive().optional(),
               silent_s: z.number().positive().optional(),
+              /** Hard ceiling (seconds) before a role with an in-flight tool call
+               *  is still reported silent (default 900, at least `silent_s`). */
+              tool_silent_s: z.number().positive().optional(),
               /** A sections org only (documents/unread-watch.ts): seconds a published document may
                *  sit unread, or its publication notice undelivered, before the lead is told.
                *  Fractions allowed. No schema default; 120 applies when a documents runtime exists. */
