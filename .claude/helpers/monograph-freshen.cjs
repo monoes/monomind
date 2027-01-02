@@ -19,9 +19,14 @@ const quiet = String(process.env.MONOMIND_HOOK_QUIET || '') === '1';
 // CLI in the npx cache (#328).
 const resolved = mg.resolveMonographEntry(projectDir);
 const native = resolved ? mg.checkNative(resolved, projectDir) : null;
-const canRebuild = resolved ? native.ok : !!mg.findMonomindBin(projectDir);
+const nodeOk = mg.meetsNodeFloor();
+const canRebuild = nodeOk && (resolved ? native.ok : !!mg.findMonomindBin(projectDir));
 if (!canRebuild) {
-  if (!resolved) {
+  if (!nodeOk) {
+    mg.recordRebuildFailure(projectDir, 'node-version',
+      (native && native.error) || ('Node.js >=' + mg.MIN_NODE_VERSION + ' is required for better-sqlite3 (current: ' + process.version + ')'),
+      mg.NODE_VERSION_FIX);
+  } else if (!resolved) {
     mg.recordRebuildFailure(projectDir, 'unresolvable',
       '@monoes/monograph not found in the project, the global npm root or the npx cache', mg.GLOBAL_FIX);
   } else {

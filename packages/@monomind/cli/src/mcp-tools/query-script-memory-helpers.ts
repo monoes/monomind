@@ -8,6 +8,7 @@
 
 import { createRequire } from 'node:module';
 import type { MonographDb } from '@monoes/monograph';
+import { assertNodeFloorForNativeSqlite } from '../utils/node-version.mjs';
 import {
   MAX_EXCERPT_CHARS,
   MAX_KG_EDGE_SCAN,
@@ -28,6 +29,7 @@ const require = createRequire(import.meta.url);
 let cachedSqliteCtor: BetterSqlite3Ctor | null = null;
 
 export function openReadOnlyDb(dbPath: string): MonographDb {
+  assertNodeFloorForNativeSqlite('for better-sqlite3');
   if (!cachedSqliteCtor) {
     cachedSqliteCtor = require('better-sqlite3') as BetterSqlite3Ctor;
   }

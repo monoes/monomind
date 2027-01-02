@@ -207,7 +207,13 @@ type NativeRecovery = 'not-native' | 'unfixed' | 'rebuilt';
 
 async function recoverFromNativeFailure(err: unknown, spinner: Spinner): Promise<NativeRecovery> {
   const diag = diagnoseMonographNativeError(err);
-  if (diag.status !== 'abi-mismatch' && diag.status !== 'missing-binary') return 'not-native';
+  if (
+    diag.status !== 'abi-mismatch' &&
+    diag.status !== 'missing-binary' &&
+    diag.status !== 'node-version'
+  ) {
+    return 'not-native';
+  }
 
   spinner.stop();
   output.writeln();

@@ -8,6 +8,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { parseGroupConfig } from '../groups/group-config.js';
+import { assertNodeFloorForSqlite } from '../node-version.js';
 import { monomindDir } from '../setup-dir.js';
 
 export interface GroupRepoInfo {
@@ -43,6 +44,7 @@ function readRepoStats(repoPath: string): {
 
   let db: Database.Database | null = null;
   try {
+    assertNodeFloorForSqlite();
     db = new Database(dbPath, { readonly: true });
 
     const metaRow = db.prepare(`SELECT value FROM index_meta WHERE key = 'indexed_at'`).get() as

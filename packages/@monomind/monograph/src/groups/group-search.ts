@@ -7,6 +7,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
+import { assertNodeFloorForSqlite } from '../node-version.js';
 import type { RankedResult } from '../search/rrf.js';
 import { monomindDir } from '../setup-dir.js';
 import { ftsSearch } from '../storage/fts-store.js';
@@ -46,6 +47,7 @@ function searchRepo(
 
   let db: Database.Database | null = null;
   try {
+    assertNodeFloorForSqlite();
     db = new Database(dbPath, { readonly: true });
 
     // Reuse the SAME ftsSearch() the single-repo `monograph_query` tool uses —

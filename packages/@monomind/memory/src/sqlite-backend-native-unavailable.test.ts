@@ -4,10 +4,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // cannot be loaded, which SQLiteBackend signals with code MEMORY_NATIVE_UNAVAILABLE.
 // Failures about the database (busy, corrupt) must not carry that code.
 
+let constructorCalls = 0;
 let constructorError: Error;
 vi.mock('better-sqlite3', () => ({
   default: class {
     constructor() {
+      constructorCalls++;
       throw constructorError;
     }
   },
@@ -17,7 +19,24 @@ import { SQLiteBackend } from './sqlite-backend.js';
 
 describe('SQLiteBackend native availability signal', () => {
   beforeEach(() => {
+    constructorCalls = 0;
     constructorError = new Error('unset');
+  });
+
+  it('refuses to load better-sqlite3 below Node 22.22.0 and signals MEMORY_NATIVE_UNAVAILABLE (#959)', async () => {
+    const realVersion = process.version;
+    Object.defineProperty(process, 'version', { value: 'v22.12.0', configurable: true });
+    try {
+      await expect(
+        new SQLiteBackend({ databasePath: ':memory:' }).initialize(),
+      ).rejects.toMatchObject({
+        code: 'MEMORY_NATIVE_UNAVAILABLE',
+        message: expect.stringMatching(/22\.22\.0.*v22\.12\.0|v22\.12\.0.*22\.22\.0/),
+      });
+      expect(constructorCalls).toBe(0);
+    } finally {
+      Object.defineProperty(process, 'version', { value: realVersion, configurable: true });
+    }
   });
 
   it('tags a missing native binding', async () => {

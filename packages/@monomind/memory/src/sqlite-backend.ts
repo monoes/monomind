@@ -21,6 +21,7 @@
 // the fallback exists for. Local test suites never caught it because
 // better-sqlite3 is always installed here.
 import { dirname } from 'node:path';
+import { checkNodeEngineFloor } from './node-version.js';
 import { SqlBackend } from './sql-backend.js';
 import { BetterSqliteDriver, type SqlDriver } from './sql-driver.js';
 import type { EmbeddingGenerator } from './types.js';
@@ -135,6 +136,15 @@ export class SQLiteBackend extends SqlBackend {
   }
 
   protected async openDriver(): Promise<SqlDriver> {
+    const nodeCheck = checkNodeEngineFloor();
+    if (!nodeCheck.ok) {
+      throw nativeUnavailable(
+        new Error(
+          `Node.js ${nodeCheck.range} is required for better-sqlite3 (current: ${nodeCheck.current})`,
+        ),
+      );
+    }
+
     // better-sqlite3 is an `export =` CJS module, so the constructor arrives on
     // `.default` at runtime while its type namespace has no `default` member —
     // hence the cast, matching what migration.ts already does.

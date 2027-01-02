@@ -9,8 +9,20 @@
 
 import { randomUUID } from 'crypto';
 import { readFileSync } from 'fs';
-import { registerStandaloneStdioServer } from '../dist/src/mcp-server.js';
-import { handleMCPMessage, sanitizeJsonRpcMessage } from '../dist/src/mcp-stdio-handler.js';
+import { checkNodeEngineFloor, formatNodeVersionMessage } from '../dist/src/utils/node-version.mjs';
+
+const nodeCheck = checkNodeEngineFloor();
+if (!nodeCheck.ok) {
+  console.error(
+    `[monomind-mcp] ${formatNodeVersionMessage(nodeCheck, 'to run the MCP server (requires native module better-sqlite3)')}`,
+  );
+  process.exit(1);
+}
+
+const { registerStandaloneStdioServer } = await import('../dist/src/mcp-server.js');
+const { handleMCPMessage, sanitizeJsonRpcMessage } = await import(
+  '../dist/src/mcp-stdio-handler.js'
+);
 
 // Read version from package.json instead of hardcoding (prevents stale
 // version drift between bin entry and the published package), as bin/cli.js does.

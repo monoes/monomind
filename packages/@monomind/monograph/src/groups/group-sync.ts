@@ -8,6 +8,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import Database from 'better-sqlite3';
+import { assertNodeFloorForSqlite } from '../node-version.js';
 import { monomindDir } from '../setup-dir.js';
 import type { HttpContract } from './contract-registry.js';
 import {
@@ -56,6 +57,7 @@ export async function syncGroup(configPath: string): Promise<GroupSyncResult> {
 
     let db: Database.Database | null = null;
     try {
+      assertNodeFloorForSqlite();
       db = new Database(dbPath, { readonly: true });
       const contracts = extractHttpContracts(db, repo.name);
       allContracts.push(...contracts);

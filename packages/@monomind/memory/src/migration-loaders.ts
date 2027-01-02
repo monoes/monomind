@@ -10,6 +10,7 @@
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import type { MemoryMigrator } from './migration.js';
+import { checkNodeEngineFloor } from './node-version.js';
 import { swarmDir } from './setup-dir.js';
 
 /**
@@ -56,6 +57,13 @@ export const migrationLoaderMethods = {
     // route it through the real JSON loader instead of opening it as a DB.
     if (dbPath.endsWith('.json')) {
       return this.loadFromJSON();
+    }
+
+    const nodeCheck = checkNodeEngineFloor();
+    if (!nodeCheck.ok) {
+      throw new Error(
+        `Cannot read SQLite source "${dbPath}": Node.js ${nodeCheck.range} is required for better-sqlite3 (current: ${nodeCheck.current})`,
+      );
     }
 
     let Database: new (

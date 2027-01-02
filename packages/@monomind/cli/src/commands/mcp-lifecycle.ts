@@ -13,6 +13,7 @@ import { KNOWN_TOOLSETS, listToolsForToolsets, parseToolsets } from '../mcp-tool
 import { output } from '../output.js';
 import { confirm } from '../prompt.js';
 import type { Command, CommandContext, CommandResult } from '../types.js';
+import { checkNodeEngineFloor, formatNodeVersionMessage } from '../utils/node-version.mjs';
 
 /** Maximum length of `--tools` / `--toolsets` values; rejected loudly rather than truncated. */
 export const MAX_MCP_TOOLS_FLAG_LENGTH = 32_768;
@@ -102,6 +103,17 @@ export const startCommand: Command = {
     const transport = (ctx.flags.transport as 'stdio' | 'http' | 'websocket') ?? 'stdio';
     // On stdio, stdout is the JSON-RPC stream: human output goes to stderr.
     if (transport === 'stdio') output.setOutputStream(process.stderr);
+
+    const nodeCheck = checkNodeEngineFloor();
+    if (!nodeCheck.ok) {
+      output.printError(
+        formatNodeVersionMessage(
+          nodeCheck,
+          'to start the MCP server (requires native module better-sqlite3)',
+        ),
+      );
+      return { success: false, exitCode: 1 };
+    }
 
     const rawTools = ctx.flags.tools;
     const tools = Array.isArray(rawTools)

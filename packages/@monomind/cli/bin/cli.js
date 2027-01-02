@@ -76,6 +76,16 @@ if (isPlainVersionInvocation) {
   const { getUpdateTagline } = await import('../dist/src/update/index.js');
   process.stdout.write(`monomind v${version}${getUpdateTagline(version)}\n`);
 } else if (isMCPMode) {
+  const { checkNodeEngineFloor, formatNodeVersionMessage } = await import(
+    '../dist/src/utils/node-version.mjs'
+  );
+  const nodeCheck = checkNodeEngineFloor();
+  if (!nodeCheck.ok) {
+    console.error(
+      `[monomind-mcp] ${formatNodeVersionMessage(nodeCheck, 'to run the MCP server (requires native module better-sqlite3)')}`,
+    );
+    process.exit(1);
+  }
   // Run MCP server mode
   const { handleMCPMessage, sanitizeJsonRpcMessage } = await import('../dist/src/mcp-stdio-handler.js');
 
@@ -385,6 +395,18 @@ if (isPlainVersionInvocation) {
     if (process.env.DEBUG && reason instanceof Error) console.error(reason.stack);
     reportAndExit(safeMsg(msg) || 'unhandledRejection', reason instanceof Error ? reason.stack : undefined);
   });
+
+  const { checkNodeEngineFloor, commandRequiresNativeSqlite, formatNodeVersionMessage } =
+    await import('../dist/src/utils/node-version.mjs');
+  if (commandRequiresNativeSqlite(cliArgs)) {
+    const nodeCheck = checkNodeEngineFloor();
+    if (!nodeCheck.ok) {
+      console.error(
+        `[monomind] ${formatNodeVersionMessage(nodeCheck, 'for this command (requires native module better-sqlite3)')}`,
+      );
+      process.exit(1);
+    }
+  }
 
   const { CLI } = await import('../dist/src/cli-app.js');
   const cli = new CLI();

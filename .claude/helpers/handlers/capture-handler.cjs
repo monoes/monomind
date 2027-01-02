@@ -572,6 +572,8 @@ async function handleSubagentStop(hookInput) {
 
   // ── Record agent interaction in Monograph SQLite ────────────────────────────
   try {
+    var mgResolve = require('../utils/monograph-resolve.cjs');
+    if (mgResolve.meetsNodeFloor && !mgResolve.meetsNodeFloor()) return;
     var mgDbPath = path.join(monomindDir(CWD), 'monograph.db');
     if (fs.existsSync(mgDbPath)) {
       var monographMod = null;

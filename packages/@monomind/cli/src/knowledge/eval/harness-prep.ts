@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
 import * as path from 'node:path';
+import { checkNodeEngineFloor } from '../../utils/node-version.mjs';
 
 import { type Corpus, type CorpusDoc, readDoc } from './corpus.js';
 import type { GoldenPair } from './golden-set.js';
@@ -8,6 +9,10 @@ import { assessTriviality } from './metrics.js';
 import type { EvalChunk } from './retrievers.js';
 
 export function detectDbDriver(): string {
+  const nodeCheck = checkNodeEngineFloor();
+  if (!nodeCheck.ok) {
+    return `sql.js (better-sqlite3 requires Node ${nodeCheck.range})`;
+  }
   try {
     const req = createRequire(import.meta.url);
     req.resolve('better-sqlite3');

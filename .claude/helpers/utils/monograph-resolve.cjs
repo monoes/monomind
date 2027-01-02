@@ -20,6 +20,8 @@ const { pathToFileURL } = require('url');
 const { claimLock } = require('./fs-helpers.cjs');
 
 const GLOBAL_FIX = 'npm i -g --allow-scripts=better-sqlite3 @monoes/monograph';
+const MIN_NODE_VERSION = '22.22.0';
+const NODE_VERSION_FIX = 'nvm install 22.22 && nvm use 22.22';
 const STALE_LIMIT = 50;
 const BUILD_LOG_MAX_BYTES = 1024 * 1024;
 // Matched against an error's message and code only: a stack through
@@ -216,10 +218,33 @@ function _firstLine(msg) {
   return String(msg || '').split('\n').filter(function (l) { return l.trim(); })[0] || 'unknown error';
 }
 
+function meetsNodeFloor(version) {
+  var v = String(version !== undefined ? version : process.version || '').trim();
+  var m = v.match(/^v?(\d+)\.(\d+)(?:\.(\d+))?/);
+  if (!m) return true;
+  var maj = parseInt(m[1], 10);
+  var min = parseInt(m[2], 10);
+  var pat = m[3] !== undefined ? parseInt(m[3], 10) : 0;
+  return maj > 22 || (maj === 22 && (min > 22 || (min === 22 && pat >= 0)));
+}
+
+function nodeVersionProblem(version) {
+  var v = String(version !== undefined ? version : process.version || '');
+  return 'Node.js >=' + MIN_NODE_VERSION + ' is required for better-sqlite3 (current: ' + v + ')';
+}
+
 // Load the better-sqlite3 that `resolved`'s copy would load. A global npm
 // install on current npm skips its install script (allowScripts), leaving no
 // binary; a Node upgrade leaves one built for the wrong ABI.
-function checkNative(resolved, projectDir) {
+function checkNative(resolved, projectDir, nodeVersion) {
+  if (!meetsNodeFloor(nodeVersion)) {
+    return {
+      ok: false,
+      reason: 'node-version',
+      error: nodeVersionProblem(nodeVersion),
+      fix: NODE_VERSION_FIX,
+    };
+  }
   try {
     var bs = require.resolve('better-sqlite3', { paths: [path.dirname(resolved.entry)] });
     var Database = require(bs);
@@ -348,6 +373,10 @@ try {
  */
 function startRebuild(projectDir, opts) {
   opts = opts || {};
+  if (!meetsNodeFloor(opts.nodeVersion)) {
+    recordRebuildFailure(projectDir, 'node-version', nodeVersionProblem(opts.nodeVersion), NODE_VERSION_FIX);
+    return { mode: 'none' };
+  }
   var resolved = opts.resolved !== undefined ? opts.resolved : resolveMonographEntry(projectDir);
   var bin = resolved ? null : findMonomindBin(projectDir);
   if (!resolved && !bin) {
@@ -450,13 +479,16 @@ function diagnose(projectDir, opts) {
   opts = opts || {};
   var resolved = resolveMonographEntry(projectDir, opts);
   var cliBin = resolved ? null : findMonomindBin(projectDir, opts.pathEnv);
-  var native = resolved ? checkNative(resolved, projectDir) : null;
+  var native = resolved ? checkNative(resolved, projectDir, opts.nodeVersion) : null;
   var dbPath = path.join(monomindDir(projectDir), 'monograph.db');
   var dbExists = fs.existsSync(dbPath);
   var commit = dbExists ? readIndexedCommit(dbPath, opts.readOnly) : null;
   var problem = null;
   var fix = null;
-  if (!resolved && !cliBin) {
+  if (!meetsNodeFloor(opts.nodeVersion)) {
+    problem = nodeVersionProblem(opts.nodeVersion);
+    fix = NODE_VERSION_FIX;
+  } else if (!resolved && !cliBin) {
     problem = '@monoes/monograph not found by the hooks (project, global npm root, npx cache)';
     fix = GLOBAL_FIX;
   } else if (native && !native.ok) {
@@ -497,14 +529,14 @@ function sessionWarning(diag) {
  * DB exists but the hooks can't open it (`db` null), or it is more than 50
  * commits behind. Later prompts with the same cause return null.
  */
-function graphOffNoticeOnce(projectDir, db) {
+function graphOffNoticeOnce(projectDir, db, nodeVersion) {
   var dbPath = path.join(monomindDir(projectDir), 'monograph.db');
   var key;
   var behind = null;
   var commit = null;
   if (!db) {
     if (!fs.existsSync(dbPath)) return null;
-    key = 'unloadable';
+    key = !meetsNodeFloor(nodeVersion) ? 'node-version' : 'unloadable';
   } else {
     try { var row = db.prepare(COMMIT_SQL).get(); commit = row && row.value; } catch (_) { return null; }
     if (!commit) return null;
@@ -515,7 +547,9 @@ function graphOffNoticeOnce(projectDir, db) {
   if (prev && prev.key === key) return null;
   var msg;
   if (!db) {
-    msg = '[MONOGRAPH_OFF] The hooks cannot load @monoes/monograph, so the grep gate and [MONOGRAPH] hints are off. Fix: ' + GLOBAL_FIX;
+    msg = !meetsNodeFloor(nodeVersion)
+      ? '[MONOGRAPH_OFF] ' + nodeVersionProblem(nodeVersion) + ', so the grep gate and [MONOGRAPH] hints are off. Fix: ' + NODE_VERSION_FIX
+      : '[MONOGRAPH_OFF] The hooks cannot load @monoes/monograph, so the grep gate and [MONOGRAPH] hints are off. Fix: ' + GLOBAL_FIX;
   } else {
     behind = commitsBehind(projectDir, commit);
     if (behind == null || behind <= STALE_LIMIT) return null;
@@ -531,8 +565,11 @@ function graphOffNoticeOnce(projectDir, db) {
 
 module.exports = {
   GLOBAL_FIX,
+  MIN_NODE_VERSION,
+  NODE_VERSION_FIX,
   STALE_LIMIT,
   BUILD_LOG_MAX_BYTES,
+  meetsNodeFloor,
   entryFromPkgDir,
   resolveMonographEntry,
   findMonomindBin,

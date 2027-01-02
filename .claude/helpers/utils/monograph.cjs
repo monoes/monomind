@@ -107,6 +107,8 @@ function _resolveDbPath() {
 function _openMonographDb() {
   if (_cachedMonographDb !== undefined) return _cachedMonographDb;
   try {
+    var resolver = require('./monograph-resolve.cjs');
+    if (resolver.meetsNodeFloor && !resolver.meetsNodeFloor()) { _cachedMonographDb = null; return null; }
     var dbPath = _resolveDbPath();
     if (!dbPath) { _cachedMonographDb = null; return null; }
     var mod = _requireMonograph();
