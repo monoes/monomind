@@ -405,7 +405,7 @@ importers:
         version: 0.24.0(tree-sitter@0.25.1)
       tree-sitter-swift:
         specifier: ^0.7.6
-        version: 0.7.8(tree-sitter@0.25.1)
+        version: 0.7.6(tree-sitter@0.25.1)
       tree-sitter-typescript:
         specifier: ^0.23.0
         version: 0.23.2(tree-sitter@0.25.1)
@@ -413,8 +413,8 @@ importers:
         specifier: ^7.1.2
         version: 7.1.2
       vis-network:
-        specifier: 10.3.18
-        version: 10.3.18(@egjs/hammerjs@2.0.17)(component-emitter@2.0.0)(keycharm@0.4.0)(uuid@14.0.3)(vis-data@8.0.10(uuid@14.0.3)(vis-util@6.1.0(@egjs/hammerjs@2.0.17)(component-emitter@2.0.0)))(vis-util@6.1.0(@egjs/hammerjs@2.0.17)(component-emitter@2.0.0))
+        specifier: 10.3.19
+        version: 10.3.19(@egjs/hammerjs@2.0.17)(component-emitter@2.0.0)(keycharm@0.4.0)(uuid@14.0.3)(vis-data@8.0.10(uuid@14.0.3)(vis-util@6.1.0(@egjs/hammerjs@2.0.17)(component-emitter@2.0.0)))(vis-util@6.1.0(@egjs/hammerjs@2.0.17)(component-emitter@2.0.0))
       vitest:
         specifier: '>=5.1.1 <6'
         version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.18)(yaml@2.9.1))
@@ -1934,8 +1934,8 @@ packages:
     resolution: {integrity: sha512-AC/7JofJvZGrrneWNaEnJeOLUx+JlGt7tNa0wZiRPT4MY1wmfKjt2+6O2p2uz2+skll8OZZmJMNqeke7kKbNgQ==}
     hasBin: true
 
-  jose@6.3.2:
-    resolution: {integrity: sha512-UvVSGOCrmuoy7cJSOD4tct89DSWIWemLHtw0A0JvnintS4Kt8WFfefj6zi6LAOMFZiavWQBrPhQRRMCqLIqzTQ==}
+  jose@6.3.1:
+    resolution: {integrity: sha512-mk93iX+xGxYGLrE4ClUZQ7ejfBIr6BO8ZZJ0/sFHlMAA1lJJRkVTN1eOOf+OWHvX6d0yEAixxyPOE7P6oZhOEg==}
 
   json-schema-to-ts@3.1.1:
     resolution: {integrity: sha512-+DWg8jCJG2TEnpy7kOm/7/AxaYoaRbjVB4LFZLySZlWn8exGs3A4OLJR966cVvU26N7X9TWxl+Jsw7dzAqKT6g==}
@@ -2520,8 +2520,8 @@ packages:
       tree-sitter:
         optional: true
 
-  tree-sitter-swift@0.7.8:
-    resolution: {integrity: sha512-u1NMb2QmRmJQzK35aNSfelvXL1oQStprmR4z5Hg1nxPmunfLtPqkjiQrKreY3aIUOmNECBVlryWSRqxWKCxeLA==}
+  tree-sitter-swift@0.7.6:
+    resolution: {integrity: sha512-WT0pOyLJkopMfrh0I7cea+of/GVLXN3apKWMPlyYEHt3M+6uaEcSu3X8RuU6DXDvr/tC+z+A30yP9tCIpmxr6w==}
     peerDependencies:
       tree-sitter: ^0.22.1 || ^0.25.0
     peerDependenciesMeta:
@@ -2597,8 +2597,8 @@ packages:
       uuid: ^3.4.0 || ^7.0.0 || ^8.0.0 || ^9.0.0 || ^10.0.0 || ^11.0.0 || ^13.0.0 || ^14.0.0
       vis-util: '>=6.0.0'
 
-  vis-network@10.3.18:
-    resolution: {integrity: sha512-1SN6k93Ak2nCcytteEmUUFDJwKO3TZcQwaeJJF6hNhWg4AWga3gWe2B/txvb1hJhOsyJeTCJ4iBzKdefnARzew==}
+  vis-network@10.3.19:
+    resolution: {integrity: sha512-nIPtZIbCTzBa6W5VxttqEL4rTUT2NMPdtfTxwm2nTPjXZDV1ilb8gfgOXr/25jUPxI+w47iYg1MpVROBdHcj9Q==}
     peerDependencies:
       '@egjs/hammerjs': ^2.0.0
       component-emitter: ^1.3.0 || ^2.0.0
@@ -3247,7 +3247,7 @@ snapshots:
     dependencies:
       '@hono/node-server': 2.2.0(hono@4.13.28)
       ajv: 8.21.0
-      ajv-formats: 3.0.1(ajv@8.21.0)
+      ajv-formats: 3.0.1
       content-type: 1.0.5
       cors: 2.8.6
       cross-spawn: 7.1.2
@@ -3256,7 +3256,7 @@ snapshots:
       express: 5.3.0
       express-rate-limit: 8.7.6(express@5.3.0)
       hono: 4.13.28
-      jose: 6.3.2
+      jose: 6.3.1
       json-schema-typed: 8.0.2
       pkce-challenge: 5.0.2
       raw-body: 3.0.2
@@ -3532,8 +3532,8 @@ snapshots:
       zod: 4.6.7
     optional: true
 
-  ajv-formats@3.0.1(ajv@8.21.0):
-    optionalDependencies:
+  ajv-formats@3.0.1:
+    dependencies:
       ajv: 8.21.0
 
   ajv@8.21.0:
@@ -4022,7 +4022,7 @@ snapshots:
   jiti@2.7.0:
     optional: true
 
-  jose@6.3.2: {}
+  jose@6.3.1: {}
 
   json-schema-to-ts@3.1.1:
     dependencies:
@@ -4624,7 +4624,7 @@ snapshots:
     optionalDependencies:
       tree-sitter: 0.25.1
 
-  tree-sitter-swift@0.7.8(tree-sitter@0.25.1):
+  tree-sitter-swift@0.7.6(tree-sitter@0.25.1):
     dependencies:
       node-addon-api: 8.7.0
       node-gyp-build: 4.8.4
@@ -4709,7 +4709,7 @@ snapshots:
       uuid: 14.0.3
       vis-util: 6.1.0(@egjs/hammerjs@2.0.17)(component-emitter@2.0.0)
 
-  vis-network@10.3.18(@egjs/hammerjs@2.0.17)(component-emitter@2.0.0)(keycharm@0.4.0)(uuid@14.0.3)(vis-data@8.0.10(uuid@14.0.3)(vis-util@6.1.0(@egjs/hammerjs@2.0.17)(component-emitter@2.0.0)))(vis-util@6.1.0(@egjs/hammerjs@2.0.17)(component-emitter@2.0.0)):
+  vis-network@10.3.19(@egjs/hammerjs@2.0.17)(component-emitter@2.0.0)(keycharm@0.4.0)(uuid@14.0.3)(vis-data@8.0.10(uuid@14.0.3)(vis-util@6.1.0(@egjs/hammerjs@2.0.17)(component-emitter@2.0.0)))(vis-util@6.1.0(@egjs/hammerjs@2.0.17)(component-emitter@2.0.0)):
     dependencies:
       '@egjs/hammerjs': 2.0.17
       component-emitter: 2.0.0
