@@ -15,7 +15,12 @@ import { closeDb, type MonographDb, openDb } from '../storage/db.js';
 import { rowToEdge } from '../storage/edge-store.js';
 import { rowToNode } from '../storage/node-store.js';
 import type { SuggestedQuestion } from '../types.js';
-import { readIndexScope, readToolAssets, scopeForOptions } from './index-scope.js';
+import {
+  readCompilerResolution,
+  readIndexScope,
+  readToolAssets,
+  scopeForOptions,
+} from './index-scope.js';
 import {
   buildMerkleTreeFromFiles,
   diffMerkleTree,
@@ -298,6 +303,8 @@ export async function runGlobalPhasesLocked(
       fullOptions.codeOnly = storedScope === 'code';
     }
     fullOptions.includeToolAssets = options.includeToolAssets ?? readToolAssets(db) ?? false;
+    fullOptions.compilerResolution =
+      options.compilerResolution ?? readCompilerResolution(db) ?? false;
     return await runGlobalPhasesOnOpenDb(db, root, dbPath, fullOptions, options);
   } finally {
     closeDb(db);
@@ -330,6 +337,10 @@ export async function tryRunPendingGlobalPhases(
     if (options.includeToolAssets !== undefined && options.includeToolAssets !== storedToolAssets) {
       return null;
     }
+    const storedCompiler = readCompilerResolution(db) ?? false;
+    if (options.compilerResolution !== undefined && options.compilerResolution !== storedCompiler) {
+      return null;
+    }
     const diff = diffMerkleTree(db, root, {
       codeOnly: effectiveCodeOnly,
       ignore: fullOptions.ignore,
@@ -340,6 +351,7 @@ export async function tryRunPendingGlobalPhases(
       ...fullOptions,
       codeOnly: effectiveCodeOnly,
       includeToolAssets: storedToolAssets,
+      compilerResolution: options.compilerResolution ?? storedCompiler,
     };
     return await runGlobalPhasesOnOpenDb(db, root, dbPath, resolvedOpts, options);
   } finally {

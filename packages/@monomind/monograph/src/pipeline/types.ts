@@ -26,6 +26,14 @@ export interface PipelineOptions {
    * nodes and none of it is the user's code.
    */
   includeToolAssets?: boolean;
+  /**
+   * Run the optional TypeScript compiler pass after tree-sitter to confirm and
+   * enrich TS/JS CALLS/REFERENCES edges without deleting heuristic edges (#891).
+   * Off by default; persisted per project once enabled (pass `false` to disable).
+   * On this repo, measured peak process-tree memory is ~2.48 GB vs ~1.05 GB off
+   * (including the native TypeScript child process; wall time ~43s vs ~24s).
+   */
+  compilerResolution?: boolean;
 }
 
 export const DEFAULT_OPTIONS: PipelineOptions = {
@@ -37,6 +45,7 @@ export const DEFAULT_OPTIONS: PipelineOptions = {
   llmMaxSections: 0,
   force: false,
   includeToolAssets: false,
+  compilerResolution: false,
 };
 
 export interface PipelinePhase<TOutput> {

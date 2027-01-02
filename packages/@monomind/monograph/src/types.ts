@@ -141,12 +141,33 @@ export interface MonographNode {
   properties?: Record<string, unknown>;
 }
 
-// ── Evidence ──────────────────────────────────────────────────────────────────
+// ── Evidence & edge provenance ───────────────────────────────────────────────
 
 export interface EvidenceEntry {
-  kind: string; // e.g., 'import', 'call', 'heuristic', 'inferred'
+  kind: string; // e.g., 'compiler', 'scip', 'import', 'call', 'heuristic', 'inferred'
   weight: number; // 0-1
   note?: string; // human-readable explanation
+}
+
+/** Where a graph edge's resolution came from (#891). */
+export type EdgeSource = 'compiler' | 'scip' | 'heuristic';
+
+/**
+ * Derive an edge's provenance (`compiler`, `scip`, or `heuristic`) from its
+ * `evidence` entries and `reason` without requiring a schema migration (#891).
+ */
+export function edgeSourceOf(edge: Pick<MonographEdge, 'evidence' | 'reason'>): EdgeSource {
+  const evidence = edge.evidence;
+  if (evidence && evidence.length > 0) {
+    if (evidence.some((e) => e.kind === 'compiler')) return 'compiler';
+    if (evidence.some((e) => e.kind === 'scip')) return 'scip';
+  }
+  const reason = edge.reason;
+  if (reason) {
+    if (reason.startsWith('compiler:')) return 'compiler';
+    if (reason.startsWith('scip:')) return 'scip';
+  }
+  return 'heuristic';
 }
 
 // ── Edges ─────────────────────────────────────────────────────────────────────

@@ -18,7 +18,7 @@ export function testPathSql(col: string): string {
  */
 export const testsEdgesPhase: PipelinePhase<{ edges: number }> = {
   name: 'tests-edges',
-  deps: ['cross-file', 'wildcard-synthesis', 'scope-resolution', 'bridge-resolver'],
+  deps: ['cross-file', 'wildcard-synthesis', 'scope-resolution', 'bridge-resolver', 'ts-compiler'],
   async execute(ctx) {
     const db = ctx.db;
     db.exec("DELETE FROM edges WHERE relation = 'TESTS'");

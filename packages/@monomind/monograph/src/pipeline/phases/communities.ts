@@ -259,6 +259,7 @@ export const communitiesPhase: PipelinePhase<CommunitiesOutput> = {
     'scope-resolution',
     'bridge-resolver',
     'wildcard-synthesis',
+    'ts-compiler',
   ],
   async execute(ctx) {
     const allUsedEdges = loadClusteringEdges(ctx.db);

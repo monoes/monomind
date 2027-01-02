@@ -23,9 +23,11 @@ import {
 import { resetGraph } from './graph-reset.js';
 import { syncIncrementalLocked } from './incremental-sync.js';
 import {
+  readCompilerResolution,
   readIndexScope,
   readToolAssets,
   scopeForOptions,
+  writeCompilerResolution,
   writeIndexScope,
   writeToolAssets,
 } from './index-scope.js';
@@ -57,6 +59,7 @@ import { summariesPhase } from './phases/summaries.js';
 import { surprisesPhase } from './phases/surprises.js';
 import { testsEdgesPhase } from './phases/tests-edges.js';
 import { toolsPhase } from './phases/tools.js';
+import { tsCompilerPhase } from './phases/ts-compiler.js';
 import { wildcardSynthesisPhase } from './phases/wildcard-phase.js';
 import { optimizeAfterBuild, trackNodeChanges } from './post-build-optimize.js';
 import { PipelineRunner } from './runner.js';
@@ -211,6 +214,7 @@ async function buildAsyncLocked(
     const message = freshIndexMessage(dbPath, root, fullOptions, {
       codeOnly: options.codeOnly,
       includeToolAssets: options.includeToolAssets,
+      compilerResolution: options.compilerResolution,
       reportPath,
     });
     if (message) {
@@ -258,9 +262,12 @@ async function buildAsyncLocked(
     fullOptions.codeOnly = storedScope === 'code';
   }
   const activeScope = scopeForOptions(fullOptions.codeOnly);
-  // Tool-asset indexing is a per-project opt-in kept the same way: an explicit
-  // value wins and is stored, an unstated one inherits the stored setting.
+  // Tool-asset indexing and TypeScript compiler resolution are per-project opt-ins
+  // kept the same way: an explicit value wins and is stored, an unstated one inherits
+  // the stored setting.
   fullOptions.includeToolAssets = options.includeToolAssets ?? readToolAssets(db) ?? false;
+  fullOptions.compilerResolution =
+    options.compilerResolution ?? readCompilerResolution(db) ?? false;
   options.onProgress?.({ phase: 'scope', message: `Index scope: ${activeScope}` });
 
   // The whole build is one SQL transaction: it starts by emptying the graph, and
@@ -317,6 +324,7 @@ async function buildAsyncLocked(
       scopeResolutionPhase,
       bridgeResolverPhase,
       mroPhase,
+      tsCompilerPhase,
       communitiesPhase,
       processesPhase,
       godNodesPhase,
@@ -395,11 +403,13 @@ async function buildAsyncLocked(
     );
     writeIndexScope(db, activeScope);
     writeToolAssets(db, fullOptions.includeToolAssets);
+    writeCompilerResolution(db, fullOptions.compilerResolution ?? false);
     writeBuildInputs(db, inputs);
     writeManifest(db, {
       startedAt: buildStartedAt,
       scope: activeScope,
       toolAssets: fullOptions.includeToolAssets,
+      compilerResolution: fullOptions.compilerResolution ?? false,
       commit: hash ?? null,
       summarized:
         (outputs.get('summaries') as { summarized?: number } | undefined)?.summarized ?? 0,

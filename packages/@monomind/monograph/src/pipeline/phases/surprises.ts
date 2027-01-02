@@ -1,9 +1,11 @@
 import { classifyFile } from '../../analysis/file-classifier.js';
+import { COMPILER_CONFIDENCE_SCORE } from '../../compiler/resolve.js';
 import type { SurprisingConnection } from '../../types.js';
 import type { PipelinePhase } from '../types.js';
 import type { CommunitiesOutput } from './communities.js';
 import type { CrossFileOutput } from './cross-file.js';
 import type { ParseOutput } from './parse.js';
+import type { TsCompilerPhaseOutput } from './ts-compiler.js';
 
 const WEIGHTS = {
   confidence: 0.3,
@@ -19,13 +21,29 @@ export interface SurprisesOutput {
 
 export const surprisesPhase: PipelinePhase<SurprisesOutput> = {
   name: 'surprises',
-  deps: ['cross-file', 'communities', 'parse'],
+  deps: ['cross-file', 'communities', 'parse', 'ts-compiler'],
   async execute(_ctx, deps) {
     const { allEdges, symbolNodes } = deps.get('parse') as ParseOutput;
     const { resolvedEdges } = deps.get('cross-file') as CrossFileOutput;
     const { memberships } = deps.get('communities') as CommunitiesOutput;
+    const tsOut = deps.get('ts-compiler') as TsCompilerPhaseOutput | undefined;
 
-    const edges = [...allEdges, ...resolvedEdges];
+    const baseEdges = [...allEdges, ...resolvedEdges];
+    const edges =
+      tsOut?.ran && (tsOut.addedEdges.length > 0 || tsOut.upgradedEdgeIds.size > 0)
+        ? [
+            ...baseEdges.map((e) =>
+              tsOut.upgradedEdgeIds.has(e.id)
+                ? {
+                    ...e,
+                    confidence: 'EXTRACTED' as const,
+                    confidenceScore: COMPILER_CONFIDENCE_SCORE,
+                  }
+                : e,
+            ),
+            ...tsOut.addedEdges,
+          ]
+        : baseEdges;
     const labelIndex = new Map(symbolNodes.map((n) => [n.id, n.label]));
     const inDeg = new Map<string, number>();
     for (const e of edges) inDeg.set(e.targetId, (inDeg.get(e.targetId) ?? 0) + 1);

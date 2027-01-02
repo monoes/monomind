@@ -10,7 +10,12 @@ import { checkStaleness } from '../staleness/git-staleness.js';
 import { closeDb, openDb } from '../storage/db.js';
 import { coverageFingerprint } from '../test-impact/coverage-ingest.js';
 import { hasPendingGlobalPhases } from './global-phases.js';
-import { readIndexScope, readToolAssets, scopeForOptions } from './index-scope.js';
+import {
+  readCompilerResolution,
+  readIndexScope,
+  readToolAssets,
+  scopeForOptions,
+} from './index-scope.js';
 import { readManifest } from './manifest.js';
 import { readDefinitions } from './phases/agent-registry.js';
 import { listHiddenFiles } from './phases/scan.js';
@@ -32,12 +37,15 @@ export interface BuildInputs {
   report: string;
   /** Stamp of the indexed files git does not list; empty when there are none. */
   hidden: string;
+  /** Whether the optional TypeScript compiler pass ran for this build (#891). */
+  compilerResolution?: boolean;
 }
 
 /** The settings a caller stated, as opposed to the resolved ones. */
 export interface FreshnessRequest {
   codeOnly?: boolean;
   includeToolAssets?: boolean;
+  compilerResolution?: boolean;
   /** Resolved path of an explicitly requested report. */
   reportPath?: string;
 }
@@ -69,9 +77,22 @@ export function captureBuildInputs(
   options: PipelineOptions,
   reportPath: string,
 ): BuildInputs {
-  const { maxFileSizeBytes, ignore, llmMaxSections, includeToolAssets = false } = options;
+  const {
+    maxFileSizeBytes,
+    ignore,
+    llmMaxSections,
+    includeToolAssets = false,
+    compilerResolution = false,
+  } = options;
   const hidden = hiddenStamp(root, ignore, includeToolAssets);
-  return { maxFileSizeBytes, ignore, llmMaxSections, report: reportPath, hidden };
+  return {
+    maxFileSizeBytes,
+    ignore,
+    llmMaxSections,
+    report: reportPath,
+    hidden,
+    compilerResolution,
+  };
 }
 
 export function writeBuildInputs(db: ReturnType<typeof openDb>, inputs: BuildInputs): void {
@@ -103,7 +124,7 @@ function matchesRequest(
   const read = coverage ? (JSON.parse(coverage) as { fingerprint: string }).fingerprint : '';
   if (read !== coverageFingerprint(root)) return false;
 
-  const { codeOnly, includeToolAssets, reportPath } = asked;
+  const { codeOnly, includeToolAssets, compilerResolution, reportPath } = asked;
   if (codeOnly !== undefined && scopeForOptions(codeOnly) !== readIndexScope(db)) return false;
   const toolAssets = readToolAssets(db) ?? false;
   if (includeToolAssets !== undefined && includeToolAssets !== toolAssets) return false;
@@ -111,6 +132,8 @@ function matchesRequest(
   const raw = readMeta(db, INPUTS_KEY);
   if (!raw) return false;
   const built = JSON.parse(raw) as BuildInputs;
+  const storedCompiler = readCompilerResolution(db) ?? Boolean(built.compilerResolution);
+  if (compilerResolution !== undefined && compilerResolution !== storedCompiler) return false;
   if (reportPath && (reportPath !== built.report || !existsSync(reportPath))) return false;
   return (
     options.maxFileSizeBytes === built.maxFileSizeBytes &&

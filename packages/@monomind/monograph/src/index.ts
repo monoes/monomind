@@ -16,6 +16,18 @@ export {
   runDoctor,
 } from './cli/doctor.js';
 export { generateSkillFiles, type SkillGenResult } from './cli/skill-gen.js';
+export {
+  COMPILER_CALL_REASON,
+  COMPILER_CONFIDENCE_SCORE,
+  COMPILER_EVIDENCE_KIND,
+  COMPILER_REF_REASON,
+  type LoadedTypeScript,
+  loadTypeScript,
+  resolveWithTypeScript,
+  type TsCompilerOptions,
+  type TsCompilerReport,
+  type TypeScriptLoader,
+} from './compiler/index.js';
 export { type ModelDtype, missingModelFiles } from './embeddings/model-weights.js';
 export {
   type Embedder,
@@ -225,7 +237,9 @@ export {
   EDGE_RELATIONS,
   type EdgeConfidence,
   type EdgeRelation,
+  type EdgeSource,
   type EvidenceEntry,
+  edgeSourceOf,
   type FindingAction,
   type FindingActionType,
   fileId,
