@@ -19,6 +19,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { checkNodeEngineFloor } from '../utils/node-version.mjs';
 import { extraPatternFields, sanitizePatternRecord } from './intelligence-pattern-record.js';
 
 export interface PatternDbStmt {
@@ -81,9 +82,13 @@ export interface PatternRow {
 
 let driver: PatternDbDriver | null | undefined;
 
-/** better-sqlite3's constructor, or null when it is not installed. */
+/** better-sqlite3's constructor, or null when it is not installed or Node is below engines floor. */
 export function loadPatternDbDriver(): PatternDbDriver | null {
   if (driver !== undefined) return driver;
+  if (!checkNodeEngineFloor().ok) {
+    driver = null;
+    return driver;
+  }
   try {
     driver = createRequire(import.meta.url)('better-sqlite3') as PatternDbDriver;
   } catch {

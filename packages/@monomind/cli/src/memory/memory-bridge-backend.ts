@@ -282,9 +282,29 @@ export async function openBackendWithFallback(mod: any, cfg: object): Promise<an
     if ((e as { code?: string })?.code !== 'MEMORY_NATIVE_UNAVAILABLE') throw e;
     if (process.env.DEBUG || process.env.MONOMIND_DEBUG)
       console.error('[memory-bridge] better-sqlite3 unavailable — using sql.js backend:', e);
-    const backend = new mod.SqlJsBackend(cfg);
-    await backend.initialize();
-    return backend;
+    try {
+      const backend = new mod.SqlJsBackend(cfg);
+      await backend.initialize();
+      return backend;
+    } catch (fallbackErr) {
+      const nativeMsg = e instanceof Error ? e.message : String(e);
+      const isNodeCause =
+        (e as { reason?: string })?.reason === 'node-version' || /Node\.js\b/i.test(nativeMsg);
+      if (isNodeCause) {
+        const fallbackMsg = (
+          fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr)
+        ).replace(/;\s*install better-sqlite3 \(or rebuild it\) instead\.?$/i, '.');
+        throw Object.assign(
+          new Error(`${nativeMsg}. Fallback to sql.js also failed: ${fallbackMsg}`),
+          {
+            code: (fallbackErr as { code?: string })?.code ?? 'MEMORY_NATIVE_UNAVAILABLE',
+            reason: 'node-version',
+            cause: fallbackErr,
+          },
+        );
+      }
+      throw fallbackErr;
+    }
   }
 }
 

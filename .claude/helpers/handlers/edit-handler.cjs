@@ -6,7 +6,7 @@
 const { monomindDir } = require('../utils/setup-dir.cjs');
 const path = require('path');
 const fs = require('fs');
-const { claimRebuildLock, startRebuild } = require('../utils/monograph-resolve.cjs');
+const { claimRebuildLock, meetsNodeFloor, startRebuild } = require('../utils/monograph-resolve.cjs');
 const sessionSeen = require('../utils/session-seen.cjs');
 
 module.exports = {
@@ -108,7 +108,7 @@ module.exports = {
         // Show importers of the edited file so Claude sees blast radius
         try {
           var mgDbPath4 = path.join(monomindDir(CWD), 'monograph.db');
-          if (isNew(seenKey('impact', editedFile2))
+          if (meetsNodeFloor() && isNew(seenKey('impact', editedFile2))
             && (!hCtx._isMonographDbCached || hCtx._isMonographDbCached()) && fs.existsSync(mgDbPath4)) {
             var mgMod4 = null;
             var _requireMonograph4 = hCtx._requireMonograph;

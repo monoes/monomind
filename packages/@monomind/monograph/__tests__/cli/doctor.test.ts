@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { checkNodeVersion, runDoctor } from '../../src/cli/doctor.js';
+import { openDb } from '../../src/storage/db.js';
 
 let tempDir: string;
 
@@ -14,27 +15,28 @@ afterEach(async () => {
   await fs.rm(tempDir, { recursive: true, force: true });
 });
 
-// i-090 revision: `runDoctor`'s Node check hardcoded `major >= 18`, so it
-// reported "ok — (>= 18 required)" on any Node 18-21 runtime, contradicting
-// this package's own `engines.node` of `>=22.12.0`. A major-only compare is
-// also wrong on its own terms: 22.11.x has the right major but is below the
-// 22.12 floor. checkNodeVersion takes an optional version string (default
-// process.version) so these can be asserted without switching the runtime —
-// same treatment as packages/@monomind/cli/src/commands/doctor-env-checks.ts.
+// i-090 / #959: better-sqlite3 13.x requires N-API >= 10 (Node 22.14+, 23.6+, 24+);
+// Node releases with N-API < 10 (e.g. 20.19.0, 22.12.0, 23.5.0) segfault on load.
 describe('checkNodeVersion', () => {
-  it('is ok on v22.12.0, the exact floor', () => {
-    const check = checkNodeVersion('v22.12.0');
+  it('is ok on v22.14.0, v22.20.0, and v22.22.0 (N-API 10)', () => {
+    expect(checkNodeVersion('v22.14.0').status).toBe('ok');
+    expect(checkNodeVersion('v22.20.0').status).toBe('ok');
+    const check = checkNodeVersion('v22.22.0');
     expect(check.status).toBe('ok');
-    expect(check.message).toContain('22.12');
+    expect(check.message).toContain('22.22');
   });
 
-  it('is ok on v26.0.0', () => {
+  it('is ok on v23.6.0, v24.21.0, v25.9.0, and v26.0.0', () => {
+    expect(checkNodeVersion('v23.6.0').status).toBe('ok');
+    expect(checkNodeVersion('v24.21.0').status).toBe('ok');
+    expect(checkNodeVersion('v25.9.0').status).toBe('ok');
     expect(checkNodeVersion('v26.0.0').status).toBe('ok');
   });
 
-  it('is not ok on v22.11.0 — a major-only compare would wrongly pass this', () => {
-    const check = checkNodeVersion('v22.11.0');
-    expect(check.status).not.toBe('ok');
+  it('is not ok on v22.12.0, v22.13.1, or v23.5.0 (N-API < 10)', () => {
+    expect(checkNodeVersion('v22.12.0').status).not.toBe('ok');
+    expect(checkNodeVersion('v22.13.1').status).not.toBe('ok');
+    expect(checkNodeVersion('v23.5.0').status).not.toBe('ok');
   });
 
   it('warns (not ok, not error) on v20.19.0 — below the floor but not unsupported', () => {
@@ -44,6 +46,26 @@ describe('checkNodeVersion', () => {
 
   it('errors on v16.0.0', () => {
     expect(checkNodeVersion('v16.0.0').status).toBe('error');
+  });
+
+  it('openDb refuses to load better-sqlite3 when N-API < 10 (v22.12.0, v23.5.0) and allows v22.20.0 (#959)', () => {
+    const realVersion = process.version;
+    const realNapi = process.versions.napi;
+    try {
+      for (const ver of ['v22.12.0', 'v23.5.0']) {
+        Object.defineProperty(process, 'version', { value: ver, configurable: true });
+        Object.defineProperty(process.versions, 'napi', { value: '9', configurable: true });
+        expect(() => openDb(path.join(tempDir, 'monograph.db'))).toThrow(/22\.22\.0/);
+      }
+
+      Object.defineProperty(process, 'version', { value: 'v22.20.0', configurable: true });
+      Object.defineProperty(process.versions, 'napi', { value: '10', configurable: true });
+      const db = openDb(path.join(tempDir, 'monograph.db'));
+      db.close();
+    } finally {
+      Object.defineProperty(process, 'version', { value: realVersion, configurable: true });
+      Object.defineProperty(process.versions, 'napi', { value: realNapi, configurable: true });
+    }
   });
 });
 

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, renameSync, unlinkSync } from 'node:fs';
 import { dirname } from 'node:path';
 import Database from 'better-sqlite3';
+import { assertNodeFloorForSqlite } from '../node-version.js';
 import { MonographError } from '../types.js';
 import {
   CREATE_AGENT_INTERACTIONS,
@@ -39,6 +40,7 @@ export interface OpenDbOptions {
 }
 
 export function openDb(dbPath: string, options: OpenDbOptions = {}): MonographDb {
+  assertNodeFloorForSqlite();
   if (options.fileMustExist && !existsSync(dbPath)) {
     throw new MonographError(
       `Monograph database does not exist at ${dbPath}. Run monograph build first.`,

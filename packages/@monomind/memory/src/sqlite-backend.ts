@@ -21,6 +21,7 @@
 // the fallback exists for. Local test suites never caught it because
 // better-sqlite3 is always installed here.
 import { dirname } from 'node:path';
+import { checkNodeEngineFloor, MIN_NAPI_VERSION, NODE_VERSION_FIX } from './node-version.js';
 import { SqlBackend } from './sql-backend.js';
 import { BetterSqliteDriver, type SqlDriver } from './sql-driver.js';
 import type { EmbeddingGenerator } from './types.js';
@@ -71,14 +72,20 @@ const DEFAULT_CONFIG: SQLiteBackendConfig = {
 /** Code on the error SQLiteBackend throws when better-sqlite3 itself cannot be loaded. */
 const NATIVE_SQLITE_UNAVAILABLE = 'MEMORY_NATIVE_UNAVAILABLE';
 
-function nativeUnavailable(cause: unknown): Error {
+function nativeUnavailable(cause: unknown, reason?: 'node-version'): Error {
   return Object.assign(
     new Error(
-      'SQLiteBackend requires the optional dependency better-sqlite3, which is not installed ' +
-        `(${(cause as Error).message}). Use SqlJsBackend, or select the 'sql.js' provider, ` +
-        'for environments where the native module cannot be built.',
+      reason === 'node-version'
+        ? `SQLiteBackend cannot load better-sqlite3: ${(cause as Error).message}`
+        : 'SQLiteBackend requires the optional dependency better-sqlite3, which is not installed ' +
+            `(${(cause as Error).message}). Use SqlJsBackend, or select the 'sql.js' provider, ` +
+            'for environments where the native module cannot be built.',
     ),
-    { code: NATIVE_SQLITE_UNAVAILABLE },
+    {
+      code: NATIVE_SQLITE_UNAVAILABLE,
+      ...(reason ? { reason } : {}),
+      cause,
+    },
   );
 }
 
@@ -135,6 +142,17 @@ export class SQLiteBackend extends SqlBackend {
   }
 
   protected async openDriver(): Promise<SqlDriver> {
+    const nodeCheck = checkNodeEngineFloor();
+    if (!nodeCheck.ok) {
+      const napiDetail = nodeCheck.napi !== undefined ? `, Node-API ${nodeCheck.napi}` : '';
+      throw nativeUnavailable(
+        new Error(
+          `Node.js ${nodeCheck.range} (Node-API >=${MIN_NAPI_VERSION}) is required for better-sqlite3 (current: ${nodeCheck.current}${napiDetail}). Upgrade Node.js (e.g. \`${NODE_VERSION_FIX}\`)`,
+        ),
+        'node-version',
+      );
+    }
+
     // better-sqlite3 is an `export =` CJS module, so the constructor arrives on
     // `.default` at runtime while its type namespace has no `default` member —
     // hence the cast, matching what migration.ts already does.

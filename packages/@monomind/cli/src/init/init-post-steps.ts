@@ -5,6 +5,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { checkNodeEngineFloor, formatNodeVersionMessage } from '../utils/node-version.mjs';
 import { monomindDir } from '../utils/setup-dir.mjs';
 import { resolveMonographEntryUrl } from './shared.js';
 import type { InitResult } from './types.js';
@@ -17,6 +18,21 @@ import type { InitResult } from './types.js';
  * hook build is already running, we skip to avoid SQLITE_BUSY.
  */
 export async function initKnowledgeGraph(targetDir: string, result: InitResult): Promise<void> {
+  const nodeCheck = checkNodeEngineFloor();
+  if (!nodeCheck.ok) {
+    const msg =
+      `Monograph code graph not built: ${formatNodeVersionMessage(nodeCheck, 'for better-sqlite3')} ` +
+      'Upgrade Node and run `npx monomind monograph build`.';
+    (result.warnings ??= []).push(msg);
+    try {
+      const { output } = await import('../output.js');
+      output.printWarning(msg);
+    } catch {
+      /* non-fatal */
+    }
+    return;
+  }
+
   const outputDir = path.join(monomindDir(targetDir), 'graph');
   fs.mkdirSync(outputDir, { recursive: true });
 

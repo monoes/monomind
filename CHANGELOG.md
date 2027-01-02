@@ -4,15 +4,17 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
-- `@monoes/monobrowse` only force-kills a persisted browser PID when `pid > 1` and the live process command line carries the session record's exact `--user-data-dir`, and `@monoes/monodesign` URL scans close their launched browser on `SIGINT`/`SIGTERM` without changing process exit behaviour.
-
-- `@monoes/monobrowse` (`browse open`/`close` and `closeBrowser`) and `@monoes/monodesign` URL scans now kill detached browser process groups and close browsers on mid-setup failures instead of leaving orphan headless Chrome or Edge processes running.
+- On Node runtimes with Node-API below 10 (such as Node 20.x, 22.0–22.13, and 23.0–23.5), entry points that load `better-sqlite3` (`monograph`/`kg` subcommands, `doctor`, `init`, hooks, and native SQLite memory/mesh loaders) now report the Node version requirement and exit cleanly or degrade to existing fallbacks instead of segfaulting, while Node 22.14+ / 23.6+ / 24+, the MCP server, and commands that do not load the native module keep running.
 
 - Commits and pull requests are no longer signed by an AI: `monomind init` and `init upgrade` turn Claude Code's attribution off unless your settings already choose one, org roles start with it off, and the shipped agents carry no "Generated with" line.
 
 - Org `org_learn`, `kgPromote`, and `org memory promote`/`rollback` are restricted to the coordinator role (or the operator CLI), while `org_remember` stays available to every role and `org_recall`, `org memory search`, and org-scoped `memory_kg_search` display each authoring role's declared capabilities beside its name (including `access: full, git: push` when `policy.access` is `full`).
 
 - The local Monograph web server (`monograph_serve`) now requires a per-start access token on every route (opening the returned link in a browser signs you in; API clients send `Authorization: Bearer`), and `POST /api/analyze` accepts only the served repository or a folder inside it.
+
+- `@monoes/monobrowse` only force-kills a persisted browser PID when `pid > 1` and the live process command line carries the session record's exact `--user-data-dir`, and `@monoes/monodesign` URL scans close their launched browser on `SIGINT`/`SIGTERM` without changing process exit behaviour.
+
+- `@monoes/monobrowse` (`browse open`/`close` and `closeBrowser`) and `@monoes/monodesign` URL scans now kill detached browser process groups and close browsers on mid-setup failures instead of leaving orphan headless Chrome or Edge processes running.
 
 - Updated the shipped `vis-network` graph export bundle to `10.3.18`, bumped the CLI's bundled `graphology` to `0.26.0`, and updated optional AI SDK packages and `marked`. The shipped Swift and C# grammars are unchanged.
 

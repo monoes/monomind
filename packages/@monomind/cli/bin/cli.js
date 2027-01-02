@@ -9,7 +9,9 @@
  */
 
 import { randomUUID } from 'crypto';
-import { enableCompileCache } from 'node:module';
+// A namespace import: a named one is a SyntaxError on a Node without it, which
+// would hide the version message below.
+import * as nodeModule from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { assertSourceBuildFresh } from './source-build.js';
 
@@ -28,8 +30,8 @@ const isSideEffectFreeInvocation =
   cliArgs.includes('--help') ||
   cliArgs.includes('-h');
 try {
-  if (typeof enableCompileCache === 'function' && !isSideEffectFreeInvocation) {
-    enableCompileCache();
+  if (typeof nodeModule.enableCompileCache === 'function' && !isSideEffectFreeInvocation) {
+    nodeModule.enableCompileCache();
   }
 } catch {
   /* no cache — just slower */
@@ -385,6 +387,18 @@ if (isPlainVersionInvocation) {
     if (process.env.DEBUG && reason instanceof Error) console.error(reason.stack);
     reportAndExit(safeMsg(msg) || 'unhandledRejection', reason instanceof Error ? reason.stack : undefined);
   });
+
+  const { checkNodeEngineFloor, commandRequiresNativeSqlite, formatNodeVersionMessage } =
+    await import('../dist/src/utils/node-version.mjs');
+  if (commandRequiresNativeSqlite(cliArgs)) {
+    const nodeCheck = checkNodeEngineFloor();
+    if (!nodeCheck.ok) {
+      console.error(
+        `[monomind] ${formatNodeVersionMessage(nodeCheck, 'for this command (requires native module better-sqlite3)')}`,
+      );
+      process.exit(1);
+    }
+  }
 
   const { CLI } = await import('../dist/src/cli-app.js');
   const cli = new CLI();

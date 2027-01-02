@@ -12,6 +12,7 @@ import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { checkNodeEngineFloor, formatNodeVersionMessage } from '../utils/node-version.mjs';
 
 export interface StoreHealth {
   path: string;
@@ -116,6 +117,15 @@ export function inspectStore(dbFile: string): StoreHealth {
     const { code } = error as NodeJS.ErrnoException;
     if (code === 'ENOENT' || code === 'ENOTDIR') return { path: dbFile, state: 'absent' };
     return { path: dbFile, state: 'unchecked', reason: reasonOf(error) };
+  }
+  const nodeCheck = checkNodeEngineFloor();
+  if (!nodeCheck.ok) {
+    return {
+      path: dbFile,
+      state: 'unchecked',
+      bytes,
+      reason: formatNodeVersionMessage(nodeCheck, 'for better-sqlite3'),
+    };
   }
   const Driver = loadDriver();
   if (!Driver) {

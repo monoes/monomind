@@ -12,6 +12,11 @@
 
 import { existsSync, statfsSync } from 'node:fs';
 import { join } from 'node:path';
+import {
+  assertNodeFloorForSqlite,
+  checkNodeEngineFloor,
+  MIN_NODE_VERSION,
+} from '../node-version.js';
 import { monomindDir } from '../setup-dir.js';
 
 export interface DoctorCheck {
@@ -28,35 +33,31 @@ export interface DoctorResult {
 
 // ─── Individual checks ────────────────────────────────────────────────────────
 
-// i-090: the floor is 22.12.0, not just major 22 — a `major >= requiredMajor`
-// compare would wrongly pass 22.0.0–22.11.x. Same treatment as
-// packages/@monomind/cli/src/commands/doctor-env-checks.ts's checkNodeVersion.
-export function checkNodeVersion(version: string = process.version): DoctorCheck {
-  const requiredMajor = 22;
-  const requiredMinor = 12;
-  const requiredLabel = `${requiredMajor}.${requiredMinor}.0`;
-  const [major, minor] = version
-    .replace(/^v/, '')
-    .split('.')
-    .map((n) => parseInt(n, 10));
-  const meetsFloor = major > requiredMajor || (major === requiredMajor && minor >= requiredMinor);
-  if (meetsFloor) {
+// i-090 / #959: better-sqlite3 13.x requires N-API >= 10 (Node 22.14+, 23.6+, 24+);
+// recommend >= 22.22.0 matching engines.node in package.json.
+export function checkNodeVersion(version?: string, napiVersion?: string | number): DoctorCheck {
+  const requiredLabel = MIN_NODE_VERSION;
+  const check = checkNodeEngineFloor(version, napiVersion);
+  const label = check.current;
+  if (check.ok) {
     return {
       name: 'Node version',
       status: 'ok',
-      message: `${version} (>= ${requiredLabel} required)`,
+      message: `${label} (>= ${requiredLabel} required)`,
     };
-  } else if (major >= 18) {
+  }
+  const major = Number.parseInt(label.replace(/^v/, '').split('.')[0], 10);
+  if (major >= 18) {
     return {
       name: 'Node version',
       status: 'warn',
-      message: `${version} (>= ${requiredLabel} required)`,
+      message: `${label} (>= ${requiredLabel} required)`,
     };
   }
   return {
     name: 'Node version',
     status: 'error',
-    message: `${version} — Node >= ${requiredLabel} is required`,
+    message: `${label} — Node >= ${requiredLabel} is required`,
   };
 }
 
@@ -73,6 +74,7 @@ function checkDbExists(dbPath: string): DoctorCheck {
 
 async function checkDbReadable(dbPath: string): Promise<DoctorCheck> {
   try {
+    assertNodeFloorForSqlite();
     const Database = (await import('better-sqlite3')).default;
     const db = new Database(dbPath, { readonly: true });
     db.prepare('SELECT 1').get();
@@ -86,6 +88,7 @@ async function checkDbReadable(dbPath: string): Promise<DoctorCheck> {
 
 async function checkNodeCount(dbPath: string): Promise<DoctorCheck> {
   try {
+    assertNodeFloorForSqlite();
     const Database = (await import('better-sqlite3')).default;
     const db = new Database(dbPath, { readonly: true });
     const row = db.prepare('SELECT COUNT(*) AS n FROM nodes').get() as { n: number } | undefined;

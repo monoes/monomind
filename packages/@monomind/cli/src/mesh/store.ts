@@ -1,3 +1,4 @@
+import { assertNodeFloorForNativeSqlite } from '../utils/node-version.mjs';
 import {
   type AgentInfo,
   type HelloFields,
@@ -130,6 +131,7 @@ export class MeshStore {
   private constructor(private readonly db: Db) {}
 
   static async open(file: string): Promise<MeshStore> {
+    assertNodeFloorForNativeSqlite('for better-sqlite3 (mesh store)');
     // better-sqlite3 is an `export =` CJS module: the constructor is on `.default`.
     const mod = await import('better-sqlite3');
     const Database = (mod as unknown as { default: new (path: string) => Db }).default;

@@ -9,6 +9,7 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import Database from 'better-sqlite3';
+import { assertNodeFloorForSqlite } from '../node-version.js';
 
 // ── Public types ──────────────────────────────────────────────────────────────
 
@@ -172,6 +173,7 @@ export function saveContractRegistry(
 ): void {
   mkdirSync(dirname(registryPath), { recursive: true });
 
+  assertNodeFloorForSqlite();
   const db = new Database(registryPath);
   try {
     db.pragma('journal_mode = WAL');
@@ -231,6 +233,7 @@ export function loadContractRegistry(
     return null;
   }
 
+  assertNodeFloorForSqlite();
   const db = new Database(registryPath, { readonly: true });
   try {
     const contractRows = db

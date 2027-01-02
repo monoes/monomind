@@ -17,8 +17,15 @@ import { spawnSync } from 'node:child_process';
 import { accessSync, constants } from 'node:fs';
 import { createRequire } from 'node:module';
 import { delimiter, dirname } from 'node:path';
+import {
+  checkNodeEngineFloor,
+  MIN_NAPI_VERSION,
+  NODE_ENGINES_RANGE,
+  NODE_VERSION_FIX,
+} from './node-version.mjs';
 
-export type NativeBindingStatus = 'ok' | 'abi-mismatch' | 'missing-binary' | 'load-error';
+export type NativeBindingStatus =
+  'ok' | 'abi-mismatch' | 'missing-binary' | 'node-version' | 'load-error';
 
 export interface RebuildTarget {
   /** Which tool owns the tree the binary lives in — they need different commands. */
@@ -52,10 +59,15 @@ export interface NativeBindingDiagnosis {
 export interface RuntimeInfo {
   nodeVersion: string;
   runtimeAbi: string;
+  napiVersion?: string;
 }
 
 function currentRuntime(): RuntimeInfo {
-  return { nodeVersion: process.version, runtimeAbi: process.versions.modules };
+  return {
+    nodeVersion: process.version,
+    runtimeAbi: process.versions.modules,
+    napiVersion: process.versions.napi,
+  };
 }
 
 /**
@@ -143,6 +155,26 @@ export function diagnoseNativeLoadError(
     (binaryPath ? deriveRebuildTarget(binaryPath) : null) ??
     (resolvedModulePath ? deriveRebuildTarget(resolvedModulePath) : null) ??
     undefined;
+
+  const nodeCheck = checkNodeEngineFloor(runtime.nodeVersion, undefined, runtime.napiVersion);
+  if (
+    !nodeCheck.ok &&
+    /SIGSEGV|SIGILL|SIGBUS|exit(?:ed)? with status (?:null|139)|Node\.js >=|requires Node/i.test(
+      raw,
+    )
+  ) {
+    const napiDetail = nodeCheck.napi !== undefined ? `, Node-API ${nodeCheck.napi}` : '';
+    return {
+      ...base,
+      status: 'node-version',
+      binaryPath,
+      target,
+      summary:
+        `\`${module}\` requires Node ${nodeCheck.range} (Node-API >=${MIN_NAPI_VERSION}), but this process is Node ` +
+        `${runtime.nodeVersion}${napiDetail} (loading it on Node-API < ${MIN_NAPI_VERSION} crashes with a segfault)`,
+      fix: NODE_VERSION_FIX,
+    };
+  }
 
   // build.log is append-only, so several failures can pile up; match bounded
   // pairs and take the last (most recent) one.
@@ -276,6 +308,18 @@ export function probeMonographSqliteBinding(
 ): NativeBindingDiagnosis {
   const module = 'better-sqlite3';
   const base = { module, nodeVersion: runtime.nodeVersion, runtimeAbi: runtime.runtimeAbi };
+  const nodeCheck = checkNodeEngineFloor(runtime.nodeVersion, undefined, runtime.napiVersion);
+  if (!nodeCheck.ok) {
+    const napiDetail = nodeCheck.napi !== undefined ? `, Node-API ${nodeCheck.napi}` : '';
+    return {
+      ...base,
+      status: 'node-version',
+      summary:
+        `\`${module}\` requires Node ${nodeCheck.range} (Node-API >=${MIN_NAPI_VERSION}), but this process is Node ` +
+        `${runtime.nodeVersion}${napiDetail} (loading it on Node-API < ${MIN_NAPI_VERSION} crashes with a segfault)`,
+      fix: NODE_VERSION_FIX,
+    };
+  }
   const entry = resolveFromMonograph(module);
   if (!entry) {
     return {
@@ -325,6 +369,12 @@ export function planAutoRebuild(
   opts: { disabled?: boolean; isWritable?: (dir: string) => boolean } = {},
 ): AutoRebuildDecision {
   if (diag.status === 'ok') return { attempt: false, reason: 'binding already loads' };
+  if (diag.status === 'node-version') {
+    return {
+      attempt: false,
+      reason: `Node ${diag.nodeVersion} lacks Node-API >=${MIN_NAPI_VERSION} (recommended ${NODE_ENGINES_RANGE}); upgrade Node rather than rebuilding`,
+    };
+  }
   if (opts.disabled) return { attempt: false, reason: 'MONOMIND_NO_NATIVE_REBUILD is set' };
   if (!diag.target) return { attempt: false, reason: 'could not locate the install directory' };
   const writable = opts.isWritable ?? defaultIsWritable;
@@ -411,7 +461,11 @@ export function runNativeRebuild(
  */
 export function explainMonographError(err: unknown): string {
   const diag = diagnoseMonographNativeError(err);
-  if (diag.status === 'abi-mismatch' || diag.status === 'missing-binary') {
+  if (
+    diag.status === 'abi-mismatch' ||
+    diag.status === 'missing-binary' ||
+    diag.status === 'node-version'
+  ) {
     return formatNativeDiagnosis(diag);
   }
   const parts: string[] = [];
