@@ -1,5 +1,6 @@
 ---
 description: Single-line graph stats — nodes, edges, freshness, usage %
+pick: never
 ---
 
 ```bash

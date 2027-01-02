@@ -1,5 +1,6 @@
 ---
 description: Show the monomind statusline (version, git, swarm, security, hooks, token cost).
+pick: never
 ---
 
 Run the monomind statusline and report project status. Execute exactly one of these (first that exists):

@@ -814,7 +814,9 @@ module.exports = {
           if (secData && secData.findings && secData.findings.length > 0) {
             var serious = secData.findings.filter(function (f) { return f && (f.severity === 'high' || f.severity === 'medium'); });
             if (serious.length > 0) {
-              advisoryLog('[SECURITY] ' + serious.length + ' finding(s) from background scan. Review .monomind/metrics/security-audit.json');
+              if (bannerShownOnce('security', secAuditFile)) {
+                advisoryLog('[SECURITY] ' + serious.length + ' finding(s) from background scan. Review .monomind/metrics/security-audit.json');
+              }
             } else if (bannerShownOnce('audit', secAuditFile)) {
               advisoryLog('[AUDIT] ' + secData.findings.length + ' low-severity note(s) (architecture heuristics, not vulnerabilities) — .monomind/metrics/security-audit.json');
             }

@@ -125,11 +125,6 @@ jobs:
       - name: Check doc source references
         run: node scripts/check-doc-refs.mjs
 
-      - name: Check publish versions and workspace pins
-        # The package-bump guard is skipped on PRs via the job-level env above;
-        # the other checks in check:versions always run.
-        run: pnpm run check:versions
-
       - name: Check test skips are justified
         run: node scripts/ci/check-skips.mjs
 
@@ -290,6 +285,13 @@ jobs:
         run: npm run test:semantic-eval
         env:
           CI: true
+
+      - name: Check publish versions and workspace pins
+        # The package-bump guard is skipped on PRs via the job-level env above;
+        # the other checks in check:versions always run. Kept last so typecheck
+        # and the root test suite still run on main when a package awaits a
+        # release bump, while a failing version check still fails the job.
+        run: pnpm run check:versions
 
   windows:
     name: ${{ matrix.name }} (windows)

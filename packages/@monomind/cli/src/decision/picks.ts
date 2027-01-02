@@ -110,6 +110,13 @@ function fromAnswer(
 /** Keyword candidates the outcome prior may re-order before the list is cut. */
 const PRIOR_WINDOW = 25;
 
+function withSingleTerm<T extends object>(source: unknown, target: T): T {
+  if ((source as { _singleTerm?: boolean } | null)?._singleTerm) {
+    Object.defineProperty(target, '_singleTerm', { value: true });
+  }
+  return target;
+}
+
 function fromKeywords(
   task: string,
   items: CatalogItem[],
@@ -117,10 +124,14 @@ function fromKeywords(
   priorsRoot?: string,
 ): RankedEntry[] {
   if (!priorsRoot)
-    return keywordRank(task, items, top).map((i) => ({ ...entry(i), score: i.score }));
+    return keywordRank(task, items, top).map((i) =>
+      withSingleTerm(i, { ...entry(i), score: i.score }),
+    );
   return applyAgentPriors(priorsRoot, keywordRank(task, items, Math.max(top, PRIOR_WINDOW)))
     .slice(0, top)
-    .map((i) => ({ ...entry(i), score: i.score, baseScore: i.baseScore, prior: i.prior }));
+    .map((i) =>
+      withSingleTerm(i, { ...entry(i), score: i.score, baseScore: i.baseScore, prior: i.prior }),
+    );
 }
 
 export async function rankForTask(

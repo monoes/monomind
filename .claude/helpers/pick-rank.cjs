@@ -477,7 +477,7 @@ function scoreDoc(index, doc, query, weights) {
   if (query.length) score *= matched / query.length;
   if (doc.low) score *= LOW_PICK_FACTOR;
   if (namesRuledOut(doc, query)) score *= EXCLUDED_FACTOR;
-  return Math.round(score * 1000) / 1000;
+  return { score: Math.round(score * 1000) / 1000, matched: matched };
 }
 
 /** Items ranked by keyword relevance to `query`, forced `include` ids first,
@@ -488,7 +488,8 @@ function shortlist(query, items, limit, include) {
   var weights = queryTerms(query);
   var q = Array.from(weights.keys());
   var scored = items.map(function (item, i) {
-    return { item: item, index: i, score: scoreDoc(index, index.docs[i], q, weights) };
+    var res = scoreDoc(index, index.docs[i], q, weights);
+    return { item: item, index: i, score: res.score, matched: res.matched };
   });
   scored.sort(function (a, b) {
     return b.score - a.score || a.index - b.index;
@@ -498,7 +499,11 @@ function shortlist(query, items, limit, include) {
   function take(entry) {
     if (seen.has(entry.item.id) || out.length >= limit) return;
     seen.add(entry.item.id);
-    out.push(Object.assign({}, entry.item, { score: entry.score }));
+    var copy = Object.assign({}, entry.item, { score: entry.score });
+    // Non-enumerable so JSON/object shape is unchanged; leads() rejects a
+    // single-word coincidence on a multi-word task (3+ query terms).
+    if (q.length >= 3 && entry.matched === 1) Object.defineProperty(copy, '_singleTerm', { value: true });
+    out.push(copy);
   }
   (include || []).forEach(function (id) {
     var hit = scored.find(function (s) {
@@ -523,10 +528,11 @@ var KEYWORD_GATE = {
 
 /** The top of a ranked list when it clears `min` and leads the runner-up by
  *  `ratio`, else null. The floor is on keyword relevance alone (`baseScore`
- *  when an outcome prior re-ranked). */
+ *  when an outcome prior re-ranked). A single-term match on a multi-word task
+ *  (3+ query terms) is never confident on its own. */
 function leads(list, min, ratio) {
   var top = list && list[0];
-  if (!top || !((top.baseScore !== undefined ? top.baseScore : top.score) >= min)) return null;
+  if (!top || top._singleTerm || !((top.baseScore !== undefined ? top.baseScore : top.score) >= min)) return null;
   var second = list[1];
   if (!second || !(second.score > 0)) return top;
   return top.score >= second.score * (ratio || 1) && top.score > second.score ? top : null;

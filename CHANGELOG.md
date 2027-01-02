@@ -4,6 +4,8 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+- Improved hook and routing ergonomics: pre-bash Monograph hints now read only grep/find's own pipeline segment instead of downstream commands like `head`; `monomind pick` excludes Monomind utility commands (`/ts`, `/tokens`, `/monomind-status`, `/mastermind:help`, `/mastermind:budget`, `/mastermind:graph-status`, `/mastermind:loops`, `/mastermind:repeat`) and withholds confidence on single-word coincidences in multi-word tasks; SessionStart emits a one-time `[MEMORY_SETUP]` hint pointing to `monomind download-embeddings` when the local embedding model is missing and skips the auto-generated `shared_instructions.md` block when `CLAUDE.md` already carries `monomind-block:claude-md`; and the `[SECURITY]` scan notice is shown once per session per audit-file version.
+
 - The paid A/B eval runner (`tests/eval/ab/run.mjs`) now refuses `--execute` for `mem-on` unless Second Brain delivery is semantic (printing the exact `node packages/@monomind/cli/bin/cli.js download-embeddings` command), marks failed, quota-limited, and budget-squeezed turns so they are excluded from results and retried on resume while still counting their spend, reserves each turn's cap on disk before spawn and settles after so interrupts cannot lose spend, and charges at least the run cap when a failed turn reports only partial usage.
 
 - Commits and pull requests are no longer signed by an AI: `monomind init` and `init upgrade` turn Claude Code's attribution off unless your settings already choose one, org roles start with it off, and the shipped agents carry no "Generated with" line.

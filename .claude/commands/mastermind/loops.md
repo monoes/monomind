@@ -1,5 +1,6 @@
 ---
 description: List active loops — command, type, run count, HIL status
+pick: never
 ---
 
 ```bash

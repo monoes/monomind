@@ -158,6 +158,58 @@ describe('pre-search / pre-bash hints reach the model (#409)', () => {
   });
 });
 
+describe('pre-bash hints read only grep/find pipeline segments', () => {
+  function seedPipelineSymbols() {
+    freshGraphProject();
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(path.join(tmp, '.monomind', 'monograph.db'));
+    db.prepare("INSERT INTO nodes VALUES ('2', 'head', 'Function', 'src/list.ts', 10)").run();
+    db.prepare("INSERT INTO nodes VALUES ('3', 'tail', 'Function', 'src/list.ts', 20)").run();
+    db.prepare("INSERT INTO nodes VALUES ('4', 'widget.ts', 'File', 'src/widget.ts', 1)").run();
+    db.close();
+  }
+
+  function contextOf(r) {
+    expect(r.status).toBe(0);
+    return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.additionalContext : '';
+  }
+
+  it('does not suggest a symbol from a downstream pipe segment (git log | grep ... | head)', () => {
+    seedPipelineSymbols();
+    const r = runHook('pre-bash', {
+      tool_name: 'Bash',
+      tool_input: { command: 'git log | grep -i "fix.*lock" | head' },
+    });
+    expect(contextOf(r)).not.toContain('[MONOGRAPH_HINT]');
+  });
+
+  it('does not suggest symbols or directories from other segments in compound/piped commands', () => {
+    seedPipelineSymbols();
+    for (const command of [
+      'grep -i "fix.*lock" README.md | tail -n 20',
+      'grep -i "fix.*lock" README.md && echo computeWidgetScore',
+      'git log --grep="computeWidgetScore" | head',
+      'echo "grep computeWidgetScore" | head',
+      'grep -i "fix.*lock" README.md | tee src/out.txt',
+    ]) {
+      const r = runHook('pre-bash', { tool_name: 'Bash', tool_input: { command } });
+      expect(contextOf(r), command).not.toContain('[MONOGRAPH_HINT]');
+    }
+  });
+
+  it('still hints symbols from grep, git grep, and piped grep own segments', () => {
+    seedPipelineSymbols();
+    for (const command of [
+      'grep -rn "computeWidgetScore" src | head -20',
+      'git grep "computeWidgetScore" | head',
+      'cat src/widget.ts | grep -i computeWidgetScore | head',
+    ]) {
+      const r = runHook('pre-bash', { tool_name: 'Bash', tool_input: { command } });
+      expect(contextOf(r), command).toContain('[MONOGRAPH_HINT] computeWidgetScore');
+    }
+  });
+});
+
 // #413: the graph gate used to hard-block the first grep/search of a session
 // until a monograph tool was called. It is now a one-time, non-blocking nudge.
 describe('graph gate is a one-time nudge, never a block (#413)', () => {

@@ -169,13 +169,15 @@ function isJunk(basename) {
 
 /** Docs and helper-only pieces: README/overview/reference pages (or anything
  *  under a references/ dir), internal includes (a `_`-prefixed path segment or
- *  frontmatter name), HELPER_ONLY names, and `type: helper` frontmatter. */
+ *  frontmatter name), HELPER_ONLY names, `type: helper`, and `pick: never`
+ *  (utility slash commands invoked directly by users, never routed as skills). */
 function isNotACandidate(parts, fm) {
   for (var i = 0; i < parts.length; i++) {
     if (DOC_NAMES.has(parts[i].toLowerCase()) || parts[i].charAt(0) === '_') return true;
   }
   if (String(fm.name || '').trim().charAt(0) === '_') return true;
   if (HELPER_ONLY.has(parts[parts.length - 1])) return true;
+  if (String(fm.pick || '').trim().toLowerCase() === 'never') return true;
   return String(fm.type || '').toLowerCase() === 'helper';
 }
 

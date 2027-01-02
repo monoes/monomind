@@ -424,11 +424,34 @@ module.exports = {
       }
       return false;
     };
+    // When CLAUDE.md already carries the monomind-managed rules block, strip
+    // the auto-generated monomind-block from shared_instructions.md so
+    // SessionStart does not repeat those rules, while preserving any custom
+    // project rules authored outside the managed markers.
+    var stripManagedSharedBlock = function(sharedText) {
+      if (hookInput && hookInput.source === 'compact') return sharedText;
+      var hostFiles = [path.join(CWD, 'CLAUDE.md'), path.join(claudeDir(CWD), 'CLAUDE.md')];
+      var hasManagedClaudeMd = false;
+      for (var hi = 0; hi < hostFiles.length; hi++) {
+        try {
+          if (fs.existsSync(hostFiles[hi]) &&
+              fs.readFileSync(hostFiles[hi], 'utf-8').indexOf('<!-- monomind-block:claude-md -->') !== -1) {
+            hasManagedClaudeMd = true;
+            break;
+          }
+        } catch (_) {}
+      }
+      if (!hasManagedClaudeMd) return sharedText;
+      return String(sharedText || '').replace(
+        /<!--\s*monomind-block:shared-instructions\s*-->[\s\S]*?<!--\s*\/monomind-block:shared-instructions\s*-->/g,
+        ''
+      ).trim();
+    };
     try {
       var siMod = await import('file://' + path.join(CWD, 'packages/@monomind/cli/dist/src/agents/shared-instructions-loader.js'));
       var loader = siMod.sharedInstructionsLoader || (siMod.SharedInstructionsLoader ? new siMod.SharedInstructionsLoader() : null);
       if (loader) {
-        var sharedInstr = loader.getSharedInstructions(CWD);
+        var sharedInstr = stripManagedSharedBlock(loader.getSharedInstructions(CWD));
         if (sharedInstr && !isAlreadyInHostInstructions(sharedInstr)) {
           var sharedInstrSafe = applySharedInstrLimit(sharedInstr, '.agents/shared_instructions.md');
           log('[SHARED_INSTRUCTIONS] Loaded ' + sharedInstrSafe.length + ' chars from .agents/shared_instructions.md');
@@ -441,8 +464,8 @@ module.exports = {
       try {
         var siPath = path.join(CWD, '.agents', 'shared_instructions.md');
         if (fs.existsSync(siPath)) {
-          var siContent = fs.readFileSync(siPath, 'utf-8');
-          if (!isAlreadyInHostInstructions(siContent)) {
+          var siContent = stripManagedSharedBlock(fs.readFileSync(siPath, 'utf-8'));
+          if (siContent && !isAlreadyInHostInstructions(siContent)) {
             var siContentSafe = applySharedInstrLimit(siContent, siPath);
             log('[SHARED_INSTRUCTIONS] Loaded ' + siContentSafe.length + ' chars from .agents/shared_instructions.md');
             // Content injection — NOT gated by QUIET (see above).
@@ -451,6 +474,17 @@ module.exports = {
         }
       } catch (e2) { /* non-fatal */ }
     }
+
+    // One-time semantic memory setup hint when the local embedding model is
+    // missing (no auto-download). Not quiet-gated because init defaults
+    // MONOMIND_HOOK_QUIET=1 and the marker ensures it prints at most once.
+    try {
+      var memSetupHint = require('../utils/embedding-setup-hint.cjs').semanticMemorySetupHint(CWD, {
+        helpersDir: helpersDir,
+        source: hookInput && hookInput.source,
+      });
+      if (memSetupHint) console.log(memSetupHint);
+    } catch (e) { /* non-fatal */ }
 
     // Portable cross-host core memory block (.monomind/memory/core.md, strictly capped at 2048 B).
     // Not gated by QUIET: this is the shared cross-host project memory injected at SessionStart.
