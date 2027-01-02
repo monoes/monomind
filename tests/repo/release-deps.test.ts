@@ -165,14 +165,14 @@ describe('findTmpFreeSpaceProblem', () => {
   it('rejects when free space is below the absolute minimum', () => {
     const problem = findTmpFreeSpaceProblem({
       availableBytes: 512 * 1024 ** 2,
-      path: '/tmp',
+      path: '/scratch',
     });
-    expect(problem).toMatch(/\/tmp/);
+    expect(problem).toMatch(/\/scratch/);
     expect(problem).toMatch(/free/i);
   });
 
   it('rejects when free space cannot be queried', () => {
-    expect(findTmpFreeSpaceProblem({ error: 'EACCES', path: '/tmp' })).toMatch(/EACCES/);
-    expect(findTmpFreeSpaceProblem({ availableBytes: Number.NaN, path: '/tmp' })).toMatch(/\/tmp/);
+    expect(findTmpFreeSpaceProblem({ error: 'EACCES', path: '/scratch' })).toMatch(/EACCES/);
+    expect(findTmpFreeSpaceProblem({ availableBytes: Number.NaN, path: '/scratch' })).toMatch(/\/scratch/);
   });
 });

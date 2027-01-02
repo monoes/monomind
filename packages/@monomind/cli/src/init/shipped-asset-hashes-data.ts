@@ -1605,8 +1605,8 @@ skills/monodesign/scripts/detector/design-system-parse.mjs 4f14f26e2b30d71a
 skills/monodesign/scripts/detector/design-system.mjs 09a40ca9bd565f50 8d10d86ce4f9c405 b27817ea798b8247
 skills/monodesign/scripts/detector/detect-antipatterns-browser.js 0f6bb238f78ef7ff 43ac4eb9da03456d 648c1ff4260e3b57 7abf37386e82e176 d7448865d000fe2a f866f954ad08201f fc8cef0592176175
 skills/monodesign/scripts/detector/detect-antipatterns.mjs b76d47e011d89fb3 b975b047fed1c85b c0b8402572de5d94
-skills/monodesign/scripts/detector/engines/browser/detect-url.mjs 3ef42481583f07eb bb3617df9d8b9765
-skills/monodesign/scripts/detector/engines/browser/drivers.mjs 2d13db2ad3cbf6a6 431a2e2641164e7a 4e95cb45ea995c0d 58fb7c972190fbb6 833b5d5c74b4fdb0 94d002c3179f7296 ba160209e947ab1c c8dee622a17778bc
+skills/monodesign/scripts/detector/engines/browser/detect-url.mjs 3ef42481583f07eb 53c4a16b7bafa8ad bb3617df9d8b9765
+skills/monodesign/scripts/detector/engines/browser/drivers.mjs 2d13db2ad3cbf6a6 431a2e2641164e7a 4e95cb45ea995c0d 58fb7c972190fbb6 833b5d5c74b4fdb0 94d002c3179f7296 ba160209e947ab1c c8dee622a17778bc fd17724d688eef58
 skills/monodesign/scripts/detector/engines/regex/detect-text-matchers.mjs fd0dae7cb3f12331
 skills/monodesign/scripts/detector/engines/regex/detect-text-run.mjs 6f696a9f2c8be20e
 skills/monodesign/scripts/detector/engines/regex/detect-text.mjs 4bdf17e737cd4bfc 891c85906829da2e 92c9cf59bdf8d2b5 a441c9dd6c9f8004

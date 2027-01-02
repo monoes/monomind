@@ -50,7 +50,7 @@ class FakeWs {
 
 vi.mock('ws', () => ({ WebSocket: FakeWs }));
 
-const TEST_PROFILE_DIR = '/tmp/monobrowse-close-test-profile';
+const TEST_PROFILE_DIR = '/nonexistent/monobrowse-close-test-profile';
 vi.mock('../browser/org-leases-proc.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../browser/org-leases-proc.js')>();
   return {
