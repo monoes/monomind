@@ -117,7 +117,10 @@ describe('auth from env var under temp HOME', () => {
     expect(both.mode).toBe('api-key');
     expect(both.env).toEqual({ [API_KEY_VAR]: 'dummy-api-val' });
 
-    const cfgDir = resolveAuth({}, { runtime: 'claude', claudeConfigDir: '/nonexistent/claude-cfg' });
+    const cfgDir = resolveAuth(
+      {},
+      { runtime: 'claude', claudeConfigDir: '/nonexistent/claude-cfg' },
+    );
     expect(cfgDir.mode).toBe('config-dir');
 
     // Neither API key nor OAuth token ever goes on CLI argv.

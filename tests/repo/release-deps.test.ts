@@ -173,6 +173,8 @@ describe('findTmpFreeSpaceProblem', () => {
 
   it('rejects when free space cannot be queried', () => {
     expect(findTmpFreeSpaceProblem({ error: 'EACCES', path: '/scratch' })).toMatch(/EACCES/);
-    expect(findTmpFreeSpaceProblem({ availableBytes: Number.NaN, path: '/scratch' })).toMatch(/\/scratch/);
+    expect(findTmpFreeSpaceProblem({ availableBytes: Number.NaN, path: '/scratch' })).toMatch(
+      /\/scratch/,
+    );
   });
 });
