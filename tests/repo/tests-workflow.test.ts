@@ -104,9 +104,18 @@ describe('tests.yml workflow', () => {
     expect(versionIdx).toBeGreaterThan(idx('Typecheck'));
     expect(versionIdx).toBeGreaterThan(idx('Run root tests'));
     expect(versionIdx).toBeGreaterThan(idx('Run semantic eval assertions'));
-    const versionStep = steps[versionIdx] as { 'continue-on-error'?: unknown; run?: string };
+    const versionStep = steps[versionIdx] as {
+      'continue-on-error'?: unknown;
+      run?: string;
+      env?: Record<string, string>;
+    };
+    const rootTestsStep = steps[idx('Run root tests')] as {
+      env?: Record<string, string>;
+    };
+    expect(rootTestsStep.env?.MONOMIND_ALLOW_STALE_PACKAGES).toBe('1');
     expect(versionStep.run).toContain('check:versions');
     expect(versionStep['continue-on-error']).toBeUndefined();
+    expect(versionStep.env?.MONOMIND_ALLOW_STALE_PACKAGES).toBeUndefined();
   });
 });
 

@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -105,5 +106,57 @@ describe('Codex init artifacts', () => {
     expect(agents).toContain('Use `monograph_impact` for callers and tests to run');
     expect(agents).not.toMatch(/before using grep|ALWAYS call/i);
     expect(agents).toContain('native PreToolUse hook');
+  });
+
+  it('marks stdout as discarded on Codex SessionStart so one-time notices are not consumed', () => {
+    const targetDir = fs.mkdtempSync(path.join(os.tmpdir(), 'monomind-codex-sr-'));
+    temporaryDirs.push(targetDir);
+    const helpersDir = path.join(targetDir, '.claude', 'helpers');
+    fs.mkdirSync(helpersDir, { recursive: true });
+    const envOut = path.join(targetDir, 'seen-env.json');
+    fs.writeFileSync(
+      path.join(helpersDir, 'hook-handler.cjs'),
+      `'use strict';
+const fs = require('fs');
+fs.writeFileSync(${JSON.stringify(envOut)}, JSON.stringify({
+  arg: process.argv[2],
+  discarded: process.env.MONOMIND_HOOK_STDOUT_DISCARDED,
+}));
+process.stdin.resume();
+process.stdin.on('end', () => process.exit(0));
+`,
+    );
+    const bridge = path.join(targetDir, 'monomind-hook.cjs');
+    fs.writeFileSync(bridge, generateCodexHookScript());
+    const env = { ...process.env };
+    delete env.MONOMIND_HOOK_STDOUT_DISCARDED;
+
+    const sr = spawnSync(process.execPath, [bridge], {
+      input: JSON.stringify({ hook_event_name: 'SessionStart', cwd: targetDir }),
+      encoding: 'utf8',
+      env,
+      timeout: 15000,
+    });
+    expect(sr.status).toBe(0);
+    expect(JSON.parse(fs.readFileSync(envOut, 'utf8'))).toEqual({
+      arg: 'session-restore',
+      discarded: '1',
+    });
+
+    const pre = spawnSync(process.execPath, [bridge], {
+      input: JSON.stringify({
+        hook_event_name: 'PreToolUse',
+        tool_name: 'shell_command',
+        tool_input: { command: 'ls' },
+        cwd: targetDir,
+      }),
+      encoding: 'utf8',
+      env,
+      timeout: 15000,
+    });
+    expect(pre.status).toBe(0);
+    expect(JSON.parse(fs.readFileSync(envOut, 'utf8'))).toEqual({
+      arg: 'pre-bash',
+    });
   });
 });

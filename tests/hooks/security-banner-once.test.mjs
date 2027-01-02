@@ -98,4 +98,30 @@ describe('route-handler [SECURITY] notice deduplication', () => {
     expect(await runRoute('sess-b')).toContain('[SECURITY] 2 finding(s)');
     expect(await runRoute('sess-b')).not.toContain('[SECURITY]');
   });
+
+  it('does not re-show [SECURITY] when concurrent sessions interleave (A, B, A, B)', async () => {
+    expect(await runRoute('sess-a')).toContain('[SECURITY] 1 finding(s)');
+    expect(await runRoute('sess-b')).toContain('[SECURITY] 1 finding(s)');
+    expect(await runRoute('sess-a')).not.toContain('[SECURITY]');
+    expect(await runRoute('sess-b')).not.toContain('[SECURITY]');
+
+    // When the audit file updates, each concurrent session sees the new notice once.
+    const auditFile = path.join(tmpDir, '.monomind', 'metrics', 'security-audit.json');
+    fs.writeFileSync(
+      auditFile,
+      JSON.stringify({
+        findings: [
+          { severity: 'medium', title: 'Missing .gitignore' },
+          { severity: 'high', title: 'Hardcoded secret' },
+        ],
+      }),
+    );
+    const newer = new Date(Date.now() + 2000);
+    fs.utimesSync(auditFile, newer, newer);
+
+    expect(await runRoute('sess-a')).toContain('[SECURITY] 2 finding(s)');
+    expect(await runRoute('sess-b')).toContain('[SECURITY] 2 finding(s)');
+    expect(await runRoute('sess-a')).not.toContain('[SECURITY]');
+    expect(await runRoute('sess-b')).not.toContain('[SECURITY]');
+  });
 });

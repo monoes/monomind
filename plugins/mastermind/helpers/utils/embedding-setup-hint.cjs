@@ -86,6 +86,7 @@ function semanticMemorySetupHint(cwd, opts) {
   opts = opts || {};
   var env = opts.env || process.env;
   if (String(env.MONOMIND_SDK_AGENT || '') === '1') return null;
+  if (String(env.MONOMIND_HOOK_STDOUT_DISCARDED || '') === '1') return null;
   var disabled = String(env.MONOMIND_NO_LOCAL_EMBEDDINGS || '').trim().toLowerCase();
   if (disabled === '1' || disabled === 'true') return null;
   if (opts.source === 'compact') return null;

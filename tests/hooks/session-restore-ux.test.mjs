@@ -1,10 +1,10 @@
 /**
  * Tests for SessionStart UX improvements:
- *  - Proposal 4: one-time semantic memory setup hint when the local embedding
- *    model is missing (no auto-download).
- *  - Proposal 5b: skip the auto-generated monomind-block in
- *    .agents/shared_instructions.md when CLAUDE.md already carries the
- *    monomind-block:claude-md rules, while keeping custom rules outside it.
+ *  - One-time semantic memory setup hint when the local embedding model is
+ *    missing (no auto-download), without being consumed by stdout-discarding
+ *    bridges (Codex SessionStart).
+ *  - Shared instructions are injected intact without stripping managed blocks
+ *    when CLAUDE.md exists or mentions monomind-block markers.
  */
 
 import * as fs from 'node:fs';
@@ -23,6 +23,7 @@ const HANDLER_PATH = path.resolve(
 
 const savedEnv = {
   MONOMIND_HOOK_QUIET: process.env.MONOMIND_HOOK_QUIET,
+  MONOMIND_HOOK_STDOUT_DISCARDED: process.env.MONOMIND_HOOK_STDOUT_DISCARDED,
   MONOMIND_HOME: process.env.MONOMIND_HOME,
   MONOMIND_NO_LOCAL_EMBEDDINGS: process.env.MONOMIND_NO_LOCAL_EMBEDDINGS,
   MONOMIND_EMBEDDING_TIER: process.env.MONOMIND_EMBEDDING_TIER,
@@ -106,6 +107,7 @@ describe('SessionStart one-time semantic memory setup hint', () => {
     delete process.env.MONOMIND_EMBEDDING_MODEL;
     delete process.env.MONOMIND_SDK_AGENT;
     delete process.env.MONOMIND_OFFLINE;
+    delete process.env.MONOMIND_HOOK_STDOUT_DISCARDED;
     // Default init sets MONOMIND_HOOK_QUIET=1; hint must still reach the user once.
     process.env.MONOMIND_HOOK_QUIET = '1';
   });
@@ -151,9 +153,25 @@ describe('SessionStart one-time semantic memory setup hint', () => {
     const hint = lines.find((l) => l.includes('[MEMORY_SETUP]'));
     expect(hint).toContain('monomind download-embeddings --tier fast');
   });
+
+  it('does not consume the one-time marker when stdout is discarded (e.g. Codex SessionStart)', async () => {
+    process.env.MONOMIND_HOOK_STDOUT_DISCARDED = '1';
+    const codexLines = await runRestore(tmpDir, { hookInput: { source: 'startup' } });
+    expect(codexLines.find((l) => l.includes('[MEMORY_SETUP]'))).toBeUndefined();
+    expect(
+      fs.existsSync(path.join(tmpDir, '.monomind', 'notices', 'semantic-memory-setup.json')),
+    ).toBe(false);
+
+    // Subsequent Claude Code SessionStart still sees the one-time setup hint.
+    delete process.env.MONOMIND_HOOK_STDOUT_DISCARDED;
+    const claudeLines = await runRestore(tmpDir, { hookInput: { source: 'startup' } });
+    expect(claudeLines.find((l) => l.includes('[MEMORY_SETUP]'))).toContain(
+      'monomind download-embeddings',
+    );
+  });
 });
 
-describe('SessionStart skips duplicated CLAUDE.md shared-instructions block', () => {
+describe('SessionStart injects shared_instructions.md without stripping managed blocks', () => {
   let tmpDir;
   let fakeHome;
 
@@ -178,8 +196,13 @@ describe('SessionStart skips duplicated CLAUDE.md shared-instructions block', ()
   const GENERATED_SHARED = [
     '<!-- monomind-block:shared-instructions -->',
     '# demo — Shared Agent Instructions',
+    'Stack: TypeScript + pnpm',
     '## Critical Constraints',
     '- NEVER hardcode or commit API keys, secrets or `.env` files.',
+    '- Always use parameterized SQL.',
+    '- NEVER run migrations against prod',
+    '## Handoff Context',
+    '- Stop if blocked and search memory first.',
     '<!-- /monomind-block:shared-instructions -->',
   ].join('\n');
 
@@ -191,27 +214,47 @@ describe('SessionStart skips duplicated CLAUDE.md shared-instructions block', ()
     '<!-- /monomind-block:claude-md -->',
   ].join('\n');
 
-  it('does not re-inject the generated shared-instructions block when CLAUDE.md already has monomind-block:claude-md', async () => {
+  it('preserves user rules edited inside monomind-block:shared-instructions and unique generated content', async () => {
     fs.writeFileSync(path.join(tmpDir, 'CLAUDE.md'), GENERATED_CLAUDE);
     fs.writeFileSync(path.join(tmpDir, '.agents', 'shared_instructions.md'), GENERATED_SHARED);
 
     const lines = await runRestore(tmpDir, { hookInput: { source: 'startup' } });
     const out = lines.join('\n');
-    expect(out).not.toContain('[SHARED_INSTRUCTIONS]');
-    expect(out).not.toContain('Shared Agent Instructions');
+    expect(out).toContain('[SHARED_INSTRUCTIONS]');
+    expect(out).toContain('NEVER run migrations against prod');
+    expect(out).toContain('Always use parameterized SQL.');
+    expect(out).toContain('Handoff Context');
   });
 
-  it('injects only user-added rules outside monomind-block:shared-instructions when CLAUDE.md has the managed block', async () => {
+  it('preserves prose mentioning monomind-block:shared-instructions outside the block', async () => {
     fs.writeFileSync(path.join(tmpDir, 'CLAUDE.md'), GENERATED_CLAUDE);
     fs.writeFileSync(
       path.join(tmpDir, '.agents', 'shared_instructions.md'),
-      `${GENERATED_SHARED}\n\n## Project Rules\n- Put Fixes #N in commit bodies.\n`,
+      [
+        'Do not edit inside <!-- monomind-block:shared-instructions --> by hand.',
+        '- Always run make check.',
+        '',
+        GENERATED_SHARED,
+      ].join('\n'),
     );
 
     const lines = await runRestore(tmpDir, { hookInput: { source: 'startup' } });
     const out = lines.join('\n');
-    expect(out).toContain('Put Fixes #N in commit bodies.');
-    expect(out).not.toContain('Shared Agent Instructions');
+    expect(out).toContain('Always run make check.');
+    expect(out).toContain('NEVER run migrations against prod');
+  });
+
+  it('does not strip shared_instructions.md when CLAUDE.md only mentions the marker in prose', async () => {
+    fs.writeFileSync(
+      path.join(tmpDir, 'CLAUDE.md'),
+      '# Custom Guide\nThis project does not use <!-- monomind-block:claude-md -->.\n',
+    );
+    fs.writeFileSync(path.join(tmpDir, '.agents', 'shared_instructions.md'), GENERATED_SHARED);
+
+    const lines = await runRestore(tmpDir, { hookInput: { source: 'startup' } });
+    const out = lines.join('\n');
+    expect(out).toContain('Shared Agent Instructions');
+    expect(out).toContain('NEVER run migrations against prod');
   });
 
   it('still restores full shared instructions after compaction', async () => {

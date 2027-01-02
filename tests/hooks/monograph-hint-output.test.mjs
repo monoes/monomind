@@ -208,6 +208,70 @@ describe('pre-bash hints read only grep/find pipeline segments', () => {
       expect(contextOf(r), command).toContain('[MONOGRAPH_HINT] computeWidgetScore');
     }
   });
+
+  it('hints symbols from wrapped, compound, negated, and subshell grep/find forms while ignoring downstream pipes', () => {
+    seedPipelineSymbols();
+    for (const command of [
+      'sudo grep -rn "computeWidgetScore" src | head',
+      'timeout 5 rg computeWidgetScore src | tail',
+      'timeout -s KILL 5s rg computeWidgetScore src | head',
+      'xargs grep -l computeWidgetScore',
+      'command grep -rn computeWidgetScore src | head',
+      'time grep -rn computeWidgetScore src | head',
+      'env LC_ALL=C grep -rn computeWidgetScore src | head',
+      'for f in src/*.ts; do grep computeWidgetScore "$f"; done',
+      'if grep -q computeWidgetScore src/widget.ts; then echo ok; fi',
+      '! grep -q computeWidgetScore src/widget.ts',
+      'bash -c \'grep -rn "computeWidgetScore" src | head\'',
+      'find . -name "*.ts" | xargs grep -l computeWidgetScore | head',
+      'find . -name "*.ts" -exec grep -l computeWidgetScore {} + | head',
+      'echo "$(grep -rn computeWidgetScore src | head)"',
+    ]) {
+      const r = runHook('pre-bash', { tool_name: 'Bash', tool_input: { command } });
+      const ctx = contextOf(r);
+      expect(ctx, command).toContain('[MONOGRAPH_HINT] computeWidgetScore');
+      expect(ctx, command).not.toContain('[MONOGRAPH_HINT] head');
+      expect(ctx, command).not.toContain('[MONOGRAPH_HINT] tail');
+    }
+
+    // Downstream pipe inside bash -c is still ignored.
+    const nested = runHook('pre-bash', {
+      tool_name: 'Bash',
+      tool_input: { command: 'bash -c \'git log | grep -i "fix.*lock" | head\'' },
+    });
+    expect(contextOf(nested)).not.toContain('[MONOGRAPH_HINT]');
+
+    // Wrapped find still hints file nodes.
+    for (const command of [
+      'sudo find src -name "widget.ts" | head',
+      'timeout 5 find src -name "widget.ts" | tail',
+    ]) {
+      const r = runHook('pre-bash', { tool_name: 'Bash', tool_input: { command } });
+      expect(contextOf(r), command).toContain('[MONOGRAPH_HINT] file widget.ts');
+    }
+  });
+
+  it('records grep telemetry and nudges for wrapped grep and find | xargs grep', () => {
+    seedPipelineSymbols();
+    const cases = [
+      ['w1', 'find . -name "*.ts" | xargs grep -l noSuchSymbolAnywhere'],
+      ['w2', 'sudo grep -rn noSuchSymbolAnywhere src'],
+      ['w3', 'timeout 5 rg noSuchSymbolAnywhere src'],
+      ['w4', 'command grep -rn noSuchSymbolAnywhere src'],
+      ['w5', 'time grep -rn noSuchSymbolAnywhere src'],
+      ['w6', 'for f in src/*.ts; do grep noSuchSymbolAnywhere "$f"; done'],
+      ['w7', 'if grep -q noSuchSymbolAnywhere src; then echo ok; fi'],
+      ['w8', '! grep -q noSuchSymbolAnywhere src'],
+      ['w9', 'bash -c "grep -rn noSuchSymbolAnywhere src"'],
+    ];
+    for (const [session_id, command] of cases) {
+      const r = runHook('pre-bash', { session_id, tool_name: 'Bash', tool_input: { command } });
+      expect(contextOf(r), command).toContain('[MONOGRAPH_REMINDER]');
+    }
+    const d = usage();
+    expect(d.bash_grep_call).toBe(cases.length);
+    expect(d.bash_find_call).toBeUndefined();
+  });
 });
 
 // #413: the graph gate used to hard-block the first grep/search of a session

@@ -275,6 +275,10 @@ jobs:
         run: npx vitest run --reporter=verbose
         env:
           CI: true
+          # Defer the repo-state version-bump check (publish-bumps.test.ts) to
+          # the final `check:versions` step so semantic eval and all other root
+          # tests still run on main when a package awaits a release bump.
+          MONOMIND_ALLOW_STALE_PACKAGES: '1'
 
       # Separate process, not vitest: the local MiniLM embedding model does not
       # reliably load inside vitest's worker-pool sandbox, which silently

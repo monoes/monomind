@@ -111,6 +111,11 @@ process.stdin.on("end", () => {
   const orgRoleEnv = process.env.MONOMIND_ORG_ROLE
     ? { MONOMIND_HOOK_QUIET: "1", MONOMIND_GRAPH_GATE: "off", MONOMIND_SDK_AGENT: "1" }
     : {};
+  // Codex's SessionStart bridge discards hook stdout, so tell session-restore
+  // not to consume one-time stdout notices (such as [MEMORY_SETUP]).
+  const stdoutDiscardedEnv = eventName === "SessionStart"
+    ? { MONOMIND_HOOK_STDOUT_DISCARDED: "1" }
+    : {};
   let result;
   try {
     result = spawnSync(process.execPath, [handler, event], {
@@ -118,7 +123,7 @@ process.stdin.on("end", () => {
       encoding: "utf8",
       timeout: eventName === "SessionStart" || eventName === "SessionEnd" ? 2500 : 5000,
       cwd,
-      env: Object.assign({}, process.env, orgRoleEnv, { CLAUDE_PROJECT_DIR: cwd }),
+      env: Object.assign({}, process.env, orgRoleEnv, stdoutDiscardedEnv, { CLAUDE_PROJECT_DIR: cwd }),
     });
   } catch (_) { process.exit(0); }
   if (!result || result.status !== 2) process.exit(0);

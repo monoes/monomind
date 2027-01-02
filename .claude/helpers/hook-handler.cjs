@@ -714,16 +714,16 @@ const handlers = {
             }
             // find with -type f in a known directory scope
             if (!graphAssisted) {
-              var fdm = cmd.match(/\bfind\s+(\S*(?:src|packages|lib|app)[a-zA-Z0-9_@/-]*)/);
-              if (fdm && fdm[1]) {
+              var findDir = searchSegHelper.extractFindDirScope(searchSeg);
+              if (findDir) {
                 var db = _openMonographDb();
                 if (db) {
                   var fdrow = db.prepare(
                     'SELECT COUNT(*) AS c FROM nodes WHERE label = \'File\' AND file_path LIKE ? LIMIT 1'
-                  ).get(fdm[1].replace(/\/$/, '') + '/%');
+                  ).get(findDir.replace(/\/$/, '') + '/%');
                   if (fdrow && fdrow.c > 0) {
                     graphAssisted = true;
-                    _hookContext.push('[MONOGRAPH_HINT] find scope ' + fdm[1] + ' has ' + fdrow.c + ' indexed files');
+                    _hookContext.push('[MONOGRAPH_HINT] find scope ' + findDir + ' has ' + fdrow.c + ' indexed files');
                   }
                 }
               }
