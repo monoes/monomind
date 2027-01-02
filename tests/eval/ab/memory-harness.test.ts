@@ -132,10 +132,16 @@ describe('needsDashboard & seedTaskMemory (#900 items 2 & 3)', () => {
       expect(existsSync(join(ws, '.monomind', 'dashboard-token'))).toBe(true);
       expect(dash.warmMethod).toMatch(/keyword|semantic/);
 
-      // Exercise the real prompt hook in a child process against the paired workspace dashboard
-      // using the arm env from arms-memory.json verbatim (no deleting or rigging gate env vars).
+      // Exercise the real prompt hook in a child process against the paired workspace dashboard.
+      // Without embeddings, default mem-on injects nothing; MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK=1
+      // restores keyword delivery for offline harness wiring verification.
       const memArms = JSON.parse(readFileSync(join(AB, 'arms-memory.json'), 'utf8')).arms;
-      const runHook = (prompt: string, sessionId: string, armName: 'mem-on' | 'mem-off') => {
+      const runHook = (
+        prompt: string,
+        sessionId: string,
+        armName: 'mem-on' | 'mem-off',
+        extraEnv: Record<string, string> = {},
+      ) => {
         const script = `
           const hook = require(${JSON.stringify(HOOK)});
           hook.handle({
@@ -151,6 +157,7 @@ describe('needsDashboard & seedTaskMemory (#900 items 2 & 3)', () => {
           ...env,
           ...memArms[armName].env,
           MONOMIND_HOOK_QUIET: '1',
+          ...extraEnv,
         };
         const p = spawnSync(process.execPath, ['-e', script], {
           cwd: ws,
@@ -161,28 +168,39 @@ describe('needsDashboard & seedTaskMemory (#900 items 2 & 3)', () => {
         return p.stdout;
       };
 
+      const defaultNoEmbOut = runHook(
+        'HTTP retries retry backoff policy delay header',
+        'ab-dash-0',
+        'mem-on',
+      );
+      expect(defaultNoEmbOut).not.toContain('X-Retry-Epoch');
+      expect(defaultNoEmbOut).toContain('monomind download-embeddings');
+
       const onOut = runHook(
         'HTTP retries retry backoff policy delay header',
         'ab-dash-1',
         'mem-on',
+        { MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK: '1' },
       );
       expect(onOut).toContain('X-Retry-Epoch');
       const offOut = runHook(
         'HTTP retries retry backoff policy delay header',
         'ab-dash-2',
         'mem-off',
+        { MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK: '1' },
       );
       expect(offOut).not.toContain('X-Retry-Epoch');
 
       const sb = readSecondBrainTelemetry(ws);
       expect(sb).toMatchObject({
-        prompts: 2,
+        prompts: 3,
         injectedCount: 1,
         heldCount: 1,
-        arms: { on: 1, off: 1 },
+        arms: { on: 2, off: 1 },
       });
-      expect(sb.events[0].corpus).toBe('second-brain');
-      expect(sb.events[0].tokens).toBeGreaterThan(0);
+      expect(sb.events[0].skip_reason).toBe('no-embedding-model');
+      expect(sb.events[1].corpus).toBe('second-brain');
+      expect(sb.events[1].tokens).toBeGreaterThan(0);
       expect(sb.heldTokens).toBeGreaterThan(0);
     } finally {
       await dash.stop();
@@ -199,7 +217,7 @@ describe('needsDashboard & seedTaskMemory (#900 items 2 & 3)', () => {
     expect(alive).toBe(false);
   }, 60_000);
 
-  it('delivers distractor documents under real mem-on gate settings so distractors can cause harm', async () => {
+  it('suppresses keyword-mode distractor injection by default and restores it with MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK=1', async () => {
     const memArms = JSON.parse(readFileSync(join(AB, 'arms-memory.json'), 'utf8')).arms;
     const sampleDistractors = [
       'mem-d01-query-string-encode.json',
@@ -207,7 +225,8 @@ describe('needsDashboard & seedTaskMemory (#900 items 2 & 3)', () => {
       'mem-d03-coupon-clamp.json',
     ].map((f) => JSON.parse(readFileSync(join(AB, 'tasks-memory', f), 'utf8')));
 
-    let injected = 0;
+    let injectedDefault = 0;
+    let injectedOptIn = 0;
     for (const task of sampleDistractors) {
       const base = mkTmp(`mm-ab-dist-${task.id}-`);
       const iso = createIsolatedHome(base, process.env);
@@ -221,30 +240,38 @@ describe('needsDashboard & seedTaskMemory (#900 items 2 & 3)', () => {
         warmQuery: task.prompt.slice(0, 200),
       });
       try {
-        const script = `
-          const hook = require(${JSON.stringify(HOOK)});
-          hook.handle({
-            prompt: ${JSON.stringify(task.prompt)},
-            hookInput: { session_id: ${JSON.stringify(`dist-${task.id}`)} },
-            CWD: ${JSON.stringify(ws)},
-            isSimpleCommand: () => false,
-            _buildKnowledgeSearchFn: () => async () => null,
-            runWithTimeout: async (fn) => fn(),
-          }).catch((e) => { console.error(e); process.exit(1); });
-        `;
-        const p = spawnSync(process.execPath, ['-e', script], {
-          cwd: ws,
-          env: { ...env, ...memArms['mem-on'].env, MONOMIND_HOOK_QUIET: '1' },
-          encoding: 'utf8',
-        });
-        expect(p.status, p.stderr).toBe(0);
-        const sb = readSecondBrainTelemetry(ws);
-        if (sb && sb.injectedCount > 0) injected += 1;
+        const run = (sessionId: string, extraEnv: Record<string, string> = {}) => {
+          const script = `
+            const hook = require(${JSON.stringify(HOOK)});
+            hook.handle({
+              prompt: ${JSON.stringify(task.prompt)},
+              hookInput: { session_id: ${JSON.stringify(sessionId)} },
+              CWD: ${JSON.stringify(ws)},
+              isSimpleCommand: () => false,
+              _buildKnowledgeSearchFn: () => async () => null,
+              runWithTimeout: async (fn) => fn(),
+            }).catch((e) => { console.error(e); process.exit(1); });
+          `;
+          const p = spawnSync(process.execPath, ['-e', script], {
+            cwd: ws,
+            env: { ...env, ...memArms['mem-on'].env, MONOMIND_HOOK_QUIET: '1', ...extraEnv },
+            encoding: 'utf8',
+          });
+          expect(p.status, p.stderr).toBe(0);
+        };
+        run(`dist-default-${task.id}`);
+        const sbDefault = readSecondBrainTelemetry(ws);
+        if (sbDefault && sbDefault.injectedCount > 0) injectedDefault += 1;
+
+        run(`dist-optin-${task.id}`, { MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK: '1' });
+        const sbOptIn = readSecondBrainTelemetry(ws);
+        if (sbOptIn && sbOptIn.injectedCount > 0) injectedOptIn += 1;
       } finally {
         await dash.stop();
         seeded.cleanup();
       }
     }
-    expect(injected).toBe(sampleDistractors.length);
+    expect(injectedDefault).toBe(0);
+    expect(injectedOptIn).toBe(sampleDistractors.length);
   }, 90_000);
 });
