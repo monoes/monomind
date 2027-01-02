@@ -436,7 +436,7 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
       '': {
         name: 'monomind-optional-dependency',
         dependencies: {
-          '@huggingface/transformers': '4.3.2',
+          '@huggingface/transformers': '4.4.0',
         },
       },
       'node_modules/@emnapi/runtime': {
@@ -461,24 +461,24 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
         },
       },
       'node_modules/@huggingface/tokenizers': {
-        version: '0.2.0',
-        resolved: 'https://registry.npmjs.org/@huggingface/tokenizers/-/tokenizers-0.2.0.tgz',
+        version: '0.3.0',
+        resolved: 'https://registry.npmjs.org/@huggingface/tokenizers/-/tokenizers-0.3.0.tgz',
         integrity:
-          'sha512-LidMHe1FpcSYH4vcSjXooda34pC0M8m1gmDOv7SQi6Iv+ib1zX7J3sHBCC9/3FPCkn2k1b55FneVqMRxrr99pg==',
+          'sha512-QcDF5ptcpX7hy2UBY2cMfNXnixwlvnIfEb8KQQU+UrrpPJZ9DCCuD5aBYfhrAQB0Q/IL7R3aOOXKoCWEUUJkUA==',
         license: 'Apache-2.0',
       },
       'node_modules/@huggingface/transformers': {
-        version: '4.3.2',
-        resolved: 'https://registry.npmjs.org/@huggingface/transformers/-/transformers-4.3.2.tgz',
+        version: '4.4.0',
+        resolved: 'https://registry.npmjs.org/@huggingface/transformers/-/transformers-4.4.0.tgz',
         integrity:
-          'sha512-V3+dqf3iWlRYJ9I9GreM3zGQd0lAXnnoPeddmkOQYWAEE4l/+Fi6p7tx/qVUJlKQgLXGim2W76rTOzz+eC0i7g==',
+          'sha512-QVUBzFXaUDpzPHCCNmSVSEUX/zWByHlJe4R0ci6uQaio0j8DAhHpzLjTESIfL6s5BMyIajmjTpc4YHPndVXOsw==',
         license: 'Apache-2.0',
         dependencies: {
-          '@huggingface/jinja': '^0.5.10',
-          '@huggingface/tokenizers': '^0.2.0',
-          'onnxruntime-node': '1.30.0',
-          'onnxruntime-web': '1.31.0-dev.20260914-8d85527a0',
-          sharp: '^0.35.4',
+          '@huggingface/jinja': '^0.5.13',
+          '@huggingface/tokenizers': '^0.3.0',
+          'onnxruntime-node': '1.31.1',
+          'onnxruntime-web': '1.31.1',
+          sharp: '^0.35.6',
         },
       },
       'node_modules/@img/colour': {
@@ -492,11 +492,11 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
         },
       },
       'node_modules/@img/sharp-darwin-arm64': {
-        version: '0.35.5',
+        version: '0.35.6',
         resolved:
-          'https://registry.npmjs.org/@img/sharp-darwin-arm64/-/sharp-darwin-arm64-0.35.5.tgz',
+          'https://registry.npmjs.org/@img/sharp-darwin-arm64/-/sharp-darwin-arm64-0.35.6.tgz',
         integrity:
-          'sha512-QRUlFQ0WxvdWyqqG/WtI3iupfD5rBzmCHXSdPsY91sAtVtTo7Q4cb6zOccZ3gqEqkr0f1As1ehLqmEpDsRf+lg==',
+          'sha512-KYADSb7k/uEBsH4qROTt7d3Kyw/6EhJ7U3cfAnS3lNLahelMWpLkCNkkYQEcC0fvo2B5v4zbRS+iNvcARKS57A==',
         cpu: ['arm64'],
         license: 'Apache-2.0',
         optional: true,
@@ -508,14 +508,14 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
           url: 'https://opencollective.com/libvips',
         },
         optionalDependencies: {
-          '@img/sharp-libvips-darwin-arm64': '1.3.4',
+          '@img/sharp-libvips-darwin-arm64': '1.3.5',
         },
       },
       'node_modules/@img/sharp-darwin-x64': {
-        version: '0.35.5',
-        resolved: 'https://registry.npmjs.org/@img/sharp-darwin-x64/-/sharp-darwin-x64-0.35.5.tgz',
+        version: '0.35.6',
+        resolved: 'https://registry.npmjs.org/@img/sharp-darwin-x64/-/sharp-darwin-x64-0.35.6.tgz',
         integrity:
-          'sha512-+BR255RhDlpygUpOc/Jdt1nT6DQ3XG/ERo5wbcdOf5Q320dKtPCKPLR1LJs9VGXRaMa8l1uUa0tkCNOXiAxZUw==',
+          'sha512-JmPryNzWaIMVgJp0wtGH9Cnzg2y9iZBCh0ZpydpjX81GrrJ6TV5fdZ2iqY/41dzXZNi7zUfNCrOEO/gyxb9WzA==',
         cpu: ['x64'],
         license: 'Apache-2.0',
         optional: true,
@@ -527,20 +527,20 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
           url: 'https://opencollective.com/libvips',
         },
         optionalDependencies: {
-          '@img/sharp-libvips-darwin-x64': '1.3.4',
+          '@img/sharp-libvips-darwin-x64': '1.3.5',
         },
       },
       'node_modules/@img/sharp-freebsd-wasm32': {
-        version: '0.35.5',
+        version: '0.35.6',
         resolved:
-          'https://registry.npmjs.org/@img/sharp-freebsd-wasm32/-/sharp-freebsd-wasm32-0.35.5.tgz',
+          'https://registry.npmjs.org/@img/sharp-freebsd-wasm32/-/sharp-freebsd-wasm32-0.35.6.tgz',
         integrity:
-          'sha512-Y/z91nEZ4uIBX5X3nfTovjU9lHNKFYbL2lpHCLVNmXQK03VIZvXBBt0KxbPGp2SdGSF+2mQU4e+hQaWOt86iAw==',
+          'sha512-LJKJXPzEEodPm/sxojGM3Hyw+ZRLEyiGWb7kbFSKp45Myu5z6Nz8AtXvPxRPYLqrovf57fVx2vMJjp8QpyK1kw==',
         license: 'Apache-2.0',
         optional: true,
         os: ['freebsd'],
         dependencies: {
-          '@img/sharp-wasm32': '0.35.5',
+          '@img/sharp-wasm32': '0.35.6',
         },
         engines: {
           node: '>=20.9.0',
@@ -550,11 +550,11 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
         },
       },
       'node_modules/@img/sharp-libvips-darwin-arm64': {
-        version: '1.3.4',
+        version: '1.3.5',
         resolved:
-          'https://registry.npmjs.org/@img/sharp-libvips-darwin-arm64/-/sharp-libvips-darwin-arm64-1.3.4.tgz',
+          'https://registry.npmjs.org/@img/sharp-libvips-darwin-arm64/-/sharp-libvips-darwin-arm64-1.3.5.tgz',
         integrity:
-          'sha512-5R89nBYiRdUlSWJxPhO+GVtaXzXSxKnRu/xqMn3KTA3L9EB9Oy/P+Nn2f2vlhPuUdy/Zusb2DarbyTpGCfEDuw==',
+          'sha512-MJiGpG6czDeMzK6UdnrrCLYJEouGtLtsqiZZK8MOk0i+GPuKQ+lcpt7Hdi28h5Q0PLGpgTSm1AdWtAxSn6CD+A==',
         cpu: ['arm64'],
         license: 'LGPL-3.0-or-later',
         optional: true,
@@ -564,11 +564,11 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
         },
       },
       'node_modules/@img/sharp-libvips-darwin-x64': {
-        version: '1.3.4',
+        version: '1.3.5',
         resolved:
-          'https://registry.npmjs.org/@img/sharp-libvips-darwin-x64/-/sharp-libvips-darwin-x64-1.3.4.tgz',
+          'https://registry.npmjs.org/@img/sharp-libvips-darwin-x64/-/sharp-libvips-darwin-x64-1.3.5.tgz',
         integrity:
-          'sha512-iR2OKH80yi0U+dUplyh3/xdpFvps6YkCwsXenIJxqxR1v9o+xtKTGbS9H7cps+2Vxjc8B1j96p75NmTGjIhtpQ==',
+          'sha512-jFJxbGYWkY2heVwjNBMGq0C3p/iXO185mnTXXHmMsSU++/gUJRKRaeyEkNXAMq4/G5S+0wgI9cgJi6uPI+N1xw==',
         cpu: ['x64'],
         license: 'LGPL-3.0-or-later',
         optional: true,
@@ -578,11 +578,11 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
         },
       },
       'node_modules/@img/sharp-libvips-linux-arm': {
-        version: '1.3.4',
+        version: '1.3.5',
         resolved:
-          'https://registry.npmjs.org/@img/sharp-libvips-linux-arm/-/sharp-libvips-linux-arm-1.3.4.tgz',
+          'https://registry.npmjs.org/@img/sharp-libvips-linux-arm/-/sharp-libvips-linux-arm-1.3.5.tgz',
         integrity:
-          'sha512-LmRtTsOHuvM2+wlO2Db37dx5MiZhB0FvSunciw48YjdOkZz9KAiRbm8ujeMOA1INqmei5NapFxYEK1D1ZSidmw==',
+          'sha512-rxz62CIW3nu8nVQtjNzLsxU3I590vF3KyD5WIlGAxkFRAF8SRgCxuwJDxMUDFoRXDohHFuBO9l3KNOBY4FfPzQ==',
         cpu: ['arm'],
         libc: ['glibc'],
         license: 'LGPL-3.0-or-later',
@@ -593,11 +593,11 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
         },
       },
       'node_modules/@img/sharp-libvips-linux-arm64': {
-        version: '1.3.4',
+        version: '1.3.5',
         resolved:
-          'https://registry.npmjs.org/@img/sharp-libvips-linux-arm64/-/sharp-libvips-linux-arm64-1.3.4.tgz',
+          'https://registry.npmjs.org/@img/sharp-libvips-linux-arm64/-/sharp-libvips-linux-arm64-1.3.5.tgz',
         integrity:
-          'sha512-Y3dgX/6lE2QhQb+Gxy0WZxfg9MEm/JBjamZpS2IklP7xIQoKN4hzAm7KcMVGtaVDt3neE9OKBC7vAfonA/Lr1A==',
+          'sha512-uobFASVW42cKPBb+Vzk/ISzq9POzJ2BurZFvZqamTctzBxcAHc8mOBg3m+kxywHoDaOFziZeTg6uCcMv3s3vkA==',
         cpu: ['arm64'],
         libc: ['glibc'],
         license: 'LGPL-3.0-or-later',
@@ -608,11 +608,11 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
         },
       },
       'node_modules/@img/sharp-libvips-linux-ppc64': {
-        version: '1.3.4',
+        version: '1.3.5',
         resolved:
-          'https://registry.npmjs.org/@img/sharp-libvips-linux-ppc64/-/sharp-libvips-linux-ppc64-1.3.4.tgz',
+          'https://registry.npmjs.org/@img/sharp-libvips-linux-ppc64/-/sharp-libvips-linux-ppc64-1.3.5.tgz',
         integrity:
-          'sha512-Le6boB8Tai0Nis+gIxIpKx68UDVVIqdR8Tin5Yf1z2LJJQLDJvCDRqRu+jC2qCoD+eIomonmOwB4smBRxfVpYQ==',
+          'sha512-GGNQrxW1GlzSrAYU1s0e6Uf8w24xefGnqxdeC5nebMq/3vG5zhn1nejvUOEmCP97K2W8OnE3jkz+mJiYZonR9g==',
         cpu: ['ppc64'],
         libc: ['glibc'],
         license: 'LGPL-3.0-or-later',
@@ -623,11 +623,11 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
         },
       },
       'node_modules/@img/sharp-libvips-linux-riscv64': {
-        version: '1.3.4',
+        version: '1.3.5',
         resolved:
-          'https://registry.npmjs.org/@img/sharp-libvips-linux-riscv64/-/sharp-libvips-linux-riscv64-1.3.4.tgz',
+          'https://registry.npmjs.org/@img/sharp-libvips-linux-riscv64/-/sharp-libvips-linux-riscv64-1.3.5.tgz',
         integrity:
-          'sha512-aHkkIEHPRdQEegJN20MLmGtxYD9R2wQr3Cwpddnu5+YKMt6Uzax7S9h5gpZTo8wyrGuZSlfQ63OevL5mTyOC7Q==',
+          'sha512-GPkVkpYZ0SUIntq4rVW5rdw9MDYCMHnRk4rk7jUb9kyBHaK4hZIyzaco5c4scbcOrihrx00ju2moYIVwaQb76g==',
         cpu: ['riscv64'],
         libc: ['glibc'],
         license: 'LGPL-3.0-or-later',
@@ -638,11 +638,11 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
         },
       },
       'node_modules/@img/sharp-libvips-linux-s390x': {
-        version: '1.3.4',
+        version: '1.3.5',
         resolved:
-          'https://registry.npmjs.org/@img/sharp-libvips-linux-s390x/-/sharp-libvips-linux-s390x-1.3.4.tgz',
+          'https://registry.npmjs.org/@img/sharp-libvips-linux-s390x/-/sharp-libvips-linux-s390x-1.3.5.tgz',
         integrity:
-          'sha512-ra/mB6MikESDUO7Yg+Mi95bFBb9GsObURuhnOv3OqknjGe9sZrG8tCe9q0xSIGrtLgvgw0gKnFWcK4blSgQOuQ==',
+          'sha512-euEyiYAiYzQsQaMiD2ozdHIhv6z7zpQAQ/+DF4U+rK+WX5O/HOtoUG4gzE9RDG3SnH14fjmb0doIETOmSXIXnQ==',
         cpu: ['s390x'],
         libc: ['glibc'],
         license: 'LGPL-3.0-or-later',
@@ -653,11 +653,11 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
         },
       },
       'node_modules/@img/sharp-libvips-linux-x64': {
-        version: '1.3.4',
+        version: '1.3.5',
         resolved:
-          'https://registry.npmjs.org/@img/sharp-libvips-linux-x64/-/sharp-libvips-linux-x64-1.3.4.tgz',
+          'https://registry.npmjs.org/@img/sharp-libvips-linux-x64/-/sharp-libvips-linux-x64-1.3.5.tgz',
         integrity:
-          'sha512-GJ//SSXbnwSDes02umB3nDJLFcQzw8a18V8fyhqr6tV515tOEMdImjjxj1AoafMRz56F3PHgftnj1QEKSU1zkw==',
+          'sha512-3VGDsRGFGVidz6AIeLWYxNlo6yZizVkEr0O3dgex6rsNHtCm6jgIj6bseSfOamn8Nq/Hcw6JZ9TxTT5ASjy+Sg==',
         cpu: ['x64'],
         libc: ['glibc'],
         license: 'LGPL-3.0-or-later',
@@ -668,11 +668,11 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
         },
       },
       'node_modules/@img/sharp-libvips-linuxmusl-arm64': {
-        version: '1.3.4',
+        version: '1.3.5',
         resolved:
-          'https://registry.npmjs.org/@img/sharp-libvips-linuxmusl-arm64/-/sharp-libvips-linuxmusl-arm64-1.3.4.tgz',
+          'https://registry.npmjs.org/@img/sharp-libvips-linuxmusl-arm64/-/sharp-libvips-linuxmusl-arm64-1.3.5.tgz',
         integrity:
-          'sha512-hvulFwtjUcagsis6BBxHwGFwWoNZjgYmULGVrZcyfNbjA8hKILbRxGg15/7w5HDyXHXUos/j6baAWqnCyQ2DWA==',
+          'sha512-9HL8D3phclHet2O7tYDc2iCvXWwK53K2Aq8vAhyRP0sGlaaPkNrjPSIHB0Zv70OV/k2XEOfM/R/TOQZf5YqTuA==',
         cpu: ['arm64'],
         libc: ['musl'],
         license: 'LGPL-3.0-or-later',
@@ -683,11 +683,11 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
         },
       },
       'node_modules/@img/sharp-libvips-linuxmusl-x64': {
-        version: '1.3.4',
+        version: '1.3.5',
         resolved:
-          'https://registry.npmjs.org/@img/sharp-libvips-linuxmusl-x64/-/sharp-libvips-linuxmusl-x64-1.3.4.tgz',
+          'https://registry.npmjs.org/@img/sharp-libvips-linuxmusl-x64/-/sharp-libvips-linuxmusl-x64-1.3.5.tgz',
         integrity:
-          'sha512-6zXKeE/p39I1AmA3cJG35eyBGNqNddLnUXjhwBnsGjFPWqf5VKkDBEqaEkPDoTEtkxwi2vv8Tcr2mDyP4So7Fg==',
+          'sha512-jqKulDPZucLJvnGhItA8h48eIiV8NbN5pPhYfv2KOYAA7JhuKSLIyrkhXcSoOpeTGpp6M9ALEPWR3WSD1lWTFg==',
         cpu: ['x64'],
         libc: ['musl'],
         license: 'LGPL-3.0-or-later',
@@ -698,10 +698,10 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
         },
       },
       'node_modules/@img/sharp-linux-arm': {
-        version: '0.35.5',
-        resolved: 'https://registry.npmjs.org/@img/sharp-linux-arm/-/sharp-linux-arm-0.35.5.tgz',
+        version: '0.35.6',
+        resolved: 'https://registry.npmjs.org/@img/sharp-linux-arm/-/sharp-linux-arm-0.35.6.tgz',
         integrity:
-          'sha512-LEaXK2WdXVK5ykcw0buWyPMsmLLL2vpHLD6yrNSW+JGEL3BZPA4tpKN6iaMc4AxTTAoaX/sU1rOL51lcIz48ZQ==',
+          'sha512-Bt+upJ9wz8U77LRFAX+Js8m4YV77rSJzQaproiujWp+iuGixrb5K7fiB45r4z6Ggr2bNKtwOTAAYz/QwfLtGjw==',
         cpu: ['arm'],
         libc: ['glibc'],
         license: 'Apache-2.0',
@@ -714,15 +714,15 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
           url: 'https://opencollective.com/libvips',
         },
         optionalDependencies: {
-          '@img/sharp-libvips-linux-arm': '1.3.4',
+          '@img/sharp-libvips-linux-arm': '1.3.5',
         },
       },
       'node_modules/@img/sharp-linux-arm64': {
-        version: '0.35.5',
+        version: '0.35.6',
         resolved:
-          'https://registry.npmjs.org/@img/sharp-linux-arm64/-/sharp-linux-arm64-0.35.5.tgz',
+          'https://registry.npmjs.org/@img/sharp-linux-arm64/-/sharp-linux-arm64-0.35.6.tgz',
         integrity:
-          'sha512-LYVx5JTsOM2CBzmxreh+nl64/3H6Xb09iSLknqH47z2T2DFFxDeFLP5y4dJwe6H7uGQlHPyEEtIqyo3DYsRwdQ==',
+          'sha512-XcdFuf3VFqBnbe6GzK2HJVrm4qxZFjvVt7MUO3+kIY2vVVt92/6RgnFlyYPr2jIMMYh2L0u3y6Cu51W+vlDeXg==',
         cpu: ['arm64'],
         libc: ['glibc'],
         license: 'Apache-2.0',
@@ -735,15 +735,15 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
           url: 'https://opencollective.com/libvips',
         },
         optionalDependencies: {
-          '@img/sharp-libvips-linux-arm64': '1.3.4',
+          '@img/sharp-libvips-linux-arm64': '1.3.5',
         },
       },
       'node_modules/@img/sharp-linux-ppc64': {
-        version: '0.35.5',
+        version: '0.35.6',
         resolved:
-          'https://registry.npmjs.org/@img/sharp-linux-ppc64/-/sharp-linux-ppc64-0.35.5.tgz',
+          'https://registry.npmjs.org/@img/sharp-linux-ppc64/-/sharp-linux-ppc64-0.35.6.tgz',
         integrity:
-          'sha512-QVxAAq8evVRI9ia2vqgwrmWucn5Dfv+JdWzj75pD8omHLPSP7f8p20O8jxzjCcuCEQEOtYOZUmX1hkiZ0kdevA==',
+          'sha512-kjOL3DyNNtMZp/yMMNjak5F0LrAB0tdkI23mq5vLBqKBbT/z4+Xm3BIt588j/1OIuj2/zT37B6HuuL65KLDUJQ==',
         cpu: ['ppc64'],
         libc: ['glibc'],
         license: 'Apache-2.0',
@@ -756,15 +756,15 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
           url: 'https://opencollective.com/libvips',
         },
         optionalDependencies: {
-          '@img/sharp-libvips-linux-ppc64': '1.3.4',
+          '@img/sharp-libvips-linux-ppc64': '1.3.5',
         },
       },
       'node_modules/@img/sharp-linux-riscv64': {
-        version: '0.35.5',
+        version: '0.35.6',
         resolved:
-          'https://registry.npmjs.org/@img/sharp-linux-riscv64/-/sharp-linux-riscv64-0.35.5.tgz',
+          'https://registry.npmjs.org/@img/sharp-linux-riscv64/-/sharp-linux-riscv64-0.35.6.tgz',
         integrity:
-          'sha512-LtdreXguaavKODPIfzJ4kffx7UNt1omwtK0rch4EBbbSTXPnxWmYSayXdLJw0fJzQ97kHt1gL/yh4tvU+nCyRQ==',
+          'sha512-Py3xmzx9Kdfon125Y8mhUxty+8HT002EZvXpO/5ChlBUssL7/wTsdioqe90ssgcKUacBIY6XPWDCNy3ga3vO7g==',
         cpu: ['riscv64'],
         libc: ['glibc'],
         license: 'Apache-2.0',
@@ -777,15 +777,15 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
           url: 'https://opencollective.com/libvips',
         },
         optionalDependencies: {
-          '@img/sharp-libvips-linux-riscv64': '1.3.4',
+          '@img/sharp-libvips-linux-riscv64': '1.3.5',
         },
       },
       'node_modules/@img/sharp-linux-s390x': {
-        version: '0.35.5',
+        version: '0.35.6',
         resolved:
-          'https://registry.npmjs.org/@img/sharp-linux-s390x/-/sharp-linux-s390x-0.35.5.tgz',
+          'https://registry.npmjs.org/@img/sharp-linux-s390x/-/sharp-linux-s390x-0.35.6.tgz',
         integrity:
-          'sha512-UZasTOFiYzotTsGOCu42BfUzP6Tu6Do/947iRm1RsLKvlllxwGcn4RN27LibGWceix4Y+Pmw3jsnTcCQIgWjqA==',
+          'sha512-zaUowlVkx7BNhLh4FwTiR3rPK24BzgdS31V2FBdYZPVPqCjevlWj+UyoEvAjUEsaVAIBBWvJ3ykExLgMAIz/rQ==',
         cpu: ['s390x'],
         libc: ['glibc'],
         license: 'Apache-2.0',
@@ -798,14 +798,14 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
           url: 'https://opencollective.com/libvips',
         },
         optionalDependencies: {
-          '@img/sharp-libvips-linux-s390x': '1.3.4',
+          '@img/sharp-libvips-linux-s390x': '1.3.5',
         },
       },
       'node_modules/@img/sharp-linux-x64': {
-        version: '0.35.5',
-        resolved: 'https://registry.npmjs.org/@img/sharp-linux-x64/-/sharp-linux-x64-0.35.5.tgz',
+        version: '0.35.6',
+        resolved: 'https://registry.npmjs.org/@img/sharp-linux-x64/-/sharp-linux-x64-0.35.6.tgz',
         integrity:
-          'sha512-SxFtLTeJInhAA9Q836kux2vZNeOBQEx658qvbboZScr0wIARym3IcGmW7KpVD5sbVg0Ojy+udFQdayYIZyoNog==',
+          'sha512-z3/TzV7HWy04uyYKJwZPoUIbiKeFhDZCfDbnSs8QidcXNT+EIWm5TqveYCRqcpN3prdZsG4rp58ImdPZXmeKQQ==',
         cpu: ['x64'],
         libc: ['glibc'],
         license: 'Apache-2.0',
@@ -818,15 +818,15 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
           url: 'https://opencollective.com/libvips',
         },
         optionalDependencies: {
-          '@img/sharp-libvips-linux-x64': '1.3.4',
+          '@img/sharp-libvips-linux-x64': '1.3.5',
         },
       },
       'node_modules/@img/sharp-linuxmusl-arm64': {
-        version: '0.35.5',
+        version: '0.35.6',
         resolved:
-          'https://registry.npmjs.org/@img/sharp-linuxmusl-arm64/-/sharp-linuxmusl-arm64-0.35.5.tgz',
+          'https://registry.npmjs.org/@img/sharp-linuxmusl-arm64/-/sharp-linuxmusl-arm64-0.35.6.tgz',
         integrity:
-          'sha512-9HbMclmI1zlNkFRs3z9/eBtDjfD0sGlrX1z6b1qwmiFY5ElDLh4BC0LPBdVp7z1DXFiKlIcznf+ZlsuZzLxQqg==',
+          'sha512-1Zm1Fls7MArY5PYUDb9NXjm12oKCmhMoT0gd2u+gIzzXURtEe00Z7iBOYmgHmeSOk2vnQt1mQ73wvnRoWLT5Ag==',
         cpu: ['arm64'],
         libc: ['musl'],
         license: 'Apache-2.0',
@@ -839,15 +839,15 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
           url: 'https://opencollective.com/libvips',
         },
         optionalDependencies: {
-          '@img/sharp-libvips-linuxmusl-arm64': '1.3.4',
+          '@img/sharp-libvips-linuxmusl-arm64': '1.3.5',
         },
       },
       'node_modules/@img/sharp-linuxmusl-x64': {
-        version: '0.35.5',
+        version: '0.35.6',
         resolved:
-          'https://registry.npmjs.org/@img/sharp-linuxmusl-x64/-/sharp-linuxmusl-x64-0.35.5.tgz',
+          'https://registry.npmjs.org/@img/sharp-linuxmusl-x64/-/sharp-linuxmusl-x64-0.35.6.tgz',
         integrity:
-          'sha512-4KOphqB035HrVdqLZfCgMzzERrQkkzOwRhl4OAkRO1YCldbaFjySXMaK534Mo0V+LndnlJk+sbUyLeU0ULyD1A==',
+          'sha512-PW4giS1EckJ9xRssMaqByoapbipIlHqeisneFxzyMfe6DzWm7l0n7P/6pYXisNKVG0YCLpGi2O7SHlap0qn7Fg==',
         cpu: ['x64'],
         libc: ['musl'],
         license: 'Apache-2.0',
@@ -860,14 +860,14 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
           url: 'https://opencollective.com/libvips',
         },
         optionalDependencies: {
-          '@img/sharp-libvips-linuxmusl-x64': '1.3.4',
+          '@img/sharp-libvips-linuxmusl-x64': '1.3.5',
         },
       },
       'node_modules/@img/sharp-wasm32': {
-        version: '0.35.5',
-        resolved: 'https://registry.npmjs.org/@img/sharp-wasm32/-/sharp-wasm32-0.35.5.tgz',
+        version: '0.35.6',
+        resolved: 'https://registry.npmjs.org/@img/sharp-wasm32/-/sharp-wasm32-0.35.6.tgz',
         integrity:
-          'sha512-Ptsga1su4tQx+LLF1ECS9U6nz5kmrXKo6XVbtR48Ke3ZRxxgaWBu7IDtEe1quo8hiupwm6WFqxVlXaSf7IINGQ==',
+          'sha512-rHnklXQRJbyqcbSXK6mKSep9M9XM70xtiYQfwmlgzlWDgXutzvDXRL8Si2lYleuypW1VENqZoupsiKJEaS0kjg==',
         license: 'Apache-2.0 AND LGPL-3.0-or-later AND MIT',
         optional: true,
         dependencies: {
@@ -881,16 +881,16 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
         },
       },
       'node_modules/@img/sharp-webcontainers-wasm32': {
-        version: '0.35.5',
+        version: '0.35.6',
         resolved:
-          'https://registry.npmjs.org/@img/sharp-webcontainers-wasm32/-/sharp-webcontainers-wasm32-0.35.5.tgz',
+          'https://registry.npmjs.org/@img/sharp-webcontainers-wasm32/-/sharp-webcontainers-wasm32-0.35.6.tgz',
         integrity:
-          'sha512-hfhF/FmoQyTUkA0bIKFOtw536BQSeBMe6BF6QyWlrPxT754+TFLaZ7sKKTfvvM0yJgKgaYTwnFCIZ/GuDw5SUA==',
+          'sha512-N7Bw58M1wpNGLdW7i0PQ79Mrp9btFePJEee68kD1ucxBcMbEwbQHGrzClqDZ1S7eNDK5LuSqs661VwW9LilAlA==',
         cpu: ['wasm32'],
         license: 'Apache-2.0',
         optional: true,
         dependencies: {
-          '@img/sharp-wasm32': '0.35.5',
+          '@img/sharp-wasm32': '0.35.6',
         },
         engines: {
           node: '>=20.9.0',
@@ -900,11 +900,11 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
         },
       },
       'node_modules/@img/sharp-win32-arm64': {
-        version: '0.35.5',
+        version: '0.35.6',
         resolved:
-          'https://registry.npmjs.org/@img/sharp-win32-arm64/-/sharp-win32-arm64-0.35.5.tgz',
+          'https://registry.npmjs.org/@img/sharp-win32-arm64/-/sharp-win32-arm64-0.35.6.tgz',
         integrity:
-          'sha512-X4t7g+7ZA5DKblCBEXGjUqqemj4vczING/5viFwAL8h4N3qYeyjwdCvRLHi4EdOUI+2Z7UFlp1VM+p/AuEtm6Q==',
+          'sha512-KpzGhqW+gri4DQI2qWNSWFluXyX6Ads+9I+zAvfTzBJGPV77M8fx7pNSrt/U9LiYpgQwLFxINl0QpKckYD5h3A==',
         cpu: ['arm64'],
         license: 'Apache-2.0 AND LGPL-3.0-or-later',
         optional: true,
@@ -917,10 +917,10 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
         },
       },
       'node_modules/@img/sharp-win32-ia32': {
-        version: '0.35.5',
-        resolved: 'https://registry.npmjs.org/@img/sharp-win32-ia32/-/sharp-win32-ia32-0.35.5.tgz',
+        version: '0.35.6',
+        resolved: 'https://registry.npmjs.org/@img/sharp-win32-ia32/-/sharp-win32-ia32-0.35.6.tgz',
         integrity:
-          'sha512-5Zm82LoBc43nhwNybZlG7Y1KO//Zhsn306fQl29ZOuStHLGTo3BWL83q3cznX0poxSAMuYL1On/BHBxkBeKr6A==',
+          'sha512-c/6yly6sQDY0C4f95WJ798K6pkzVETMrxCoWeaZAS7G/GKdQAgJXZZ410KhTle0xsmVYn1APJgiuSERRIgX4FQ==',
         cpu: ['ia32'],
         license: 'Apache-2.0 AND LGPL-3.0-or-later',
         optional: true,
@@ -933,10 +933,10 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
         },
       },
       'node_modules/@img/sharp-win32-x64': {
-        version: '0.35.5',
-        resolved: 'https://registry.npmjs.org/@img/sharp-win32-x64/-/sharp-win32-x64-0.35.5.tgz',
+        version: '0.35.6',
+        resolved: 'https://registry.npmjs.org/@img/sharp-win32-x64/-/sharp-win32-x64-0.35.6.tgz',
         integrity:
-          'sha512-x76eH0vEiHlcMQu8Y8IenntaACtddpT6W0wmXtWrnKcnKI7ME5DdgqhAD6SEWOEl1v2zDvkZDhFA9KnURwpfqg==',
+          'sha512-EUgDbmorr4LYwGXHxhioVad3HkCu3kFVuuDzIQqEKrk6XwOCxXEIgqQchMdZpzfb1rnWLa/jDlC2ZLU5hz6zNQ==',
         cpu: ['x64'],
         license: 'Apache-2.0 AND LGPL-3.0-or-later',
         optional: true,
@@ -1015,20 +1015,20 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
         license: 'BSD-3-Clause',
       },
       'node_modules/@types/node': {
-        version: '26.6.11',
-        resolved: 'https://registry.npmjs.org/@types/node/-/node-26.6.11.tgz',
+        version: '26.6.12',
+        resolved: 'https://registry.npmjs.org/@types/node/-/node-26.6.12.tgz',
         integrity:
-          'sha512-uUyQ2XLEz+EXh34lmS3GhKrkqn/8FU7KUiKRpk347At2bmnMVWss45yz8b4FG/tUtmV1tV/+TVkITItPROyeeQ==',
+          'sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg==',
         license: 'MIT',
         dependencies: {
           'undici-types': '~8.9.0',
         },
       },
       'node_modules/adm-zip': {
-        version: '0.6.1',
-        resolved: 'https://registry.npmjs.org/adm-zip/-/adm-zip-0.6.1.tgz',
+        version: '0.6.3',
+        resolved: 'https://registry.npmjs.org/adm-zip/-/adm-zip-0.6.3.tgz',
         integrity:
-          'sha512-Xwrja8nx9e5o2N1my4DsKCeKpdrnACyr1wtbPxBDgGzKzKyE9kRtBFA8mWldI+RVlD7CBZNWY/wQ2+ydwOR6kQ==',
+          'sha512-f3vcU7RXMwe4j+wyQuFDukdS7intYeaFXfvMf5SfnxjwCmCt3QafEGvrsQvOcyK9SWPyJGXlib4NzxMPKNa1Bg==',
         license: 'MIT',
         engines: {
           node: '>=14.0',
@@ -1123,10 +1123,10 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
         license: 'Apache-2.0',
       },
       'node_modules/global-agent': {
-        version: '4.1.8',
-        resolved: 'https://registry.npmjs.org/global-agent/-/global-agent-4.1.8.tgz',
+        version: '4.1.11',
+        resolved: 'https://registry.npmjs.org/global-agent/-/global-agent-4.1.11.tgz',
         integrity:
-          'sha512-w0d9uka6hldJV85fYj/FsKNsGoUNQzJiWdUxWYYbIlHZVoZEhybFJO4XlkJ6uhAG2qytMfNOyLhN8zQxXYjfjg==',
+          'sha512-QNT+6BLq0al4K+FsOd/pYdU16Uc9WrT9TV0JOc5cbnlq8ouvrRT/izYMG6LDcYxUGxWNnMQUYYFn6itjUShYRg==',
         license: 'BSD-3-Clause',
         dependencies: {
           globalthis: '^1.0.2',
@@ -1223,49 +1223,40 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
         },
       },
       'node_modules/onnxruntime-common': {
-        version: '1.30.0',
-        resolved: 'https://registry.npmjs.org/onnxruntime-common/-/onnxruntime-common-1.30.0.tgz',
+        version: '1.31.1',
+        resolved: 'https://registry.npmjs.org/onnxruntime-common/-/onnxruntime-common-1.31.1.tgz',
         integrity:
-          'sha512-7fdVWjAID1dVhH/G8qK3APARunV4VkBFoCQAP7qp4Wkab0mrorvmc+sqiT+mKXOzDqdjN5j+/Z9nb4gzNPWcyA==',
+          'sha512-F+nnYNiQtmNJ95V6R/isBJqiVpdANCrsMEg1OaF+Bkbl3GAtzWLR7Ng17Ld0QtYtYJyotOHPJzOQn1Y6PLZjpg==',
         license: 'MIT',
       },
       'node_modules/onnxruntime-node': {
-        version: '1.30.0',
-        resolved: 'https://registry.npmjs.org/onnxruntime-node/-/onnxruntime-node-1.30.0.tgz',
+        version: '1.31.1',
+        resolved: 'https://registry.npmjs.org/onnxruntime-node/-/onnxruntime-node-1.31.1.tgz',
         integrity:
-          'sha512-twhs1C2C/BFkz1yc5OY0KIU2GUq6DURO7hD4bx5Q2Qy3nAMJwRXW8xU3NVczE29VA9lolLOYepoD8fjTGOfIqw==',
+          'sha512-ijnSghbDHVWaQ2nDPmVccPlCHI8kH1Mx1aJ4a/qzRP16bBcVs4E3EqZQKZCkhWnbqN1tuQWxagimFtDpbPYYQw==',
         hasInstallScript: true,
         license: 'MIT',
         os: ['win32', 'darwin', 'linux'],
         dependencies: {
           'adm-zip': '^0.6.0',
           'global-agent': '^4.1.3',
-          'onnxruntime-common': '1.30.0',
+          'onnxruntime-common': '1.31.1',
         },
       },
       'node_modules/onnxruntime-web': {
-        version: '1.31.0-dev.20260914-8d85527a0',
-        resolved:
-          'https://registry.npmjs.org/onnxruntime-web/-/onnxruntime-web-1.31.0-dev.20260914-8d85527a0.tgz',
+        version: '1.31.1',
+        resolved: 'https://registry.npmjs.org/onnxruntime-web/-/onnxruntime-web-1.31.1.tgz',
         integrity:
-          'sha512-Iy7rtadoBgxS/LLvDr3QW38DB1PNXRnr0GJMcL0TAt7c9qjgVQl83UlGCVyeAnK2InpmW8Uc3PL8XIuqtDeF6g==',
+          'sha512-5GeH+bWQ+HxM10z7erGlsWqryrwMbSvm/1tkIsKTT48g0fI19VXVVC435t4t7VsPdSQeS7NmuZPXrQ73k82URw==',
         license: 'MIT',
         dependencies: {
           flatbuffers: '^25.1.24',
           'guid-typescript': '^1.0.9',
           long: '^5.2.3',
-          'onnxruntime-common': '1.31.0-dev.20260911-2a43ec07e',
+          'onnxruntime-common': '1.31.1',
           platform: '^1.3.6',
           protobufjs: '^7.2.4',
         },
-      },
-      'node_modules/onnxruntime-web/node_modules/onnxruntime-common': {
-        version: '1.31.0-dev.20260911-2a43ec07e',
-        resolved:
-          'https://registry.npmjs.org/onnxruntime-common/-/onnxruntime-common-1.31.0-dev.20260911-2a43ec07e.tgz',
-        integrity:
-          'sha512-gBuF6U32YErKIAt+yD7DeGBpjRxhJ1uJwako6ygjokSZULDU6Pd+KWComX8Tumk1hYVHRxjPj7mdMnD0ryAPOw==',
-        license: 'MIT',
       },
       'node_modules/platform': {
         version: '1.3.6',
@@ -1328,15 +1319,15 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
         },
       },
       'node_modules/sharp': {
-        version: '0.35.5',
-        resolved: 'https://registry.npmjs.org/sharp/-/sharp-0.35.5.tgz',
+        version: '0.35.6',
+        resolved: 'https://registry.npmjs.org/sharp/-/sharp-0.35.6.tgz',
         integrity:
-          'sha512-Ywn4OnzGukp7CDMrp08RQ50YKmuwG47brZgIVPTvBaaAfQlRlygrRqSrxdCiL9M+LlzLBiJ68IR1QqvzHyjC7g==',
+          'sha512-6MTx2/BiKtKIqmYG49Rovjaw9pSk/CM8w4Dy6gMCPFKw+ZpK/icwIJQnEGlkIzCR+HS4arUBzxNM6sE9CgNyeA==',
         license: 'Apache-2.0',
         dependencies: {
           '@img/colour': '^1.1.0',
           'detect-libc': '^2.1.2',
-          semver: '^7.8.5',
+          semver: '^7.8.6',
         },
         engines: {
           node: '>=20.9.0',
@@ -1345,31 +1336,31 @@ export const OPTIONAL_DEPENDENCY_LOCKS = {
           url: 'https://opencollective.com/libvips',
         },
         optionalDependencies: {
-          '@img/sharp-darwin-arm64': '0.35.5',
-          '@img/sharp-darwin-x64': '0.35.5',
-          '@img/sharp-freebsd-wasm32': '0.35.5',
-          '@img/sharp-libvips-darwin-arm64': '1.3.4',
-          '@img/sharp-libvips-darwin-x64': '1.3.4',
-          '@img/sharp-libvips-linux-arm': '1.3.4',
-          '@img/sharp-libvips-linux-arm64': '1.3.4',
-          '@img/sharp-libvips-linux-ppc64': '1.3.4',
-          '@img/sharp-libvips-linux-riscv64': '1.3.4',
-          '@img/sharp-libvips-linux-s390x': '1.3.4',
-          '@img/sharp-libvips-linux-x64': '1.3.4',
-          '@img/sharp-libvips-linuxmusl-arm64': '1.3.4',
-          '@img/sharp-libvips-linuxmusl-x64': '1.3.4',
-          '@img/sharp-linux-arm': '0.35.5',
-          '@img/sharp-linux-arm64': '0.35.5',
-          '@img/sharp-linux-ppc64': '0.35.5',
-          '@img/sharp-linux-riscv64': '0.35.5',
-          '@img/sharp-linux-s390x': '0.35.5',
-          '@img/sharp-linux-x64': '0.35.5',
-          '@img/sharp-linuxmusl-arm64': '0.35.5',
-          '@img/sharp-linuxmusl-x64': '0.35.5',
-          '@img/sharp-webcontainers-wasm32': '0.35.5',
-          '@img/sharp-win32-arm64': '0.35.5',
-          '@img/sharp-win32-ia32': '0.35.5',
-          '@img/sharp-win32-x64': '0.35.5',
+          '@img/sharp-darwin-arm64': '0.35.6',
+          '@img/sharp-darwin-x64': '0.35.6',
+          '@img/sharp-freebsd-wasm32': '0.35.6',
+          '@img/sharp-libvips-darwin-arm64': '1.3.5',
+          '@img/sharp-libvips-darwin-x64': '1.3.5',
+          '@img/sharp-libvips-linux-arm': '1.3.5',
+          '@img/sharp-libvips-linux-arm64': '1.3.5',
+          '@img/sharp-libvips-linux-ppc64': '1.3.5',
+          '@img/sharp-libvips-linux-riscv64': '1.3.5',
+          '@img/sharp-libvips-linux-s390x': '1.3.5',
+          '@img/sharp-libvips-linux-x64': '1.3.5',
+          '@img/sharp-libvips-linuxmusl-arm64': '1.3.5',
+          '@img/sharp-libvips-linuxmusl-x64': '1.3.5',
+          '@img/sharp-linux-arm': '0.35.6',
+          '@img/sharp-linux-arm64': '0.35.6',
+          '@img/sharp-linux-ppc64': '0.35.6',
+          '@img/sharp-linux-riscv64': '0.35.6',
+          '@img/sharp-linux-s390x': '0.35.6',
+          '@img/sharp-linux-x64': '0.35.6',
+          '@img/sharp-linuxmusl-arm64': '0.35.6',
+          '@img/sharp-linuxmusl-x64': '0.35.6',
+          '@img/sharp-webcontainers-wasm32': '0.35.6',
+          '@img/sharp-win32-arm64': '0.35.6',
+          '@img/sharp-win32-ia32': '0.35.6',
+          '@img/sharp-win32-x64': '0.35.6',
         },
         peerDependenciesMeta: {
           '@types/node': {
@@ -1606,10 +1597,10 @@ export const OPTIONAL_DEPENDENCY_CODE_PINS: Partial<Record<string, CodePins>> = 
     },
   },
   '@huggingface/transformers': {
-    version: '4.3.2',
+    version: '4.4.0',
     entry: {
       file: 'dist/transformers.node.cjs',
-      sha256: 'daaa615b3d336b7e3abb61bcc6bcd07f8068311e2147587d3019bcde81e2d100',
+      sha256: '82edad9692a9a082ff0029362c48edf357d3f20e84d1be7dc6c4e538ed1bcf0f',
     },
   },
   'monofence-ai': {

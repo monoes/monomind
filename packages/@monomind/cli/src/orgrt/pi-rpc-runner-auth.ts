@@ -24,6 +24,7 @@
  *     is pi's own "No API key found" wording.
  */
 import { execFile } from 'node:child_process';
+import { classifyStderr } from './kimicode-runner.js';
 
 /** Built-in pi providers with one API-key variable (pi 0.87.1's own table,
  *  docs/providers.md) — used only to name the variable in the error. */
@@ -147,4 +148,79 @@ export function piAuthErrorFromText(text: string, model: string | undefined): Er
     (model?.includes('/') ? model.slice(0, model.indexOf('/')) : undefined);
   const keyEnv = provider ? PI_PROVIDER_KEY_ENV[provider] : undefined;
   return missingApiKeyError({ provider: keyEnv ? provider : undefined, keyEnv }, text);
+}
+
+/** The error for a `prompt` command pi answered with `success:false`: the
+ *  missing-key error when it is pi's no-credential wording. */
+export function promptRejected(
+  error: string,
+  stderrTail: string,
+  model: string | undefined,
+): Error {
+  return (
+    piAuthErrorFromText(error, model) ??
+    rpcFailure(`pi rejected the prompt: ${error || '(no error text)'}`, stderrTail)
+  );
+}
+
+/** The error for a prompt pi settled on with a failure (a final assistant
+ *  error or a failed auto-retry); auth/quota failures are tagged fatal. */
+export function rpcFailure(failure: string, stderrTail: string): Error {
+  const cls = classifyStderr(`${failure}\n${stderrTail}`);
+  const err = new Error(
+    cls.fatal
+      ? `PiRpcAgentRunner: FATAL provider error (${cls.label}) — not retrying. error: ${failure.slice(-500)}`
+      : `PiRpcAgentRunner: pi reported an error: ${failure.slice(-500)}`,
+  );
+  if (cls.fatal) (err as Error & { fatal?: boolean }).fatal = true;
+  return err;
+}
+
+/** The error for the synthetic lifecycle events that end an RPC process
+ *  (`__closed__`, `__error__`, `__hang__`, `__timeout__`, `__aborted__`). */
+export function rpcProcessDeathError(
+  ev: Record<string, unknown>,
+  ctx: {
+    stderrTail: string;
+    model: string | undefined;
+    startupGraceMs: number;
+    turnTimeoutMs: number | undefined;
+  },
+): Error | undefined {
+  const kind = ev.type as string | undefined;
+  if (
+    kind !== '__closed__' &&
+    kind !== '__error__' &&
+    kind !== '__hang__' &&
+    kind !== '__timeout__' &&
+    kind !== '__aborted__'
+  )
+    return undefined;
+  // The ORIGINAL spawn error, so the ENOENT check still sees its .code.
+  if (kind === '__error__') return ev.error as Error;
+  if (kind === '__timeout__') {
+    const hrs = (ctx.turnTimeoutMs ?? 0) / 3_600_000;
+    return new Error(
+      `PiAgentRunner: pi turn (tool round ${ev.round ?? 0}) exceeded the ${hrs}h turn timeout ` +
+        `and was killed.${ctx.stderrTail ? ` stderr: ${ctx.stderrTail.slice(-500)}` : ''}`,
+    );
+  }
+  // pi may print its no-credential error on stderr and exit.
+  const authErr =
+    kind !== '__aborted__' ? piAuthErrorFromText(ctx.stderrTail, ctx.model) : undefined;
+  if (authErr) return authErr;
+  if (kind === '__hang__') {
+    const secs = ((ev.ms as number | undefined) ?? ctx.startupGraceMs) / 1000;
+    return new Error(
+      `PiRpcAgentRunner: pi produced no output within ${secs}s and was killed. ` +
+        'This usually means it is stuck on a prompt headless mode has no way to answer. Run `pi` ' +
+        `once manually in a real terminal in this project to check, then retry.${ctx.stderrTail ? `\nstderr: ${ctx.stderrTail.slice(-500)}` : ''}`,
+    );
+  }
+  return new Error(
+    kind === '__aborted__'
+      ? 'PiRpcAgentRunner: pi turn aborted by the caller; the pi process was killed'
+      : `PiRpcAgentRunner: pi rpc process ended unexpectedly (${kind})` +
+          (ctx.stderrTail ? `\nstderr: ${ctx.stderrTail.slice(-500)}` : ''),
+  );
 }

@@ -46,9 +46,11 @@ import { randomUUID } from 'node:crypto';
 import type { AgentMessage, AgentRunArgs, AgentRunner } from './agent-runner.js';
 import { NativeToolCalls } from './kimicode-runner-tools.js';
 import { realBinary } from './launcher-binary.js';
+import { PiRpcAgentRunner } from './pi-rpc-runner.js';
+import type { SpawnPiRpc } from './pi-rpc-runner-io.js';
 import { PiRunTracker, PiTextStream, PiTurnBudget } from './pi-runner-state.js';
 import type { TurnOutcome } from './pi-runner-stream.js';
-import { STARTUP_GRACE_MS, streamTurn, turnError } from './pi-runner-stream.js';
+import { STARTUP_GRACE_MS, streamTurn, TURN_TIMEOUT_MS, turnError } from './pi-runner-stream.js';
 import { withVendorRetries } from './provider-limit.js';
 import {
   buildToolProtocol,
@@ -66,9 +68,23 @@ export const PI_INSTALL_HINT =
   'npm install -g --ignore-scripts @earendil-works/pi-coding-agent (or curl -fsSL https://pi.dev/install.sh | sh)';
 
 export class PiAgentRunner implements AgentRunner {
-  constructor(private piBin?: string) {}
+  constructor(
+    private piBin?: string,
+    private rpcSpawn?: SpawnPiRpc,
+  ) {}
 
   async *run(args: AgentRunArgs): AsyncIterable<AgentMessage> {
+    // Pictures go over pi's RPC mode: its prompt command takes image parts and
+    // `get_state` says whether the model takes them (`--mode json` has neither).
+    // Keep JSON-mode limits (2h per round, no 10m silence kill) and skip the
+    // `pi auth check` pre-check that picture-less turns do not run.
+    if (args.images?.length) {
+      yield* new PiRpcAgentRunner(this.piBin, this.rpcSpawn, {
+        skipAuthPrecheck: true,
+        turnTimeoutMs: TURN_TIMEOUT_MS,
+      }).run(args);
+      return;
+    }
     const bin = realBinary(this.piBin || process.env.PI_CLI_BIN || 'pi');
     // pi 0.87 `--session-id <id>` opens that exact session or creates it, in
     // pi's own store — no directory in the user's project. The runner picks

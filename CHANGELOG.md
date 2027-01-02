@@ -4,13 +4,19 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
-- The paid A/B eval harness (`tests/eval/ab`, #723/#900) now records cache read/creation tokens, saves `second-brain.jsonl` and `context/use.ts` injection use rates before cleanup, seeds per-task memory (`documents`, `core.md`, or `CLAUDE.md`) with a per-workspace paired dashboard, reports paired McNemar/cost/token analysis, fixes the `off` arm system prompt, mesh autojoin text, Haiku turn/USD caps, and env-var auth (`ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN`) under an isolated temp HOME, and adds 36 harder localisation tasks (`tasks-new`) plus 24 memory and 12 distractor tasks (`tasks-memory`).
-
 - Commits and pull requests are no longer signed by an AI: `monomind init` and `init upgrade` turn Claude Code's attribution off unless your settings already choose one, org roles start with it off, and the shipped agents carry no "Generated with" line.
 
 - Org `org_learn`, `kgPromote`, and `org memory promote`/`rollback` are restricted to the coordinator role (or the operator CLI), while `org_remember` stays available to every role and `org_recall`, `org memory search`, and org-scoped `memory_kg_search` display each authoring role's declared capabilities beside its name (including `access: full, git: push` when `policy.access` is `full`).
 
 - The local Monograph web server (`monograph_serve`) now requires a per-start access token on every route (opening the returned link in a browser signs you in; API clients send `Authorization: Bearer`), and `POST /api/analyze` accepts only the served repository or a folder inside it.
+
+- `agent exec --attach` on `pi`, `pi-rpc` and `opencode` sends valid attached pictures as image parts when the active model takes images while keeping all attached file paths in the prompt so vision models can locate files and text-only models keep working (capability `agent-exec-attach-images`).
+
+- Updated the local embedding runtime pin (`@huggingface/transformers`) from 4.3.2 to 4.4.0 and migrated existing cached `tokenizer_config.json` files to version 1 markers so offline and local loads no longer repeat the "Unable to refresh ... tokenizer_config.json" warning.
+
+- `agent exec --attach` picture turns on `pi` keep the JSON-mode 2-hour per-round limit without the RPC 10-minute silence kill or `pi auth check` pre-check, and `opencode` resolves the active model as explicit `--model`, then default agent, then resumed session, then `config.model`.
+
+- The paid A/B eval harness (`tests/eval/ab`, #723/#900) now records cache read/creation tokens, saves `second-brain.jsonl` and `context/use.ts` injection use rates before cleanup, seeds per-task memory (`documents`, `core.md`, or `CLAUDE.md`) with a per-workspace paired dashboard, reports paired McNemar/cost/token analysis, fixes the `off` arm system prompt, mesh autojoin text, Haiku turn/USD caps, and env-var auth (`ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN`) under an isolated temp HOME, and adds 36 harder localisation tasks (`tasks-new`) plus 24 memory and 12 distractor tasks (`tasks-memory`).
 
 - On Node runtimes with Node-API below 10 (such as Node 20.x, 22.0–22.13, and 23.0–23.5), entry points that load `better-sqlite3` (`monograph`/`kg` subcommands, `doctor`, `init`, hooks, and native SQLite memory/mesh loaders) now report the Node version requirement and exit cleanly or degrade to existing fallbacks instead of segfaulting, while Node 22.14+ / 23.6+ / 24+, the MCP server, and commands that do not load the native module keep running.
 

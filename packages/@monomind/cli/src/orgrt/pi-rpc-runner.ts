@@ -60,15 +60,20 @@ import {
 } from './agent-runner.js';
 import { maskedCommand } from './authority-mask.js';
 import { type AwakeTimer, awakeInterval, awakeTimeout, hostSleep } from './host-suspend.js';
-import { classifyStderr } from './kimicode-runner.js';
 import { NativeToolCalls } from './kimicode-runner-tools.js';
 import { realBinary } from './launcher-binary.js';
-import { piAuthErrorFromText, piAuthPrecheck } from './pi-rpc-runner-auth.js';
+import {
+  piAuthPrecheck,
+  promptRejected,
+  rpcFailure,
+  rpcProcessDeathError,
+} from './pi-rpc-runner-auth.js';
 import {
   defaultSpawnPiRpc,
   encodePiRpcCommand,
   JsonlDecoder,
   type PiRpcCommand,
+  type PiRpcRunnerOptions,
   type SpawnPiRpc,
 } from './pi-rpc-runner-io.js';
 import { PI_INSTALL_HINT } from './pi-runner.js';
@@ -76,6 +81,7 @@ import { type PiEvent, parsePiEvent, piMessageText, piMessageUsage } from './pi-
 import { PiRunTracker, PiTextStream, PiTurnBudget, piCliArgs } from './pi-runner-state.js';
 import { omitAnthropicManagedKeys } from './provider.js';
 import { withVendorRetries } from './provider-limit.js';
+import { piModelTakesImages, readImageParts } from './runner-image-input.js';
 import {
   buildToolProtocol,
   formatToolResults,
@@ -88,6 +94,7 @@ export {
   extractPiRpcText,
   JsonlDecoder,
   type PiRpcProcess,
+  type PiRpcRunnerOptions,
   type SpawnPiRpc,
 } from './pi-rpc-runner-io.js';
 
@@ -107,6 +114,7 @@ export class PiRpcAgentRunner implements AgentRunner {
   constructor(
     private piBin?: string,
     private spawnFn: SpawnPiRpc = defaultSpawnPiRpc,
+    private opts: PiRpcRunnerOptions = {},
   ) {}
 
   async *run(args: AgentRunArgs): AsyncIterable<AgentMessage> {
@@ -127,12 +135,16 @@ export class PiRpcAgentRunner implements AgentRunner {
     };
     // Fail before spawning when pi itself says the model has no usable
     // credential — pi would only reject the prompt (pi-rpc-runner-auth.ts).
-    const notReady = await piAuthPrecheck(bin, args.model, {
-      env,
-      cwd: args.cwd,
-      signal: args.signal,
-    });
-    if (notReady) throw notReady;
+    // Skipped when delegated from PiAgentRunner (`pi`), whose JSON mode does
+    // not run `pi auth check` (which ignores extensions).
+    if (!this.opts.skipAuthPrecheck) {
+      const notReady = await piAuthPrecheck(bin, args.model, {
+        env,
+        cwd: args.cwd,
+        signal: args.signal,
+      });
+      if (notReady) throw notReady;
+    }
 
     const child = this.spawnFn(
       ...maskedCommand(args.authorityMask, bin, piCliArgs('rpc', sessionId, args)),
@@ -229,8 +241,8 @@ export class PiRpcAgentRunner implements AgentRunner {
       kill: () => {
         if (closed) return;
         closed = true;
-        killChild();
         pushEvents([{ type: '__aborted__' }]);
+        killChild();
       },
     });
 
@@ -239,8 +251,8 @@ export class PiRpcAgentRunner implements AgentRunner {
     let hangTimer: AwakeTimer | undefined = awakeTimeout(() => {
       if (!sawAnyEvent) {
         closed = true;
+        pushEvents([{ type: '__hang__', ms: STARTUP_GRACE_MS }]);
         killChild();
-        pushEvents([{ type: '__hang__' }]);
       }
     }, STARTUP_GRACE_MS);
     const disarmHang = () => {
@@ -253,23 +265,60 @@ export class PiRpcAgentRunner implements AgentRunner {
       }
     };
 
-    // Rolling watchdog for a mid-session wedge. PAUSED while an org tool
-    // call is in flight (ask_human can wait on a person far longer than the
-    // window) and while no prompt is in flight (the mailbox idles normally).
+    // Rolling watchdog for a mid-session wedge (disabled when turnTimeoutMs
+    // replaces it with a per-round deadline, e.g. turns delegated from `pi`).
+    // PAUSED while an org tool call is in flight (ask_human can wait on a
+    // person far longer than the window) and while no prompt is in flight.
+    const turnTimeoutMs = this.opts.turnTimeoutMs;
     let toolCallInFlight = false;
     let turnInFlight = false;
-    const silenceWatchdog = awakeInterval(() => {
-      if (closed || toolCallInFlight || !turnInFlight) return;
-      if (hostSleep.awake() - lastEventAt > SETTLE_TIMEOUT_MS) {
-        closed = true;
-        killChild();
-        pushEvents([{ type: '__hang__' }]);
+    let roundTimer: AwakeTimer | undefined;
+    const silenceWatchdog: AwakeTimer | undefined =
+      turnTimeoutMs === undefined
+        ? awakeInterval(() => {
+            if (closed || toolCallInFlight || !turnInFlight) return;
+            if (hostSleep.awake() - lastEventAt > SETTLE_TIMEOUT_MS) {
+              closed = true;
+              pushEvents([{ type: '__hang__', ms: SETTLE_TIMEOUT_MS }]);
+              killChild();
+            }
+          }, 30_000)
+        : undefined;
+    silenceWatchdog?.unref?.();
+
+    // The error for the pseudo-events that end the process, else undefined.
+    const processDeath = (ev: Record<string, unknown>): Error | undefined =>
+      rpcProcessDeathError(ev, {
+        stderrTail,
+        model: args.model,
+        startupGraceMs: STARTUP_GRACE_MS,
+        turnTimeoutMs,
+      });
+
+    // Attached pictures, for the first prompt only. Asks pi which model it
+    // will run and sends image parts only when that model takes them (otherwise
+    // the file path already in the prompt is used, and missing-cred turns still
+    // reach pi's prompt rejection for an `auth` error).
+    const firstImages = async (): Promise<PiRpcCommand['images']> => {
+      if (!args.images?.length) return undefined;
+      send({ type: 'get_state' });
+      for (;;) {
+        const ev = await nextEvent();
+        disarmHang();
+        const died = processDeath(ev);
+        if (died) throw died;
+        if (ev.type !== 'response' || ev.command !== 'get_state') continue;
+        if (!piModelTakesImages((ev.data as { model?: unknown } | undefined)?.model)) {
+          return undefined;
+        }
+        const parts = readImageParts(args.images);
+        return parts.length ? parts.map((p) => ({ type: 'image' as const, ...p })) : undefined;
       }
-    }, 30_000);
-    silenceWatchdog.unref?.();
+    };
 
     try {
       let first = !args.resume;
+      let imagesSent = false;
       for await (const p of args.prompt) {
         const text = typeof p === 'string' ? p : (p?.message?.content ?? String(p ?? ''));
         let nextMessage = first
@@ -288,73 +337,68 @@ export class PiRpcAgentRunner implements AgentRunner {
         turnInFlight = true;
         try {
           for (;;) {
-            send({ type: 'prompt', message: nextMessage });
+            if (turnTimeoutMs !== undefined) {
+              const r = round;
+              roundTimer = awakeTimeout(() => {
+                if (closed) return;
+                closed = true;
+                pushEvents([{ type: '__timeout__', round: r }]);
+                killChild();
+              }, turnTimeoutMs);
+            }
             const tracker = new PiRunTracker();
             const textStream = new PiTextStream(streamPartials);
             const endMessages: EndMessage[] = [];
 
-            while (!tracker.settled) {
-              const ev = await nextEvent();
-              disarmHang();
-              const kind = ev.type as string | undefined;
+            try {
+              const images = imagesSent ? undefined : await firstImages();
+              imagesSent = true;
+              send({ type: 'prompt', message: nextMessage, ...(images ? { images } : {}) });
 
-              if (
-                kind === '__closed__' ||
-                kind === '__error__' ||
-                kind === '__hang__' ||
-                kind === '__aborted__'
-              ) {
-                // Rethrow the ORIGINAL spawn error so the ENOENT check below
-                // still sees its .code.
-                if (kind === '__error__') throw ev.error as Error;
-                // pi may print its no-credential error on stderr and exit.
-                const authErr =
-                  kind !== '__aborted__' ? piAuthErrorFromText(stderrTail, args.model) : undefined;
-                if (authErr) throw authErr;
-                throw new Error(
-                  kind === '__hang__'
-                    ? `PiRpcAgentRunner: pi produced no output within ${STARTUP_GRACE_MS / 1000}s and was killed. ` +
-                        'This usually means it is stuck on a prompt headless mode has no way to answer. Run `pi` ' +
-                        `once manually in a real terminal in this project to check, then retry.${stderrTail ? `\nstderr: ${stderrTail.slice(-500)}` : ''}`
-                    : kind === '__aborted__'
-                      ? 'PiRpcAgentRunner: pi turn aborted by the caller; the pi process was killed'
-                      : `PiRpcAgentRunner: pi rpc process ended unexpectedly (${kind})` +
-                        (stderrTail ? `\nstderr: ${stderrTail.slice(-500)}` : ''),
-                );
-              }
+              while (!tracker.settled) {
+                const ev = await nextEvent();
+                disarmHang();
+                const kind = ev.type as string | undefined;
 
-              // A rejected prompt is pi's only answer to it — no session
-              // events follow, so waiting would sit on the silence watchdog.
-              if (kind === 'response' && ev.command === 'prompt' && ev.success === false) {
-                throw promptRejected(String(ev.error ?? ''), stderrTail, args.model);
-              }
+                const died = processDeath(ev);
+                if (died) throw died;
 
-              const parsed = parsePiEvent(ev as PiEvent);
-              if (!parsed) continue;
-              tracker.observe(parsed, false);
-              if (budget.observe(parsed)) send({ type: 'abort' });
-              if (parsed.assistantStart) textStream.messageStart();
-              if (parsed.textDelta) {
-                const inc = textStream.delta(parsed.textDelta.index, parsed.textDelta.delta);
-                if (inc) yield { type: 'assistant', session_id: sessionId, text: inc };
+                // A rejected prompt is pi's only answer to it — no session
+                // events follow, so waiting would sit on the silence watchdog.
+                if (kind === 'response' && ev.command === 'prompt' && ev.success === false) {
+                  throw promptRejected(String(ev.error ?? ''), stderrTail, args.model);
+                }
+
+                const parsed = parsePiEvent(ev as PiEvent);
+                if (!parsed) continue;
+                tracker.observe(parsed, false);
+                if (budget.observe(parsed)) send({ type: 'abort' });
+                if (parsed.assistantStart) textStream.messageStart();
+                if (parsed.textDelta) {
+                  const inc = textStream.delta(parsed.textDelta.index, parsed.textDelta.delta);
+                  if (inc) yield { type: 'assistant', session_id: sessionId, text: inc };
+                }
+                if (parsed.assistantEnd) {
+                  const inc = textStream.messageEnd(parsed.assistantText ?? '');
+                  if (streamPartials && inc)
+                    yield { type: 'assistant', session_id: sessionId, text: inc };
+                }
+                if (parsed.toolStart) {
+                  const t = parsed.toolStart;
+                  const m = tools.start(t.id, t.name, t.input, sessionId);
+                  if (m) yield m;
+                }
+                if (parsed.toolEnd) {
+                  const t = parsed.toolEnd;
+                  yield* tools.end(t.id, t.output, t.isError, sessionId);
+                }
+                if (parsed.agentEnd && Array.isArray(ev.messages)) {
+                  endMessages.push(...(ev.messages as EndMessage[]));
+                }
               }
-              if (parsed.assistantEnd) {
-                const inc = textStream.messageEnd(parsed.assistantText ?? '');
-                if (streamPartials && inc)
-                  yield { type: 'assistant', session_id: sessionId, text: inc };
-              }
-              if (parsed.toolStart) {
-                const t = parsed.toolStart;
-                const m = tools.start(t.id, t.name, t.input, sessionId);
-                if (m) yield m;
-              }
-              if (parsed.toolEnd) {
-                const t = parsed.toolEnd;
-                yield* tools.end(t.id, t.output, t.isError, sessionId);
-              }
-              if (parsed.agentEnd && Array.isArray(ev.messages)) {
-                endMessages.push(...(ev.messages as EndMessage[]));
-              }
+            } finally {
+              roundTimer?.clear();
+              roundTimer = undefined;
             }
 
             const assistantMessages = endMessages.filter((m) => m.role === 'assistant');
@@ -425,7 +469,8 @@ export class PiRpcAgentRunner implements AgentRunner {
     } finally {
       unsubscribeAbort();
       hangTimer?.clear();
-      silenceWatchdog.clear();
+      roundTimer?.clear();
+      silenceWatchdog?.clear();
       if (processExited) {
         // Confirmed dead — a pending SIGKILL escalation is no longer needed.
         if (killTimer) clearTimeout(killTimer);
@@ -436,26 +481,4 @@ export class PiRpcAgentRunner implements AgentRunner {
       }
     }
   }
-}
-
-/** The error for a `prompt` command pi answered with `success:false`: the
- *  missing-key error when it is pi's no-credential wording. */
-function promptRejected(error: string, stderrTail: string, model: string | undefined): Error {
-  return (
-    piAuthErrorFromText(error, model) ??
-    rpcFailure(`pi rejected the prompt: ${error || '(no error text)'}`, stderrTail)
-  );
-}
-
-/** The error for a prompt pi settled on with a failure (a final assistant
- *  error or a failed auto-retry); auth/quota failures are tagged fatal. */
-function rpcFailure(failure: string, stderrTail: string): Error {
-  const cls = classifyStderr(`${failure}\n${stderrTail}`);
-  const err = new Error(
-    cls.fatal
-      ? `PiRpcAgentRunner: FATAL provider error (${cls.label}) — not retrying. error: ${failure.slice(-500)}`
-      : `PiRpcAgentRunner: pi reported an error: ${failure.slice(-500)}`,
-  );
-  if (cls.fatal) (err as Error & { fatal?: boolean }).fatal = true;
-  return err;
 }

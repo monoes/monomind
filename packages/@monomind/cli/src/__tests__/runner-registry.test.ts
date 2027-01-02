@@ -83,6 +83,7 @@ describe('version handshake (§2)', () => {
         'org-sign-expect-hash',
         'org-sign-review-json',
         'agent-exec-attachments',
+        'agent-exec-attach-images',
         'org-decision-roles',
         'agent-current-models',
         'agent-exec-turn-cost',

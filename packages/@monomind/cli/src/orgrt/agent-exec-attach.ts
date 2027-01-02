@@ -11,13 +11,18 @@
  *    cannot be read), is listed by path in that text.
  *  - codex: images go to `codex exec --image` (AgentRunArgs.images, the
  *    turn's first exec only); other files are listed by path.
+ *  - pi, pi-rpc, opencode: valid images also go to AgentRunArgs.images and
+ *    from there into the first message as image parts when the model takes
+ *    images (runner-image-input.ts); all attached files (pictures included)
+ *    stay listed by path so vision models can locate them and text-only
+ *    models keep working.
  *  - every other runtime: an "Attached files:" block of absolute paths after
  *    the prompt; the agent opens them with its own file tools.
  * The type comes from the file's first bytes, never its extension. Without
  * `--attach` the message is the prompt string, exactly as before.
  */
 
-import { closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 export const ATTACH_MAX_FILES = 10;
@@ -29,6 +34,12 @@ const CLAUDE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 const CLAUDE_INLINE_MAX_BYTES = 20 * 1024 * 1024;
 
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+/** Runtimes whose runner sends AgentRunArgs.images itself. */
+const IMAGE_ARG_RUNTIMES = new Set(['codex', 'pi', 'pi-rpc', 'opencode']);
+/** Runtimes where pictures also stay in the "Attached files:" block so vision
+ *  models still know the file path and text-only models keep working. */
+const KEEP_IMAGE_PATHS_RUNTIMES = new Set(['pi', 'pi-rpc', 'opencode']);
+const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 /** Parse repeatable `--attach` into absolute paths, or a usage error: each
  *  must be an existing regular file of at most 20 MB, at most 10 files. */
@@ -69,16 +80,50 @@ export function sniffMediaType(head: Uint8Array): string | undefined {
   return undefined;
 }
 
-/** Whether the file is a PNG/JPEG/GIF/WebP image (unreadable: no). */
+/** Verify PNG signature and chunk framing (IHDR, at least one IDAT, IEND). */
+function isValidPng(d: Buffer): boolean {
+  if (d.length < 33 || !d.subarray(0, 8).equals(PNG_SIG)) return false;
+  let offset = 8;
+  let hasIdat = false;
+  while (offset + 12 <= d.length) {
+    const len = d.readUInt32BE(offset);
+    const type = d.toString('latin1', offset + 4, offset + 8);
+    if (!/^[A-Za-z]{4}$/.test(type)) return false;
+    const next = offset + 12 + len;
+    if (next > d.length) return false;
+    if (offset === 8 && (type !== 'IHDR' || len !== 13)) return false;
+    if (type === 'IDAT') hasIdat = true;
+    if (type === 'IEND') return len === 0 && hasIdat;
+    offset = next;
+  }
+  return false;
+}
+
+/** Whether `d` is a structurally valid PNG/JPEG/GIF/WebP with positive pixel
+ *  dimensions (rejects a bare magic header followed by junk bytes). */
+export function isValidImageBytes(d: Buffer): boolean {
+  const mime = sniffMediaType(d);
+  if (!mime || !IMAGE_TYPES.has(mime)) return false;
+  const size = imageSize(d);
+  if (!size || size.width <= 0 || size.height <= 0) return false;
+  if (mime === 'image/png') return isValidPng(d);
+  if (mime === 'image/gif') {
+    const hdr = d.toString('latin1', 0, 6);
+    return (hdr === 'GIF87a' || hdr === 'GIF89a') && d.length >= 14;
+  }
+  if (mime === 'image/webp') {
+    const riffSize = d.readUInt32LE(4);
+    return riffSize >= 12 && 8 + riffSize <= d.length + 1;
+  }
+  return true;
+}
+
+/** Whether the file is a valid PNG/JPEG/GIF/WebP image (unreadable/corrupt: no). */
 function isImageFile(path: string): boolean {
   try {
-    const fd = openSync(path, 'r');
-    try {
-      const head = Buffer.alloc(12);
-      return IMAGE_TYPES.has(sniffMediaType(head.subarray(0, readSync(fd, head, 0, 12, 0))) ?? '');
-    } finally {
-      closeSync(fd);
-    }
+    const st = statSync(path);
+    if (!st.isFile() || st.size > ATTACH_MAX_BYTES) return false;
+    return isValidImageBytes(readFileSync(path));
   } catch {
     return false;
   }
@@ -180,21 +225,21 @@ export function claudeContent(prompt: string, paths: string[]): Record<string, u
 
 /**
  * The turn's single-message prompt stream (the AgentRunArgs.prompt contract)
- * and, for codex, the images it passes natively.
+ * and, for IMAGE_ARG_RUNTIMES, the images the runner passes itself.
  */
 export function execPrompt(opts: { runtime: string; prompt: string; attachments?: string[] }): {
   stream: AsyncIterable<unknown>;
   images?: string[];
 } {
   const paths = opts.attachments ?? [];
-  const images = opts.runtime === 'codex' ? paths.filter(isImageFile) : [];
+  const images = IMAGE_ARG_RUNTIMES.has(opts.runtime) ? paths.filter(isImageFile) : [];
+  const listed = KEEP_IMAGE_PATHS_RUNTIMES.has(opts.runtime)
+    ? paths
+    : paths.filter((p) => !images.includes(p));
   const content =
     opts.runtime === 'claude' && paths.length > 0
       ? claudeContent(opts.prompt, paths)
-      : withFileList(
-          opts.prompt,
-          paths.filter((p) => !images.includes(p)),
-        );
+      : withFileList(opts.prompt, listed);
   const stream = (async function* () {
     yield {
       type: 'user',

@@ -323,7 +323,7 @@ describe('CodexAgentRunner: images ride on the first exec only', () => {
 });
 
 describe('other runtimes: "Attached files:" block', () => {
-  it.each(['crush', 'opencode', 'kimicode', 'pi'])(
+  it.each(['crush', 'aider', 'kimicode', 'cline'])(
     '%s gets absolute paths after the prompt',
     async (runtime) => {
       const { seen, content } = await exec({ runtime, attachments: [png, pdf] });

@@ -26,7 +26,7 @@
  * process-exit constraint of ADR-R001 is unchanged.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { isOffline } from './offline.mjs';
 import {
@@ -43,6 +43,10 @@ import { staleRuntime, staleRuntimeNotice } from './stale-runtimes.js';
 
 const NAME = '@huggingface/transformers';
 const RETRY_AFTER_FAILURE_MS = 60 * 60 * 1000;
+const TOKENIZER_CONFIG_FILE = 'tokenizer_config.json';
+const TOKENIZER_CACHE_MARKER = `.${TOKENIZER_CONFIG_FILE}.transformersjs_cache_version`;
+const TOKENIZER_CACHE_VERSION = '1';
+const MAX_CACHE_WALK_DEPTH = 3;
 
 export type Transformers = any;
 
@@ -133,6 +137,47 @@ function pointCacheAtModels(hf: Transformers, env: NodeJS.ProcessEnv): void {
   if (rel && rel !== '..' && !rel.startsWith(`..${sep}`)) hfEnv.cacheDir = modelCacheDir(env);
 }
 
+/**
+ * `@huggingface/transformers` 4.4.0 bumped `tokenizer_config.json` to cache
+ * version 1 and warns "Unable to refresh ..." on every offline or
+ * `local_files_only` load when the marker beside a 4.3.2-cached copy is
+ * absent. Seed version `1` beside existing cached `tokenizer_config.json`
+ * files without overwriting newer markers or failing on read-only caches.
+ */
+export function ensureTokenizerCacheMarkers(cacheDir: string | null | undefined): void {
+  if (!cacheDir) return;
+  const walk = (dir: string, depth: number): void => {
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    let hasConfig = false;
+    let hasMarker = false;
+    for (const entry of entries) {
+      if (entry.isFile()) {
+        if (entry.name === TOKENIZER_CONFIG_FILE) hasConfig = true;
+        else if (entry.name === TOKENIZER_CACHE_MARKER) hasMarker = true;
+      } else if (
+        entry.isDirectory() &&
+        depth < MAX_CACHE_WALK_DEPTH &&
+        !entry.name.startsWith('.')
+      ) {
+        walk(join(dir, entry.name), depth + 1);
+      }
+    }
+    if (hasConfig && !hasMarker) {
+      try {
+        writeFileSync(join(dir, TOKENIZER_CACHE_MARKER), TOKENIZER_CACHE_VERSION, { flag: 'wx' });
+      } catch {
+        // best effort: read-only cache (e.g. sandboxed org role) or concurrent race
+      }
+    }
+  };
+  walk(cacheDir, 0);
+}
+
 async function load(
   install: boolean,
   retry: boolean,
@@ -160,6 +205,7 @@ async function load(
     // A CommonJS entry imported by path exposes the API on the namespace or on `default`.
     const hf = typeof mod?.pipeline === 'function' ? mod : (mod?.default ?? mod);
     pointCacheAtModels(hf, env);
+    ensureTokenizerCacheMarkers(hf?.env?.cacheDir);
     return hf;
   } catch (err) {
     if (install && !autoInstallDisabled(env) && !transformersInstalled(ensure)) markFailed(env);

@@ -354,7 +354,7 @@ export async function runAgentExecOnce(
       stream = runner.run({
         tools,
         prompt: turn.stream,
-        ...(turn.images ? { images: turn.images } : {}), // rev 32: codex --image
+        ...(turn.images ? { images: turn.images } : {}), // rev 32: see AgentRunArgs.images
         systemPrompt,
         model,
         effort: opts.effort, // rev 16 (+ rev 19/20 runners): each runner maps or ignores it
