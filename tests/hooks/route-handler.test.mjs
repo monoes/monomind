@@ -871,19 +871,19 @@ describe('route-handler second-brain gate', () => {
     expect(otherSession).not.toContain('relevant excerpt');
   });
 
-  it('does not burn the download-embeddings notice while MONOMIND_HOOK_QUIET=1', async () => {
+  it('shows the setup notice once per session even under MONOMIND_HOOK_QUIET=1, and MONOMIND_SECOND_BRAIN=off silences it', async () => {
     writeControl(tmpDir, { url: 'http://127.0.0.1:4242', pid: process.pid });
     writeKnowledge(tmpDir, 'doc-metadata.jsonl');
     await provingDashboard(
       serve([hit('a', 0.95)], { method: 'keyword', fallbackReason: 'no-embedding-model' }),
     );
-    const submit = async () => {
+    const submit = async (sessionId) => {
       const lines = [];
       const spy = vi.spyOn(console, 'log').mockImplementation((...a) => lines.push(a.join(' ')));
       await loadRH().handle(
         makeHCtx({
           prompt: PROMPT,
-          hookInput: { session_id: 'sess-quiet-emb' },
+          hookInput: { session_id: sessionId },
           router: router(),
           _buildKnowledgeSearchFn: searchFn(),
         }),
@@ -892,20 +892,94 @@ describe('route-handler second-brain gate', () => {
       return lines.join('\n');
     };
     process.env.MONOMIND_HOOK_QUIET = '1';
-    expect(await submit()).not.toContain('[SECOND BRAIN]');
-    delete process.env.MONOMIND_HOOK_QUIET;
-    expect(await submit()).toContain('monomind download-embeddings');
-    expect(await submit()).not.toContain('download-embeddings');
+    const savedSb = process.env.MONOMIND_SECOND_BRAIN;
+    try {
+      // MONOMIND_SECOND_BRAIN=off silences the notice and does not burn its once-per-session slot.
+      process.env.MONOMIND_SECOND_BRAIN = 'off';
+      expect(await submit('sess-quiet-emb')).not.toContain('[SECOND BRAIN]');
+
+      delete process.env.MONOMIND_SECOND_BRAIN;
+      const first = await submit('sess-quiet-emb');
+      expect(first).toContain('monomind download-embeddings');
+      expect(first).not.toContain('relevant excerpt');
+      // Second prompt in the same session stays silent.
+      expect(await submit('sess-quiet-emb')).not.toContain('download-embeddings');
+    } finally {
+      if (savedSb === undefined) delete process.env.MONOMIND_SECOND_BRAIN;
+      else process.env.MONOMIND_SECOND_BRAIN = savedSb;
+    }
   });
 
-  it('injects nothing on keyword-fallback with no-semantic-matches without printing a download notice', async () => {
+  it('shows the setup notice once per session when no dashboard is running and documents exist, even under MONOMIND_HOOK_QUIET=1', async () => {
+    writeKnowledge(tmpDir, 'doc-metadata.jsonl');
+    const submit = async (sessionId) => {
+      const lines = [];
+      const spy = vi.spyOn(console, 'log').mockImplementation((...a) => lines.push(a.join(' ')));
+      await loadRH().handle(
+        makeHCtx({
+          prompt: PROMPT,
+          hookInput: { session_id: sessionId },
+          router: router(),
+          _buildKnowledgeSearchFn: searchFn(),
+        }),
+      );
+      spy.mockRestore();
+      return lines.join('\n');
+    };
+    process.env.MONOMIND_HOOK_QUIET = '1';
+    const savedSb = process.env.MONOMIND_SECOND_BRAIN;
+    try {
+      process.env.MONOMIND_SECOND_BRAIN = 'off';
+      expect(await submit('sess-no-dash')).not.toContain('[SECOND BRAIN]');
+
+      delete process.env.MONOMIND_SECOND_BRAIN;
+      const first = await submit('sess-no-dash');
+      expect(first).toContain('monomind ui');
+      expect(first).toContain('monomind download-embeddings');
+      expect(first).not.toContain('relevant excerpt');
+      expect(lastTelemetry(tmpDir)).toMatchObject({ skip_reason: 'unpaired', injected: false });
+
+      expect(await submit('sess-no-dash')).not.toContain('[SECOND BRAIN]');
+      expect(await submit('sess-no-dash-2')).toContain('monomind ui');
+    } finally {
+      if (savedSb === undefined) delete process.env.MONOMIND_SECOND_BRAIN;
+      else process.env.MONOMIND_SECOND_BRAIN = savedSb;
+    }
+  });
+
+  it('stays quiet when no dashboard is running and only chunks.jsonl exists (no ingested documents)', async () => {
+    writeKnowledge(tmpDir, 'chunks.jsonl');
+    process.env.MONOMIND_HOOK_QUIET = '1';
+    const lines = [];
+    vi.spyOn(console, 'log').mockImplementation((...a) => lines.push(a.join(' ')));
+    await loadRH().handle(
+      makeHCtx({
+        prompt: PROMPT,
+        hookInput: { session_id: 'sess-chunks-only' },
+        router: router(),
+        _buildKnowledgeSearchFn: searchFn(),
+      }),
+    );
+    expect(lines.join('\n')).not.toContain('[SECOND BRAIN]');
+  });
+
+  it('keeps injecting keyword-fallback hits when semantic search ran with no-semantic-matches (origin/main behaviour)', async () => {
     writeControl(tmpDir, { url: 'http://127.0.0.1:4242', pid: process.pid });
     writeKnowledge(tmpDir, 'doc-metadata.jsonl');
     await provingDashboard(
-      serve([hit('a', 0.95)], {
-        method: 'keyword-fallback',
-        fallbackReason: 'no-semantic-matches',
-      }),
+      serve(
+        [
+          {
+            ...hit('a', 0.95),
+            relevance: 0.95,
+            relevanceBy: 'coverage',
+          },
+        ],
+        {
+          method: 'keyword-fallback',
+          fallbackReason: 'no-semantic-matches',
+        },
+      ),
     );
     const lines = [];
     vi.spyOn(console, 'log').mockImplementation((...a) => lines.push(a.join(' ')));
@@ -918,12 +992,40 @@ describe('route-handler second-brain gate', () => {
       }),
     );
     const out = lines.join('\n');
-    expect(out).not.toContain('relevant excerpt');
+    expect(out).toContain('[SECOND BRAIN] 1 relevant excerpt(s)');
+    expect(out).toContain('nothing above the similarity threshold');
+    expect(out).toContain('excerpt a');
     expect(out).not.toContain('download-embeddings');
     expect(lastTelemetry(tmpDir)).toMatchObject({
+      injected: true,
+      hits: 1,
+      method: 'keyword',
+      corpus: 'second-brain',
+    });
+  });
+
+  it('keeps holdout output unchanged on an empty semantic result (non-quiet prints no match)', async () => {
+    writeControl(tmpDir, { url: 'http://127.0.0.1:4242', pid: process.pid });
+    writeKnowledge(tmpDir, 'doc-metadata.jsonl');
+    fs.writeFileSync(path.join(tmpDir, '.monomind', 'second-brain.json'), '{"holdout":1}');
+    await provingDashboard(serve([], { method: 'semantic' }));
+    const lines = [];
+    vi.spyOn(console, 'log').mockImplementation((...a) => lines.push(a.join(' ')));
+    await loadRH().handle(
+      makeHCtx({
+        prompt: PROMPT,
+        hookInput: { session_id: 'sess-holdout-empty' },
+        router: router(),
+        _buildKnowledgeSearchFn: searchFn(),
+      }),
+    );
+    const out = lines.join('\n');
+    expect(out).toContain('[SECOND BRAIN] no match for this prompt');
+    expect(lastTelemetry(tmpDir)).toMatchObject({
+      arm: 'off',
       injected: false,
       hits: 0,
-      skip_reason: 'no-semantic-matches',
+      skip_reason: 'empty',
     });
   });
 

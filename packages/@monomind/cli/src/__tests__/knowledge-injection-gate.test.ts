@@ -180,8 +180,7 @@ afterAll(() => {
  * only a regression bound here (doc/reports/knowledge-injection-floor-2026-12-09.md).
  */
 const BOUNDS: Record<Path, { right: number; nearMiss: number }> = {
-  // With keyword-fallback suppressed by default, 1 unembedded-only fake hit drops out.
-  semantic: { right: 1, nearMiss: 1 },
+  semantic: { right: 2, nearMiss: 1 },
   // The stand-in embedder's cosines stay under the fused floor: nothing is injected.
   fused: { right: 0, nearMiss: 0 },
   keyword: { right: 3, nearMiss: 1 },

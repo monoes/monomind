@@ -4,7 +4,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
-- The Second Brain per-prompt injection hook now injects nothing when semantic search cannot run (no embedding model, keyword-only server mode, or local `chunks.jsonl` fallback), prints once per session how to download the local embedding model (`monomind download-embeddings`), keeps `MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK=1` as an explicit opt-in to restore keyword injection, and leaves explicit memory and knowledge search commands unchanged.
+- The Second Brain per-prompt injection hook now injects nothing in true keyword mode (no embedding model, incompatible/failed embeddings, or no running dashboard for the local `chunks.jsonl` fallback), prints a once-per-session setup notice even under `MONOMIND_HOOK_QUIET=1` (also when ingested documents exist with no dashboard running; silenced by `MONOMIND_SECOND_BRAIN=off`), keeps `MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK=1` as an explicit opt-in to restore keyword injection, and leaves semantic-capable `keyword-fallback` hits, holdout output, and explicit search commands unchanged.
 
 - The paid A/B eval runner (`tests/eval/ab/run.mjs`) now refuses `--execute` for `mem-on` unless Second Brain delivery is semantic (printing the exact `node packages/@monomind/cli/bin/cli.js download-embeddings` command), marks failed, quota-limited, and budget-squeezed turns so they are excluded from results and retried on resume while still counting their spend, reserves each turn's cap on disk before spawn and settles after so interrupts cannot lose spend, and charges at least the run cap when a failed turn reports only partial usage.
 

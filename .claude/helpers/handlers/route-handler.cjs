@@ -199,8 +199,9 @@ async function _decidePick(CWD, prompt) {
 // ── Second Brain injection ──────────────────────────────────────────────────
 // The one advisory that is an exception to MONOMIND_HOOK_QUIET: the excerpts
 // are the content the user asked monomind to put in front of the model, not a
-// banner. Only the excerpt block is printed under QUIET (sbLog); the "no match"
-// and "skipped" notices are advisory and stay on advisoryLog.
+// banner. The excerpt block and the once-per-session setup notice (when
+// semantic injection cannot run) print under QUIET (sbLog); the per-prompt
+// "no match" and "already shown" advisories stay on advisoryLog.
 function sbLog(msg) {
   console.log(msg);
 }
@@ -396,8 +397,8 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
               sbServerAnswered = true;
               sbMethod = sbData && sbData.method === 'semantic' ? 'semantic' : 'keyword';
               sbCorpus = 'second-brain';
-              if (sbMethod !== 'semantic' && !sbAllowKeyword) {
-                // Inject nothing when the search could not run semantically unless
+              if (sbGate.isKeywordOnlySearch(sbData) && !sbAllowKeyword) {
+                // Inject nothing when semantic search could not run unless
                 // MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK=1 restores keyword mode.
                 sbHits = [];
                 sbSemanticNotice = sbGate.semanticUnavailableNotice(sbData);
@@ -450,6 +451,8 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
             sbHits = sbHits.map(function(h) { return Object.assign({}, h, { relevance: h.score, relevanceBy: 'coverage' }); });
             sbJudged = true;
           }
+        } else if (!sbServerAnswered && !sbAllowKeyword && sbGate.hasIngestedDocuments(sbKnowledgeDir)) {
+          sbSemanticNotice = sbGate.noDashboardNotice(sbSkip);
         }
         // Relevance floor: injecting weak matches pollutes every prompt's
         // context — configurable via .monomind/second-brain.json, default
@@ -560,13 +563,13 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
           }) + '\n', 'utf-8');
         } catch (_) { /* telemetry never blocks */ }
 
-        if (sbHeld || sbArm === 'off') {
+        if (sbHeld) {
           /* held out: nothing is printed, not even a notice */
         } else if (sbText) {
           sbLog(sbText);
         } else if (sbSemanticNotice) {
-          if (!_HOOK_QUIET && noticeOncePerSession(CWD, sbSession, sbSemanticNotice.key)) {
-            advisoryLog(sbSemanticNotice.message);
+          if (sbArm !== 'off' && noticeOncePerSession(CWD, sbSession, sbSemanticNotice.key)) {
+            sbLog(sbSemanticNotice.message);
           }
         } else {
           // Ran but found nothing: distinguishable from "never looked" — but

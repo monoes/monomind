@@ -38,8 +38,10 @@ pid and project directory.
 `MONOMIND_DASHBOARD_AUTOSTART=1`. `MONOMIND_DASHBOARD_AUTOSTART=0` turns it off again. Without an
 opt-in the **SessionStart hook** does nothing and prints nothing
 ([#423](https://github.com/monoes/monomind/issues/423): one resident server per project piled up).
-The per-prompt Second Brain lookup uses a running dashboard's semantic search and falls back to
-keyword matching when none is running.
+The per-prompt Second Brain hook injects excerpts only when a running dashboard can search
+semantically (with the embedding model on disk); otherwise it injects nothing and prints a
+once-per-session setup notice, unless `MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK=1` is set to opt
+into keyword fallback.
 
 - [`.claude/helpers/control-start.cjs → main`](.claude/helpers/control-start.cjs#main) — "Called from SessionStart hook — exits
   immediately after spawning." When opted in, it checks for an already-running, non-stale server

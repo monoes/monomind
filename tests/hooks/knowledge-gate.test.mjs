@@ -130,6 +130,72 @@ describe('keywordFallback', () => {
   });
 });
 
+describe('semanticUnavailableNotice, noDashboardNotice, and hasIngestedDocuments', () => {
+  it('returns a setup notice only when semantic search could not run', () => {
+    expect(gate.semanticUnavailableNotice({ method: 'semantic' })).toBeNull();
+    expect(
+      gate.semanticUnavailableNotice({
+        method: 'keyword-fallback',
+        fallbackReason: 'no-semantic-matches',
+      }),
+    ).toBeNull();
+    expect(
+      gate.semanticUnavailableNotice({ method: 'keyword', fallbackReason: 'no-embedding-model' }),
+    ).toMatchObject({ key: 'sb-no-embeddings', skipReason: 'no-embedding-model' });
+    expect(gate.semanticUnavailableNotice({ method: 'keyword' })).toMatchObject({
+      key: 'sb-no-embeddings',
+      skipReason: 'no-embedding-model',
+    });
+    expect(
+      gate.semanticUnavailableNotice({
+        method: 'keyword-fallback',
+        fallbackReason: 'other-model-vectors',
+      }),
+    ).toMatchObject({ key: 'sb-other-model-vectors', skipReason: 'other-model-vectors' });
+    expect(
+      gate.semanticUnavailableNotice({
+        method: 'keyword-fallback',
+        fallbackReason: 'embedding-failed',
+      }),
+    ).toMatchObject({ key: 'sb-embedding-failed', skipReason: 'embedding-failed' });
+  });
+
+  it('returns a no-dashboard setup notice only for missing/unreachable dashboard skip reasons', () => {
+    for (const reason of ['unpaired', 'dead-pid', 'unreachable', 'unverified']) {
+      const notice = gate.noDashboardNotice(reason);
+      expect(notice, reason).toMatchObject({ key: 'sb-no-dashboard' });
+      expect(notice.message, reason).toContain('monomind ui');
+      expect(notice.message, reason).toContain('monomind download-embeddings');
+    }
+    for (const reason of ['timeout', 'auth', 'http-500', 'not-loopback', null, undefined]) {
+      expect(gate.noDashboardNotice(reason), String(reason)).toBeNull();
+    }
+  });
+
+  it('detects live ingested documents in doc-metadata.jsonl', () => {
+    const kdir = path.join(cwd, '.monomind', 'knowledge');
+    fs.mkdirSync(kdir, { recursive: true });
+    expect(gate.hasIngestedDocuments(kdir)).toBe(false);
+
+    const meta = path.join(kdir, 'doc-metadata.jsonl');
+    fs.writeFileSync(meta, '\n');
+    expect(gate.hasIngestedDocuments(kdir)).toBe(false);
+
+    fs.writeFileSync(
+      meta,
+      `${JSON.stringify({ filePath: '/p/a.md', scope: 'shared', chunkCount: 2 })}\n`,
+    );
+    expect(gate.hasIngestedDocuments(kdir)).toBe(true);
+
+    // Removal tombstone supersedes the earlier entry.
+    fs.appendFileSync(
+      meta,
+      `${JSON.stringify({ filePath: '/p/a.md', scope: 'shared', chunkCount: -1 })}\n`,
+    );
+    expect(gate.hasIngestedDocuments(kdir)).toBe(false);
+  });
+});
+
 describe('unseen and remember', () => {
   const hits = (...keys) => keys.map((key) => ({ key }));
 

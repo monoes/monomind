@@ -174,6 +174,7 @@ describe('needsDashboard & seedTaskMemory (#900 items 2 & 3)', () => {
         'mem-on',
       );
       expect(defaultNoEmbOut).not.toContain('X-Retry-Epoch');
+      expect(defaultNoEmbOut).toContain('monomind download-embeddings');
 
       const onOut = runHook(
         'HTTP retries retry backoff policy delay header',
