@@ -4,6 +4,8 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+- The paid A/B eval runner (`tests/eval/ab/run.mjs`) now refuses `--execute` for `mem-on` unless Second Brain delivery is semantic (printing the exact `node packages/@monomind/cli/bin/cli.js download-embeddings` command), marks failed, quota-limited, and budget-squeezed turns so they are excluded from results and retried on resume while still counting their spend, reserves each turn's cap on disk before spawn and settles after so interrupts cannot lose spend, and charges at least the run cap when a failed turn reports only partial usage.
+
 - Commits and pull requests are no longer signed by an AI: `monomind init` and `init upgrade` turn Claude Code's attribution off unless your settings already choose one, org roles start with it off, and the shipped agents carry no "Generated with" line.
 
 - Org `org_learn`, `kgPromote`, and `org memory promote`/`rollback` are restricted to the coordinator role (or the operator CLI), while `org_remember` stays available to every role and `org_recall`, `org memory search`, and org-scoped `memory_kg_search` display each authoring role's declared capabilities beside its name (including `access: full, git: push` when `policy.access` is `full`).

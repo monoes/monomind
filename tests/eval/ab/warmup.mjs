@@ -1,8 +1,13 @@
 // Starts a stdio MCP server the way a client would (initialize, tools/list, one tool call).
 // The A/B runner uses it before the first paid turn: it fills the npx cache, builds the
 // server's native dependencies and proves a graph call works with the version init pinned.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { createIsolatedHome } from './env.mjs';
+import { checkMcpPin, mcpPin } from './lib.mjs';
 
 /**
  * `ok` needs, when `call` ({name, arguments, expect}) is given, a non-error answer that
@@ -77,4 +82,74 @@ export async function probeMcpServer({ command, args = [], env, cwd, call, timeo
     }
   }
   return out;
+}
+
+/** git-init a filled workspace, run the arm's setup under `setupEnv` and check the MCP pin. */
+export function setUpWorkspace(ws, arm, { cli, setupEnv }) {
+  const git = (...a) =>
+    execFileSync('git', ['-c', 'user.name=ab', '-c', 'user.email=ab@example.invalid', ...a], {
+      cwd: ws,
+      env: setupEnv,
+      stdio: 'ignore',
+    });
+  git('init', '-q');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'baseline');
+  for (const step of arm.setup)
+    execFileSync(process.execPath, [cli, ...step], {
+      cwd: ws,
+      env: setupEnv,
+      stdio: ['ignore', 'ignore', 'pipe'],
+      timeout: 300_000,
+    });
+  if (!arm.setup.some((s) => s[0] === 'init')) return null;
+  const pin = mcpPin(readFileSync(join(ws, '.mcp.json'), 'utf8'));
+  const problem = checkMcpPin(pin);
+  if (problem) throw new Error(problem);
+  return pin;
+}
+
+/** Start the configured MCP server twice in its own temp HOME, keeping its npm cache. */
+export async function warmUpMcp({ warmHomeRoot, armIds, allArms, cli, parentEnv, keep = false }) {
+  const inits = armIds.filter((a) => allArms[a].setup.some((s) => s[0] === 'init'));
+  const builds = inits.find((a) => allArms[a].setup.some((s) => s.join(' ') === 'monograph build'));
+  const id = builds ?? inits[0];
+  if (!id) return null;
+  const warmIso = createIsolatedHome(warmHomeRoot, parentEnv);
+  const ws = mkdtempSync(join(tmpdir(), 'mm-ab-warmup-'));
+  try {
+    const symbol = 'abWarmupProbeSymbol';
+    mkdirSync(join(ws, 'src'));
+    writeFileSync(join(ws, 'src/probe.mjs'), `export function ${symbol}() {\n  return 1;\n}\n`);
+    const pin = setUpWorkspace(ws, allArms[id], { cli, setupEnv: warmIso.env });
+    const server = JSON.parse(readFileSync(join(ws, '.mcp.json'), 'utf8')).mcpServers.monomind;
+    const call = builds && {
+      name: 'monograph_query',
+      arguments: { query: symbol },
+      expect: 'probe.mjs',
+    };
+    const probe = async () => {
+      const r = await probeMcpServer({
+        command: server.command,
+        args: server.args,
+        env: { ...warmIso.env, ...server.env },
+        cwd: ws,
+        call,
+      });
+      if (!r.ok) throw new Error(`MCP warm-up failed (monomind ${pin}): ${r.error}`);
+      return r;
+    };
+    const cold = await probe();
+    const warm = await probe();
+    return {
+      arm: id,
+      pin,
+      tools: warm.tools,
+      coldInitMs: cold.initMs,
+      warmInitMs: warm.initMs,
+      callText: warm.callText?.slice(0, 300) ?? null,
+    };
+  } finally {
+    if (!keep) rmSync(ws, { recursive: true, force: true });
+  }
 }

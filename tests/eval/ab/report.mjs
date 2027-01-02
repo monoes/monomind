@@ -10,6 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { isCompletedResult } from './lib.mjs';
 import { sliceId } from './real/slices.mjs';
 
 export function parseCliArgs(argv, abDir) {
@@ -120,16 +121,37 @@ export function loadResumeReport(outFile, { execute, runtime, model, reps, seed,
   }
 
   const doneByKey = new Map();
+  const priorByKey = new Map();
   let runSpendSum = 0;
   for (const r of prev.runs) {
-    if (r.status === 'done') doneByKey.set(runKey(r.task, r.arm, r.rep), r);
+    const key = runKey(r.task, r.arm, r.rep);
     const charged =
       typeof r.chargedUsd === 'number' && Number.isFinite(r.chargedUsd)
         ? r.chargedUsd
         : typeof r.costUsd === 'number' && Number.isFinite(r.costUsd)
           ? r.costUsd
           : 0;
-    runSpendSum += charged;
+    const priorCharged =
+      typeof r.priorChargedUsd === 'number' && Number.isFinite(r.priorChargedUsd)
+        ? r.priorChargedUsd
+        : 0;
+    runSpendSum += charged + priorCharged;
+    if (isCompletedResult(r)) {
+      doneByKey.set(key, r);
+    } else if (charged + priorCharged > 0 || (r.attempts ?? 0) > 0) {
+      const prevAttempts =
+        typeof r.attempts === 'number' && r.attempts > 0
+          ? r.attempts
+          : typeof r.priorAttempts === 'number' && r.priorAttempts > 0
+            ? r.priorAttempts
+            : charged > 0
+              ? 1
+              : 0;
+      priorByKey.set(key, {
+        priorChargedUsd: priorCharged + charged,
+        priorAttempts: prevAttempts,
+      });
+    }
   }
   const recordedSpent =
     typeof prev.spentUsd === 'number' && Number.isFinite(prev.spentUsd) ? prev.spentUsd : 0;
@@ -137,5 +159,6 @@ export function loadResumeReport(outFile, { execute, runtime, model, reps, seed,
     prev,
     priorSpentUsd: Math.max(recordedSpent, runSpendSum),
     doneByKey,
+    priorByKey,
   };
 }

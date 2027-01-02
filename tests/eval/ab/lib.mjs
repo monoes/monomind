@@ -2,7 +2,15 @@
 // cost estimate, the hard spend guard, `agent exec` arguments and NDJSON parsing,
 // diff counting and result summaries. No I/O, no spawning; unit-tested in
 // lib.test.ts, graph.test.ts, monolean.test.ts and runner-prep.test.ts.
+import { FAILED_RUN_STATUSES, isCompletedResult } from './outcome.mjs';
 import { summarizeInjectionUse, summarizeSecondBrain, totalRunTokens } from './stats.mjs';
+
+export {
+  classifyTurnOutcome,
+  FAILED_RUN_STATUSES,
+  isCompletedResult,
+  settleTurnCost,
+} from './outcome.mjs';
 
 /** Deterministic PRNG (mulberry32) so a seed fixes the run order. */
 function rng(seed) {
@@ -198,6 +206,25 @@ export class SpendGuard {
     this.spentUsd += chargedUsd;
     return { chargedUsd, costKnown: known };
   }
+  /** Reserve `capUsd` before spawning a turn so an interrupt cannot lose spend; settle after. */
+  reserve(capUsd) {
+    if (!(capUsd >= 0) || !Number.isFinite(capUsd))
+      throw new Error('capUsd must be a non-negative number');
+    const before = this.spentUsd;
+    this.spentUsd = before + capUsd;
+    let settled = false;
+    return {
+      reservedUsd: capUsd,
+      settle: (costUsd, floorUsd = 0) => {
+        if (settled) throw new Error('reservation already settled');
+        settled = true;
+        const known = typeof costUsd === 'number' && Number.isFinite(costUsd);
+        const chargedUsd = known ? costUsd : Math.max(capUsd, floorUsd);
+        this.spentUsd = before + chargedUsd;
+        return { chargedUsd, costKnown: known };
+      },
+    };
+  }
 }
 
 /** A graph tool that answered "ok" but did nothing (no index, no sqlite binary). */
@@ -338,7 +365,10 @@ export function summarizeRuns(runs) {
   const arms = {};
   for (const arm of new Set(runs.map((r) => r.arm))) {
     const all = runs.filter((r) => r.arm === arm);
-    const done = all.filter((r) => r.status === 'done');
+    const done = all.filter((r) => isCompletedResult(r));
+    const failed = all.filter(
+      (r) => FAILED_RUN_STATUSES.has(r.status) || (r.status === 'done' && !isCompletedResult(r)),
+    );
     const ok = done.filter((r) => r.success);
     const withTok = done.filter((r) => r.tokens);
     const tokens = withTok.map((r) => totalRunTokens(r.tokens));
@@ -347,7 +377,8 @@ export function summarizeRuns(runs) {
     arms[arm] = {
       runs: all.length,
       completed: done.length,
-      skipped: all.length - done.length,
+      failed: failed.length,
+      skipped: all.length - done.length - failed.length,
       success: { count: ok.length, ...wilson(ok.length, done.length) },
       tokensMean: mean(tokens),
       tokensMedian: median(tokens),

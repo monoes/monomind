@@ -48,28 +48,34 @@ import {
   resolveAuth,
 } from './env.mjs';
 import {
-  checkMcpPin,
+  classifyTurnOutcome,
   estimatePlan,
   execArgs,
   filterTasks,
-  mcpPin,
+  isCompletedResult,
   parseExecOutput,
   planRuns,
   runCostUsd,
   SpendGuard,
+  settleTurnCost,
   summarizeRuns,
 } from './lib.mjs';
 import {
+  assertSemanticDeliveryReady,
+  downloadEmbeddingsCmd,
   needsDashboard,
+  needsSemanticDelivery,
   readInjectionUse,
   readSecondBrainTelemetry,
+  SemanticDeliveryError,
   seedTaskMemory,
+  semanticRefusalMessage,
   startWorkspaceDashboard,
 } from './memory.mjs';
 import { fixtureDir, loadManifest, sliceDir, sliceId } from './real/slices.mjs';
 import { loadResumeReport, loadTasks, parseCliArgs, runKey, saveReportAtomic } from './report.mjs';
 import { pairedAnalysis } from './stats.mjs';
-import { probeMcpServer } from './warmup.mjs';
+import { setUpWorkspace, warmUpMcp } from './warmup.mjs';
 import { diffSince, monoleanPrompt, removeHarnessFiles, snapshotTree } from './workspace.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -140,8 +146,11 @@ export async function runAb(opts = {}) {
     systemPrompts: resume?.prev?.systemPrompts ?? {},
     warmup: resume?.prev?.warmup ?? null,
     runs: plan.map((r) => {
-      const prevDone = resume?.doneByKey.get(runKey(r.task.id, r.arm, r.rep));
-      return prevDone ?? { task: r.task.id, arm: r.arm, rep: r.rep, status: 'planned' };
+      const k = runKey(r.task.id, r.arm, r.rep);
+      const prevDone = resume?.doneByKey.get(k);
+      if (prevDone) return prevDone;
+      const prior = resume?.priorByKey?.get(k);
+      return { task: r.task.id, arm: r.arm, rep: r.rep, status: 'planned', ...(prior ?? {}) };
     }),
     summary: {},
     paired: null,
@@ -164,6 +173,22 @@ export async function runAb(opts = {}) {
       `slices: ${neededSlices.length} pinned, ${neededSlices.length - missingSlices.length} fetched` +
         (missingSlices.length ? ' (run `node tests/eval/ab/real/fetch.mjs` before --execute)' : ''),
     );
+
+  const remainingPlan = execute ? plan.filter((_, i) => !isCompletedResult(report.runs[i])) : plan;
+  const semCheck = await assertSemanticDeliveryReady({
+    armIds: [...new Set(remainingPlan.map((r) => r.arm))],
+    allArms,
+    tasks: [...new Set(remainingPlan.map((r) => r.task))],
+    parentEnv,
+    root: ROOT,
+    checkSemantic: opts.checkSemantic,
+  });
+  if (semCheck.needed && !semCheck.ok) {
+    if (execute) throw new SemanticDeliveryError(semanticRefusalMessage(semCheck));
+    log(
+      `embeddings: missing for ${semCheck.arms.join(', ')} (${semCheck.reason}); run \`${semCheck.cmd}\` before --execute`,
+    );
+  }
 
   if (!execute) {
     log(
@@ -207,84 +232,14 @@ export async function runAb(opts = {}) {
     report.systemPrompts[id] = { monolean: level, sha256, chars: text.length };
   }
 
-  /** git-init a filled workspace, run the arm's setup under `setupEnv` and check the MCP pin. */
-  function setUp(ws, arm, setupEnv) {
-    const git = (...a) =>
-      execFileSync('git', ['-c', 'user.name=ab', '-c', 'user.email=ab@example.invalid', ...a], {
-        cwd: ws,
-        env: setupEnv,
-        stdio: 'ignore',
-      });
-    git('init', '-q');
-    git('add', '-A');
-    git('commit', '-q', '-m', 'baseline');
-    for (const step of arm.setup)
-      execFileSync(process.execPath, [cli, ...step], {
-        cwd: ws,
-        env: setupEnv,
-        stdio: ['ignore', 'ignore', 'pipe'],
-        timeout: 300_000,
-      });
-    if (!arm.setup.some((s) => s[0] === 'init')) return null;
-    const pin = mcpPin(readFileSync(join(ws, '.mcp.json'), 'utf8'));
-    const problem = checkMcpPin(pin);
-    if (problem) throw new Error(problem);
-    return pin;
-  }
-
-  /** Start the configured MCP server twice in its own temp HOME, and keep its read-only npm cache. */
-  async function warmUp(warmHomeRoot) {
-    if (opts.skipWarmup) return null;
-    const inits = armIds.filter((a) => allArms[a].setup.some((s) => s[0] === 'init'));
-    const builds = inits.find((a) =>
-      allArms[a].setup.some((s) => s.join(' ') === 'monograph build'),
-    );
-    const id = builds ?? inits[0];
-    if (!id) return null;
-    const warmIso = createIsolatedHome(warmHomeRoot, parentEnv);
-    const ws = mkdtempSync(join(tmpdir(), 'mm-ab-warmup-'));
-    try {
-      const symbol = 'abWarmupProbeSymbol';
-      mkdirSync(join(ws, 'src'));
-      writeFileSync(join(ws, 'src/probe.mjs'), `export function ${symbol}() {\n  return 1;\n}\n`);
-      const pin = setUp(ws, allArms[id], warmIso.env);
-      const server = JSON.parse(readFileSync(join(ws, '.mcp.json'), 'utf8')).mcpServers.monomind;
-      const call = builds && {
-        name: 'monograph_query',
-        arguments: { query: symbol },
-        expect: 'probe.mjs',
-      };
-      const probe = async () => {
-        const r = await probeMcpServer({
-          command: server.command,
-          args: server.args,
-          env: { ...warmIso.env, ...server.env },
-          cwd: ws,
-          call,
-        });
-        if (!r.ok) throw new Error(`MCP warm-up failed (monomind ${pin}): ${r.error}`);
-        return r;
-      };
-      const cold = await probe();
-      const warm = await probe();
-      return {
-        arm: id,
-        pin,
-        tools: warm.tools,
-        coldInitMs: cold.initMs,
-        warmInitMs: warm.initMs,
-        callText: warm.callText?.slice(0, 300) ?? null,
-      };
-    } finally {
-      if (!keep) rmSync(ws, { recursive: true, force: true });
-    }
-  }
+  const startDashboard = opts.startDashboard ?? startWorkspaceDashboard;
 
   /** Execute one run inside its own isolated temp HOME, workspace, and clean checker HOME. */
-  async function runOnce(run, warmNpmCache) {
+  async function runOnce(run, warmNpmCache, idx) {
     const arm = allArms[run.arm];
     const estUsd = runCostUsd(arm.assume, price);
-    const cap = Math.min(guard.remainingUsd, effectiveRunCapUsd(estUsd, { model, runCapOverride }));
+    const fullCap = effectiveRunCapUsd(estUsd, { model, runCapOverride });
+    const cap = Math.min(guard.remainingUsd, fullCap);
     const maxTurns = effectiveMaxTurns(run.task.maxTurns, { model, maxTurnsOverride });
     const runRoot = mkdtempSync(join(tmpdir(), `mm-ab-${run.task.id}-`));
     const ws = join(runRoot, 'ws');
@@ -298,31 +253,63 @@ export async function runAb(opts = {}) {
     const setupEnv = iso.env;
     const turnEnv = { ...iso.env, ...auth.env };
     const runClaudeCfg = claudeConfigDir || createRunClaudeConfigDir(runRoot);
-    const rec = { task: run.task.id, arm: run.arm, rep: run.rep, maxTurns, capUsd: cap };
+    const prevSlot = report.runs[idx];
+    const priorChargedUsd = prevSlot?.priorChargedUsd ?? 0;
+    const attempts = (prevSlot?.priorAttempts ?? 0) + 1;
+    const rec = {
+      task: run.task.id,
+      arm: run.arm,
+      rep: run.rep,
+      maxTurns,
+      capUsd: cap,
+      fullCapUsd: fullCap,
+      budgetSqueezed: cap + 1e-9 < fullCap,
+      ...(priorChargedUsd > 0 ? { priorChargedUsd } : {}),
+      ...(attempts > 1 ? { attempts } : {}),
+    };
     let seeded = { cleanup: () => {} };
     let dash = null;
-    let agentSpawned = false;
-    let spendRecorded = false;
     try {
       cpSync(fixtureDir(run.task.fixture, HERE), ws, { recursive: true });
       const fixture = readdirSync(ws);
       const s0 = Date.now();
-      rec.mcpPin = setUp(ws, arm, setupEnv);
+      rec.mcpPin = setUpWorkspace(ws, arm, { cli, setupEnv });
       seeded = seedTaskMemory(ws, run.task, arm, { cli, env: setupEnv, abDir: HERE });
       if (needsDashboard(arm, run.task)) {
-        dash = await startWorkspaceDashboard(ws, {
+        dash = await startDashboard(ws, {
           root: ROOT,
           env: setupEnv,
           warmQuery: run.task.prompt.slice(0, 200),
         });
+        if (needsSemanticDelivery(arm, run.task) && dash.warmMethod !== 'semantic') {
+          throw new SemanticDeliveryError(
+            semanticRefusalMessage({
+              arms: [run.arm],
+              reason: `dashboard warmed in "${dash.warmMethod}" mode instead of "semantic"${dash.fallbackReason ? ` (${dash.fallbackReason})` : ''}`,
+              cmd: downloadEmbeddingsCmd(parentEnv),
+            }),
+          );
+        }
         rec.dashboard = { port: dash.port, warmMethod: dash.warmMethod };
       }
       rec.setupMs = Date.now() - s0;
       const setupAdded = readdirSync(ws).filter((e) => !fixture.includes(e));
       const base = snapshotTree(ws);
 
+      // Reserve the full cap on disk BEFORE spawning so Ctrl-C/SIGKILL mid-turn cannot lose spend.
+      const reservation = guard.reserve(cap);
+      report.runs[idx] = {
+        ...rec,
+        status: 'running',
+        costUsd: null,
+        chargedUsd: cap,
+        costKnown: false,
+        startedAt: new Date().toISOString(),
+      };
+      report.spentUsd = guard.spentUsd;
+      save();
+
       const t0 = Date.now();
-      agentSpawned = true;
       const p = spawnSync(
         process.execPath,
         execArgs({
@@ -357,12 +344,25 @@ export async function runAb(opts = {}) {
       rec.toolSearchCalls = exec.toolSearchCalls;
       rec.monomindCalls = exec.monomindCalls;
       rec.mcpServers = exec.mcpServers;
-      // Unknown cost (timeout/crash/no usage) is charged the full run cap, never the smaller estimate.
-      const charged = guard.record(r?.cost_usd ?? exec.usageCostUsd, cap);
-      spendRecorded = true;
+
+      const outcome = classifyTurnOutcome({
+        exec,
+        exitStatus: p.status,
+        signal: p.signal,
+        spawnError: p.error,
+        cap,
+        fullCap,
+      });
+      const { knownCostUsd, floorUsd } = settleTurnCost({
+        exec,
+        signal: p.signal,
+        spawnError: p.error,
+      });
+      const charged = reservation.settle(knownCostUsd, floorUsd);
       rec.costUsd = charged.costKnown ? charged.chargedUsd : null;
       rec.chargedUsd = charged.chargedUsd;
       rec.costKnown = charged.costKnown;
+      rec.budgetSqueezed = outcome.budgetSqueezed;
       rec.diff = diffSince(ws, base);
 
       // Capture second-brain telemetry and context/use.ts use rate BEFORE cleanup.
@@ -374,21 +374,25 @@ export async function runAb(opts = {}) {
         dash = null;
       }
 
-      removeHarnessFiles(ws, { fixture, setupAdded });
-      cpSync(resolve(HERE, run.task.check.overlay), ws, { recursive: true });
-      // Model-written code runs in a clean allowlisted env with its own throwaway HOME.
-      const checker = createCheckerEnv(join(runRoot, 'check-home'), parentEnv);
-      const c = spawnSync(run.task.check.command[0], run.task.check.command.slice(1), {
-        cwd: ws,
-        env: checker.env,
-        encoding: 'utf8',
-        timeout: (run.task.check.timeoutS ?? 60) * 1000,
-      });
-      rec.checkExit = c.status;
-      rec.success = c.status === 0;
-      rec.status = 'done';
+      if (outcome.turnFailed) {
+        rec.status = outcome.status;
+        rec.reason = outcome.reason;
+      } else {
+        removeHarnessFiles(ws, { fixture, setupAdded });
+        cpSync(resolve(HERE, run.task.check.overlay), ws, { recursive: true });
+        // Model-written code runs in a clean allowlisted env with its own throwaway HOME.
+        const checker = createCheckerEnv(join(runRoot, 'check-home'), parentEnv);
+        const c = spawnSync(run.task.check.command[0], run.task.check.command.slice(1), {
+          cwd: ws,
+          env: checker.env,
+          encoding: 'utf8',
+          timeout: (run.task.check.timeoutS ?? 60) * 1000,
+        });
+        rec.checkExit = c.status;
+        rec.success = c.status === 0;
+        rec.status = 'done';
+      }
     } finally {
-      if (agentSpawned && !spendRecorded) guard.record(null, cap);
       if (dash) await dash.stop();
       seeded.cleanup();
       if (!keep) rmSync(runRoot, { recursive: true, force: true });
@@ -398,15 +402,15 @@ export async function runAb(opts = {}) {
 
   const warmHomeRoot = mkdtempSync(join(tmpdir(), 'mm-ab-warmhome-'));
   try {
-    if (!report.warmup) {
-      report.warmup = await warmUp(warmHomeRoot);
+    if (!report.warmup && !opts.skipWarmup) {
+      report.warmup = await warmUpMcp({ warmHomeRoot, armIds, allArms, cli, parentEnv, keep });
       if (report.warmup) log(`MCP warm-up: ${JSON.stringify(report.warmup)}`);
     }
     const warmNpmCache = join(warmHomeRoot, 'home', '.npm');
     save();
 
     for (let i = 0; i < plan.length; i++) {
-      if (report.runs[i]?.status === 'done') {
+      if (isCompletedResult(report.runs[i])) {
         const r = report.runs[i];
         log(`[${i + 1}/${plan.length}] ${r.task} ${r.arm}#${r.rep} resumed (already done)`);
         continue;
@@ -419,15 +423,18 @@ export async function runAb(opts = {}) {
         continue;
       }
       try {
-        report.runs[i] = await runOnce(run, warmNpmCache);
+        report.runs[i] = await runOnce(run, warmNpmCache, i);
       } catch (e) {
+        if (e instanceof SemanticDeliveryError) throw e;
+        const wasRunning = report.runs[i]?.status === 'running';
         report.runs[i] = {
           ...report.runs[i],
-          status: 'skipped',
+          status: wasRunning ? 'failed' : 'skipped',
           reason: 'harness-error',
           error: String(e.message ?? e),
         };
       }
+      if (report.runs[i].status === 'budget-squeezed') report.stoppedForBudget = true;
       report.spentUsd = guard.spentUsd;
       report.summary = summarizeRuns(report.runs);
       report.paired = pairedAnalysis(report.runs);
@@ -436,6 +443,7 @@ export async function runAb(opts = {}) {
       log(
         `[${i + 1}/${plan.length}] ${r.task} ${r.arm}#${r.rep} ${r.status}${r.success === undefined ? '' : r.success ? ' PASS' : ' FAIL'} spent $${guard.spentUsd.toFixed(2)}/${guard.maxUsd}`,
       );
+      if (r.reason === 'signal:SIGINT' || r.reason === 'signal:SIGTERM') break;
     }
     report.spentUsd = guard.spentUsd;
     report.summary = summarizeRuns(report.runs);
