@@ -59,7 +59,7 @@ import { summariesPhase } from './phases/summaries.js';
 import { surprisesPhase } from './phases/surprises.js';
 import { testsEdgesPhase } from './phases/tests-edges.js';
 import { toolsPhase } from './phases/tools.js';
-import { tsCompilerPhase } from './phases/ts-compiler.js';
+import { type TsCompilerPhaseOutput, tsCompilerPhase } from './phases/ts-compiler.js';
 import { wildcardSynthesisPhase } from './phases/wildcard-phase.js';
 import { optimizeAfterBuild, trackNodeChanges } from './post-build-optimize.js';
 import { PipelineRunner } from './runner.js';
@@ -266,8 +266,8 @@ async function buildAsyncLocked(
   // kept the same way: an explicit value wins and is stored, an unstated one inherits
   // the stored setting.
   fullOptions.includeToolAssets = options.includeToolAssets ?? readToolAssets(db) ?? false;
-  fullOptions.compilerResolution =
-    options.compilerResolution ?? readCompilerResolution(db) ?? false;
+  const storedCompiler = readCompilerResolution(db) ?? false;
+  fullOptions.compilerResolution = options.compilerResolution ?? storedCompiler;
   options.onProgress?.({ phase: 'scope', message: `Index scope: ${activeScope}` });
 
   // The whole build is one SQL transaction: it starts by emptying the graph, and
@@ -401,15 +401,19 @@ async function buildAsyncLocked(
     db.prepare("INSERT OR REPLACE INTO index_meta VALUES ('indexed_at', ?)").run(
       new Date().toISOString(),
     );
+    const tsOut = outputs.get('ts-compiler') as TsCompilerPhaseOutput | undefined;
+    const compilerCompleted = Boolean(fullOptions.compilerResolution && tsOut?.report?.available);
+    const persistedCompiler =
+      options.compilerResolution === false ? false : compilerCompleted || storedCompiler;
     writeIndexScope(db, activeScope);
     writeToolAssets(db, fullOptions.includeToolAssets);
-    writeCompilerResolution(db, fullOptions.compilerResolution ?? false);
-    writeBuildInputs(db, inputs);
+    writeCompilerResolution(db, persistedCompiler);
+    writeBuildInputs(db, { ...inputs, compilerResolution: compilerCompleted });
     writeManifest(db, {
       startedAt: buildStartedAt,
       scope: activeScope,
       toolAssets: fullOptions.includeToolAssets,
-      compilerResolution: fullOptions.compilerResolution ?? false,
+      compilerResolution: compilerCompleted,
       commit: hash ?? null,
       summarized:
         (outputs.get('summaries') as { summarized?: number } | undefined)?.summarized ?? 0,
