@@ -375,10 +375,6 @@ const BASE_OPTIONS = {
     borderWidthSelected: 3,
     chosen: true,
   },
-  rendering: {
-    hideEdgesOnDrag: true,
-    hideNodesOnDrag: false,
-  },
 };
 
 let network = new vis.Network(container, { nodes: nodesDS, edges: edgesDS }, BASE_OPTIONS);

@@ -53,6 +53,8 @@ describe('toHtml (self-contained vis-network graph export)', () => {
     expect(html).toContain('id="panel"');
     expect(html).toContain('ALL_NODES');
     expect(html).toContain('ALL_EDGES');
+    // Edges stay visible while dragging, and no option vis-network rejects.
+    expect(html).not.toMatch(/\brendering\s*:|hide(Edges|Nodes)OnDrag/);
   });
 
   it('escapes < as \\u003c in embedded JSON so </script> cannot break out', () => {

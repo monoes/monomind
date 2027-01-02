@@ -71,9 +71,9 @@
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.12",
     "better-sqlite3": "^13.2.0",
-    "tsx": "^4.23.16",
+    "tsx": "^4.23.17",
     "typescript": "^7.1.2",
-    "vite": "^8.4.5",
+    "vite": "^8.4.6",
     "vitest": "^5.1.2",
     "yaml": "2.9.1"
   },

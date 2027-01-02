@@ -86,13 +86,25 @@ describe('USE-17: dashboard and Monograph HTML have no external CDN assets', () 
     expect(body).toContain('GSAP 3.');
   });
 
-  it('uses inlined Sigma.js + Graphology and escapes < as \\u003c in fallback Monograph HTML', () => {
+  it('uses inlined Sigma.js + Graphology and escapes < as \\u003c in fallback Monograph HTML', async () => {
     const src = readFileSync(join(UI_DIR, 'routes-monograph-html.mjs'), 'utf-8');
     expect(src).toContain('\\u003c');
     expect(src).toContain('new graphology.Graph()');
     expect(src).toContain('new Sigma(');
     expect(src).toContain('sigma.min.js');
     expect(src).toContain('graphology.umd.min.js');
+
+    const { loadUiVendorScript } = await import('../ui/vendor-assets.mjs');
+    const graphologyJs = loadUiVendorScript('graphology.umd.min.js');
+    const sigmaJs = loadUiVendorScript('sigma.min.js');
+    expect(graphologyJs).toContain('graphology');
+    expect(sigmaJs).toContain('Sigma');
+
+    const { createRequire } = await import('node:module');
+    const { pkgRoot } = await import('../../../../../scripts/copy-vendor-assets.mjs');
+    const cliReq = createRequire(join(REPO_ROOT, 'packages/@monomind/cli/package.json'));
+    const graphologyRoot = pkgRoot(cliReq, 'graphology');
+    expect(statSync(join(graphologyRoot, 'dist/graphology.umd.min.js')).isFile()).toBe(true);
   });
 
   it('does not claim HTML visualization needs a CDN or that monograph_serve uses Sigma.js', async () => {
