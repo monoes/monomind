@@ -91,7 +91,7 @@
     "tree-sitter-swift": "^0.7.6",
     "tree-sitter-typescript": "^0.23.0",
     "typescript": "^7.1.2",
-    "vis-network": "10.3.18",
+    "vis-network": "10.3.19",
     "vitest": "^5.1.2"
   }
 }
