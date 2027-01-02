@@ -174,8 +174,8 @@ importers:
         specifier: 3.15.1
         version: 3.15.1
       sigma:
-        specifier: 2.4.0
-        version: 2.4.0(graphology-types@0.24.8)
+        specifier: 4.1.4
+        version: 4.1.4(graphology-types@0.24.8)
       tsx:
         specifier: ^4.23.17
         version: 4.23.18
@@ -362,8 +362,8 @@ importers:
         specifier: npm:graphology@0.25.4
         version: graphology@0.25.4(graphology-types@0.24.8)
       sigma:
-        specifier: 2.4.0
-        version: 2.4.0(graphology-types@0.24.8)
+        specifier: 4.1.4
+        version: 4.1.4(graphology-types@0.24.8)
       tree-sitter:
         specifier: ^0.25.1
         version: 0.25.1
@@ -405,7 +405,7 @@ importers:
         version: 0.24.0(tree-sitter@0.25.1)
       tree-sitter-swift:
         specifier: ^0.7.6
-        version: 0.7.8(tree-sitter@0.25.1)
+        version: 0.7.6(tree-sitter@0.25.1)
       tree-sitter-typescript:
         specifier: ^0.23.0
         version: 0.23.2(tree-sitter@0.25.1)
@@ -1934,8 +1934,8 @@ packages:
     resolution: {integrity: sha512-AC/7JofJvZGrrneWNaEnJeOLUx+JlGt7tNa0wZiRPT4MY1wmfKjt2+6O2p2uz2+skll8OZZmJMNqeke7kKbNgQ==}
     hasBin: true
 
-  jose@6.3.2:
-    resolution: {integrity: sha512-UvVSGOCrmuoy7cJSOD4tct89DSWIWemLHtw0A0JvnintS4Kt8WFfefj6zi6LAOMFZiavWQBrPhQRRMCqLIqzTQ==}
+  jose@6.3.1:
+    resolution: {integrity: sha512-mk93iX+xGxYGLrE4ClUZQ7ejfBIr6BO8ZZJ0/sFHlMAA1lJJRkVTN1eOOf+OWHvX6d0yEAixxyPOE7P6oZhOEg==}
 
   json-schema-to-ts@3.1.1:
     resolution: {integrity: sha512-+DWg8jCJG2TEnpy7kOm/7/AxaYoaRbjVB4LFZLySZlWn8exGs3A4OLJR966cVvU26N7X9TWxl+Jsw7dzAqKT6g==}
@@ -2357,8 +2357,8 @@ packages:
     resolution: {integrity: sha512-6x6dK6zJdpTzF4sQeNYxwtvBzf6Eg4GtlesS94HOvTudUeyK2WXAaIfmDgsyslYrRBeFIlsi54AYsFGUuhmvrQ==}
     engines: {node: '>= 0.4'}
 
-  sigma@2.4.0:
-    resolution: {integrity: sha512-spi4C+c3cjlhCklT+RvAxJJcarMmjRpF6RPNvBIBYDduALq8iSNm7FwSpijQNGtI+ryeZ2EfvyBNLp36OFaZiw==}
+  sigma@4.1.4:
+    resolution: {integrity: sha512-le9Fs7/RqnHW+zk8Oa8MY4RQiH7NLDxxgVFdEjo6fjuuZhHtW4f3CAybs1cU8kHI+8yZ0EcS1FCd7cPu2R8EdA==}
 
   signal-exit@3.0.7:
     resolution: {integrity: sha512-wnD2ZE+l+SPC/uoS0vXeE9L1+0wuaMqKlfz9AMUo38JsyLSBWSFcHR1Rri62LZc12vLr1gb3jl7iwQhgwpAbGQ==}
@@ -2520,8 +2520,8 @@ packages:
       tree-sitter:
         optional: true
 
-  tree-sitter-swift@0.7.8:
-    resolution: {integrity: sha512-u1NMb2QmRmJQzK35aNSfelvXL1oQStprmR4z5Hg1nxPmunfLtPqkjiQrKreY3aIUOmNECBVlryWSRqxWKCxeLA==}
+  tree-sitter-swift@0.7.6:
+    resolution: {integrity: sha512-WT0pOyLJkopMfrh0I7cea+of/GVLXN3apKWMPlyYEHt3M+6uaEcSu3X8RuU6DXDvr/tC+z+A30yP9tCIpmxr6w==}
     peerDependencies:
       tree-sitter: ^0.22.1 || ^0.25.0
     peerDependenciesMeta:
@@ -3247,7 +3247,7 @@ snapshots:
     dependencies:
       '@hono/node-server': 2.2.0(hono@4.13.28)
       ajv: 8.21.0
-      ajv-formats: 3.0.1(ajv@8.21.0)
+      ajv-formats: 3.0.1
       content-type: 1.0.5
       cors: 2.8.6
       cross-spawn: 7.1.2
@@ -3256,7 +3256,7 @@ snapshots:
       express: 5.3.0
       express-rate-limit: 8.7.6(express@5.3.0)
       hono: 4.13.28
-      jose: 6.3.2
+      jose: 6.3.1
       json-schema-typed: 8.0.2
       pkce-challenge: 5.0.2
       raw-body: 3.0.2
@@ -3532,8 +3532,8 @@ snapshots:
       zod: 4.6.7
     optional: true
 
-  ajv-formats@3.0.1(ajv@8.21.0):
-    optionalDependencies:
+  ajv-formats@3.0.1:
+    dependencies:
       ajv: 8.21.0
 
   ajv@8.21.0:
@@ -4022,7 +4022,7 @@ snapshots:
   jiti@2.7.0:
     optional: true
 
-  jose@6.3.2: {}
+  jose@6.3.1: {}
 
   json-schema-to-ts@3.1.1:
     dependencies:
@@ -4481,9 +4481,8 @@ snapshots:
       side-channel-map: 1.0.1
       side-channel-weakmap: 1.0.2
 
-  sigma@2.4.0(graphology-types@0.24.8):
+  sigma@4.1.4(graphology-types@0.24.8):
     dependencies:
-      '@yomguithereal/helpers': 1.1.1
       events: 3.3.0
       graphology-utils: 2.5.2(graphology-types@0.24.8)
     transitivePeerDependencies:
@@ -4624,7 +4623,7 @@ snapshots:
     optionalDependencies:
       tree-sitter: 0.25.1
 
-  tree-sitter-swift@0.7.8(tree-sitter@0.25.1):
+  tree-sitter-swift@0.7.6(tree-sitter@0.25.1):
     dependencies:
       node-addon-api: 8.7.0
       node-gyp-build: 4.8.4

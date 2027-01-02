@@ -74,7 +74,7 @@
     "@types/micromatch": "^4.0.10",
     "@types/node": "^26.6.12",
     "graphology-v025": "npm:graphology@0.25.4",
-    "sigma": "2.4.0",
+    "sigma": "4.1.4",
     "tree-sitter": "^0.25.1",
     "tree-sitter-c": "~0.24.1",
     "tree-sitter-c-sharp": "0.25.1",
