@@ -5,19 +5,55 @@
  * tests/setup/tmp-leak-guard.ts) counts whatever a file still leaves in TMPDIR after that.
  * monograph keeps its own copy of this file: its tsconfig cannot reach into another package.
  */
-import { mkdtempSync as makeTempDir, rmSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdtempSync as makeTempDir, readdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterAll } from 'vitest';
 
 const made: string[] = [];
+const REMOVE = { recursive: true, force: true, maxRetries: 10, retryDelay: 50 } as const;
 
-afterAll(() => {
+function makeWritable(target: string): void {
+  let st: ReturnType<typeof lstatSync>;
+  try {
+    st = lstatSync(target);
+  } catch {
+    return;
+  }
+  if (st.isSymbolicLink()) return;
+  if (st.isFile()) {
+    try {
+      chmodSync(target, st.mode | 0o600);
+    } catch {
+      /* gone or not ours */
+    }
+    return;
+  }
+  if (!st.isDirectory()) return;
+  try {
+    chmodSync(target, st.mode | 0o700);
+    for (const name of readdirSync(target)) makeWritable(join(target, name));
+  } catch {
+    /* gone or not ours */
+  }
+}
+
+export function cleanupTrackedDirs(): void {
   for (const dir of made.splice(0)) {
     try {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, REMOVE);
     } catch {
-      /* a directory the test made unreadable: the per-file TMPDIR removal retries it */
+      makeWritable(dir);
+      try {
+        rmSync(dir, REMOVE);
+      } catch {
+        /* a directory still held by another process: teardown retries it */
+      }
     }
   }
+}
+
+afterAll(() => {
+  cleanupTrackedDirs();
 });
 
 export function mkdtempSync(prefix: string): string {

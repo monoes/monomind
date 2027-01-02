@@ -5,7 +5,11 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-import { launchWithColdStartRetry } from '../cli/engine/engines/browser/drivers.mjs';
+import {
+  launchMonobrowseBrowser,
+  launchWithColdStartRetry,
+} from '../cli/engine/engines/browser/drivers.mjs';
+import { detectUrl } from '../cli/engine/engines/browser/detect-url.mjs';
 
 function fakeLauncher(outcomes) {
   const calls = [];
@@ -65,5 +69,52 @@ describe('launchWithColdStartRetry', () => {
     await assert.rejects(launchWithColdStartRetry(launch, { port: 0 }), /exited before the CDP endpoint/);
     assert.equal(calls.length, 1);
     assert.equal(fs.existsSync(calls[0].userDataDir), false);
+  });
+});
+
+describe('browser cleanup on mid-setup failure', () => {
+  it('launchMonobrowseBrowser closes the browser and removes userDataDir if connectToTarget fails', async () => {
+    const closed = [];
+    let createdProfile = '';
+    const fakeMb = {
+      launchBrowser: async ({ userDataDir }) => {
+        createdProfile = userDataDir;
+        return 45222;
+      },
+      connectToTarget: async () => {
+        throw new Error('target websocket failed');
+      },
+      closeBrowser: async (client, port) => {
+        closed.push({ client, port });
+      },
+    };
+
+    await assert.rejects(
+      launchMonobrowseBrowser({ monobrowse: fakeMb }),
+      /target websocket failed/,
+    );
+    assert.deepEqual(closed, [{ client: null, port: 45222 }]);
+    assert.equal(fs.existsSync(createdProfile), false, 'profile dir should be cleaned up on connect failure');
+  });
+
+  it('detectUrl closes the browser it launched if browser.newPage() throws', async () => {
+    let closed = 0;
+    const fakeBrowser = {
+      driverName: 'monobrowse',
+      newPage: async () => {
+        throw new Error('newPage boom');
+      },
+      close: async () => {
+        closed++;
+      },
+    };
+
+    await assert.rejects(
+      detectUrl('http://127.0.0.1:1/', {
+        launchBrowser: async () => fakeBrowser,
+      }),
+      /newPage boom/,
+    );
+    assert.equal(closed, 1, 'browser must be closed when newPage fails');
   });
 });

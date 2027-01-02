@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { mkdtempSync } from '../../../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 import { FAULT_CLASSES } from '../../pilot/fault-injection.js';
 import { pilotRow } from '../../pilot/report.js';
 
@@ -74,7 +75,7 @@ describe('variant v2 record', () => {
 
 describe('the pilot report keeps a v2 trial apart from the plain treatment', () => {
   it('reads the variant from the trial record and the n from an id with the variant suffix', async () => {
-    const { mkdirSync, mkdtempSync, writeFileSync } = await import('node:fs');
+    const { mkdirSync, writeFileSync } = await import('node:fs');
     const { tmpdir } = await import('node:os');
     const r = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'rep-v2-'));
     const name = 'smoke-parallel-sweep-3-phase2-p2t-v2';

@@ -33,8 +33,8 @@
  * Not run by the release workflow, whose runner has no deps cache.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { existsSync, readdirSync, readFileSync, statfsSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { changedPackages, previousTag, workspaceDeps } from './release-packages.mjs';
@@ -154,6 +154,44 @@ export function findProxyEnvProblem({ env = process.env } = {}) {
   return `NODE_USE_ENV_PROXY is set (${val}); it breaks test HTTP requests. Fix: unset NODE_USE_ENV_PROXY (or run build/test steps with \`env -u NODE_USE_ENV_PROXY\`).`;
 }
 
+/** Minimum absolute free space required on `/tmp` (2 GiB). */
+export const MIN_TMP_FREE_BYTES = 2 * 1024 ** 3;
+
+/** Available bytes for unprivileged users on the filesystem holding `dir`. */
+export function readAvailableBytes(dir) {
+  const st = statfsSync(dir);
+  return st.bavail * st.bsize;
+}
+
+/**
+ * Check that `path` has at least `minBytes` (default 2 GiB) of absolute free
+ * space. A percentage cap like `< 50%` fails on large disks that still have
+ * hundreds of GB free; release preflight only needs enough free room.
+ */
+export function findTmpFreeSpaceProblem({
+  availableBytes,
+  error,
+  path = '/tmp',
+  minBytes = MIN_TMP_FREE_BYTES,
+} = {}) {
+  const needGiB = (minBytes / 1024 ** 3).toFixed(2);
+  if (error) {
+    return `could not check free space on ${path} (${error}); release preflight requires at least ${needGiB} GiB free.`;
+  }
+  if (
+    typeof availableBytes !== 'number' ||
+    !Number.isFinite(availableBytes) ||
+    availableBytes < 0
+  ) {
+    return `could not determine free space on ${path}; release preflight requires at least ${needGiB} GiB free.`;
+  }
+  if (availableBytes < minBytes) {
+    const haveGiB = (availableBytes / 1024 ** 3).toFixed(2);
+    return `${path} has only ${haveGiB} GiB free; release preflight requires at least ${needGiB} GiB free.`;
+  }
+  return null;
+}
+
 function preflight() {
   const problems = [];
   const pnpmRes = spawnSync('pnpm', ['--version'], { cwd: repoRoot, encoding: 'utf8' });
@@ -168,6 +206,20 @@ function preflight() {
   const proxyProblem = findProxyEnvProblem();
   // Not fatal: the org's sandbox sets it; build/test steps run with `env -u NODE_USE_ENV_PROXY`.
   if (proxyProblem) console.warn(`⚠ ${proxyProblem}`);
+  const tmpTarget = process.platform === 'win32' ? tmpdir() : '/tmp';
+  let tmpAvail;
+  let tmpErr;
+  try {
+    tmpAvail = readAvailableBytes(tmpTarget);
+  } catch (err) {
+    tmpErr = err?.message || String(err);
+  }
+  const tmpProblem = findTmpFreeSpaceProblem({
+    availableBytes: tmpAvail,
+    error: tmpErr,
+    path: tmpTarget,
+  });
+  if (tmpProblem) problems.push(tmpProblem);
   const sdk = findClaudeSdkProblem({ pin: claudeSdkPin() });
   if (sdk) problems.push(sdk);
   const res = spawnSync(
@@ -184,8 +236,9 @@ function preflight() {
     for (const p of problems) console.error(`    ${p}`);
     process.exit(1);
   }
+  const tmpGiB = (tmpAvail / 1024 ** 3).toFixed(1);
   console.log(
-    `✓ release preflight ok — pnpm ${pnpmRes.stdout.trim()}, NODE_USE_ENV_PROXY checked, ${SDK}@${claudeSdkPin()} installed, tree generator runs`,
+    `✓ release preflight ok — pnpm ${pnpmRes.stdout.trim()}, NODE_USE_ENV_PROXY checked, ${tmpTarget} ${tmpGiB} GiB free, ${SDK}@${claudeSdkPin()} installed, tree generator runs`,
   );
 }
 

@@ -2,11 +2,12 @@
 // (real/slices.json). Nothing here fetches, spawns an agent or spends money; the behavioural
 // proof (check fails on the untouched slice, passes with the reference patch) is
 // `node tests/eval/ab/real/verify.mjs`, which needs the slices fetched.
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { mkdtempSync } from '../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 // @ts-expect-error plain .mjs helper without type declarations
 import { fixtureDir, sliceId, treeHash } from './real/slices.mjs';
 

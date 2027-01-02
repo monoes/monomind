@@ -13,6 +13,15 @@ function makeWritable(dir: string): void {
   } catch {
     return;
   }
+  if (st.isSymbolicLink()) return;
+  if (st.isFile()) {
+    try {
+      chmodSync(dir, st.mode | 0o200);
+    } catch {
+      /* gone or not ours */
+    }
+    return;
+  }
   if (!st.isDirectory()) return;
   try {
     chmodSync(dir, 0o700);

@@ -3,7 +3,7 @@
  * find node outside PATH, keeps the ones the user changed and says so, and
  * init records the node path in the operator's home, never in the project.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,22 +16,39 @@ import {
 } from '../src/init/settings-generator-hooks.js';
 import { DEFAULT_INIT_OPTIONS } from '../src/init/types.js';
 import { executeUpgrade } from '../src/init/upgrade.js';
+import { output } from '../src/output.js';
+import { mkdtempSync } from '../src/__tests__/tmp-track.js';
+
+vi.mock('../src/init/init-post-steps.js', () => ({
+  initKnowledgeGraph: vi.fn(async () => {}),
+  runDoctorFix: vi.fn(async () => {}),
+}));
+
+output.setVerbosity('quiet');
 
 const fixture = join(dirname(fileURLToPath(import.meta.url)), 'fixtures/settings');
 
 let home: string;
 let dir: string;
 let savedHome: string | undefined;
+let savedUserProfile: string | undefined;
 
 const root = mkdtempSync(join(tmpdir(), 'upgrade-node-'));
 beforeEach(() => {
   home = mkdtempSync(join(root, 'home-'));
   dir = mkdtempSync(join(root, 'proj-'));
   savedHome = process.env.HOME;
+  savedUserProfile = process.env.USERPROFILE;
   process.env.HOME = home;
+  if (process.platform === 'win32') process.env.USERPROFILE = home;
 });
 afterEach(() => {
-  process.env.HOME = savedHome;
+  if (savedHome === undefined) delete process.env.HOME;
+  else process.env.HOME = savedHome;
+  if (process.platform === 'win32') {
+    if (savedUserProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = savedUserProfile;
+  }
 });
 
 const settingsPath = () => join(dir, '.claude', 'settings.json');
@@ -59,7 +76,15 @@ describe('init records the node path', () => {
   it('writes the running node to ~/.monomind/node-path, nothing in the project', async () => {
     const res = await initCommand.action!({
       args: [],
-      flags: { _: [] },
+      flags: {
+        _: [],
+        minimal: true,
+        'no-graph': true,
+        'no-memory': true,
+        'no-start-all': true,
+        'no-install': true,
+        'no-watch': true,
+      },
       cwd: dir,
       interactive: false,
     });
@@ -266,15 +291,18 @@ describe('init upgrade and older commands', () => {
       ...(await load<typeof import('../src/init/settings-generator-hooks.js')>()),
       KG_DISTILL_GUARD: 'case "$MONOMIND_KG_NUDGE" in 1|true) ;; *) exit 0;; esac;',
     }));
-    const later = await import('../src/init/upgrade.js');
-    vi.doUnmock('../src/init/settings-generator-hooks.js');
-    const guard =
-      'case "$MONOMIND_KG_NUDGE" in 0|false|off|no) exit 0;; esac; ' +
-      '[ -z "$MONOMIND_ORG_ROLE$MONOMIND_ORG_NAME$MONOMIND_SDK_AGENT$MONOMIND_AGENT_EXEC" ] || exit 0;';
-    const stop = `sh -c '${guard} ${RESOLVE} exec node "$p/.claude/helpers/hook-handler.cjs" kg-distill'`;
-    write(settingsPath(), JSON.stringify({ hooks: { Stop: [{ hooks: [hook(stop)] }] } }));
-    await later.executeUpgrade(dir);
-    expect(commands()[0]).toContain('.monomind/node-path');
+    try {
+      const later = await import('../src/init/upgrade.js');
+      const guard =
+        'case "$MONOMIND_KG_NUDGE" in 0|false|off|no) exit 0;; esac; ' +
+        '[ -z "$MONOMIND_ORG_ROLE$MONOMIND_ORG_NAME$MONOMIND_SDK_AGENT$MONOMIND_AGENT_EXEC" ] || exit 0;';
+      const stop = `sh -c '${guard} ${RESOLVE} exec node "$p/.claude/helpers/hook-handler.cjs" kg-distill'`;
+      write(settingsPath(), JSON.stringify({ hooks: { Stop: [{ hooks: [hook(stop)] }] } }));
+      await later.executeUpgrade(dir);
+      expect(commands()[0]).toContain('.monomind/node-path');
+    } finally {
+      vi.doUnmock('../src/init/settings-generator-hooks.js');
+    }
   });
 });
 

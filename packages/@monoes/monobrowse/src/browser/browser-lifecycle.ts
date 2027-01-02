@@ -117,23 +117,36 @@ export async function closeBrowser(client: CdpClient | null, port: number): Prom
   if (!gracefullyClosed) {
     try {
       process.kill(pid, 0);
-      process.kill(pid, 'SIGKILL');
+      forceKillProcess(pid);
     } catch {
       /* already exited, or never was — nothing to do */
     }
   } else if (!(await waitForProcessExit(pid))) {
     // Browser.close was acknowledged — wait for the process to actually go
     // away, then force-kill as a safety net in case it hung.
-    try {
-      process.kill(pid, 'SIGKILL');
-    } catch {
-      /* raced us to exit — expected */
-    }
+    forceKillProcess(pid);
   }
 
   // Waits (bounded) for the killed process to be gone before deleting.
   if (profileDir) await removeOwnedProfileDir(profileDir, { pid });
   removeOrgBrowserLeaseForPort(port);
+}
+
+/** Force-kill a launched browser and, on POSIX, its detached process group so
+ *  renderer/GPU/crashpad helpers cannot survive the main process dying. */
+function forceKillProcess(pid: number): void {
+  try {
+    process.kill(pid, 'SIGKILL');
+  } catch {
+    /* already exited */
+  }
+  if (process.platform !== 'win32') {
+    try {
+      process.kill(-pid, 'SIGKILL');
+    } catch {
+      /* process group already gone or not a group leader */
+    }
+  }
 }
 
 /** Poll until `pid` is gone or PROCESS_EXIT_TIMEOUT_MS elapses. Returns

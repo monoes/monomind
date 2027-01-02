@@ -200,8 +200,39 @@ async function launchWithColdStartRetry(launch, config) {
   }
 }
 
+const activeLaunchedBrowsers = new Set();
+let exitCleanupRegistered = false;
+
+function killActiveDetectionBrowsers() {
+  for (const entry of activeLaunchedBrowsers) {
+    const pid = entry.mb?.getLaunchedPid?.(entry.port);
+    if (typeof pid === 'number' && pid > 1) {
+      if (process.platform !== 'win32') {
+        try {
+          process.kill(-pid, 'SIGKILL');
+        } catch {
+          /* already gone or not a group leader */
+        }
+      }
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch {
+        /* already gone */
+      }
+    }
+    removeProfileDir(entry.userDataDir);
+  }
+  activeLaunchedBrowsers.clear();
+}
+
+function registerExitCleanup() {
+  if (exitCleanupRegistered) return;
+  exitCleanupRegistered = true;
+  process.once('exit', killActiveDetectionBrowsers);
+}
+
 async function launchMonobrowseBrowser(options = {}) {
-  const mb = await import('@monoes/monobrowse');
+  const mb = options.monobrowse || await import('@monoes/monobrowse');
   const headless = options.headless ?? true;
   const launchArgs = options.launchArgs || (process.env.CI ? ['--no-sandbox', '--disable-setuid-sandbox'] : []);
 
@@ -239,9 +270,24 @@ async function launchMonobrowseBrowser(options = {}) {
     mb.launchBrowser,
     { port, headless, args: launchArgs, launchTimeoutMs },
   );
+  const activeEntry = { port: launchedPort, userDataDir, mb };
+  activeLaunchedBrowsers.add(activeEntry);
+  registerExitCleanup();
+
   // Control connection (to the initial about:blank tab) — used for lifecycle
-  // commands; detection pages get their own dedicated connections.
-  const control = await mb.connectToTarget(launchedPort);
+  // commands; detection pages get their own dedicated connections. If
+  // connecting fails, close the detached browser immediately so it cannot leak.
+  let control;
+  try {
+    control = await mb.connectToTarget(launchedPort);
+  } catch (error) {
+    activeLaunchedBrowsers.delete(activeEntry);
+    if (typeof mb.closeBrowser === 'function') {
+      await mb.closeBrowser(null, launchedPort).catch(() => {});
+    }
+    removeProfileDir(userDataDir);
+    throw error;
+  }
 
   async function openPage() {
     const target = await mb.fetchNewTarget(launchedPort, 'about:blank');
@@ -276,6 +322,7 @@ async function launchMonobrowseBrowser(options = {}) {
         // expose close() as complete until that CDP listener is gone.
         await waitForCdpPortRelease(launchedPort);
       } finally {
+        activeLaunchedBrowsers.delete(activeEntry);
         control.client.close();
         // Best effort, twice: Chrome is still flushing profile data when the
         // port comes back, so an immediate delete gets a few files recreated

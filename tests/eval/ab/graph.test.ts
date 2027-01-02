@@ -1,11 +1,12 @@
 // #723 fair graph measurement: per-arm env on the agent turn, the MCP pin check, the MCP
 // server warm-up (against a fake offline server) and what the report records about graph
 // tool use. Nothing here spawns an agent, reaches the network or spends money.
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { mkdtempSync } from '../../../packages/@monomind/cli/src/__tests__/tmp-track.js';
 // @ts-expect-error plain .mjs helper without type declarations
 import { checkMcpPin, execArgs, mcpPin, parseExecOutput, summarizeRuns } from './lib.mjs';
 // @ts-expect-error plain .mjs helper without type declarations

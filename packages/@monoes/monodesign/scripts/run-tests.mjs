@@ -16,23 +16,115 @@
  * coverage while providing none, and it is exactly what let monodesign look
  * like it passed on Windows during the CI probe.
  *
- * The quoting is fixed in package.json (double quotes survive both cmd.exe and
- * POSIX shells). This wrapper is the guard that stops it silently regressing,
- * on any platform and for any reason — a renamed directory, a changed layout,
- * a bad glob.
+ * Also scopes the test run to a throwaway TMPDIR and sweeps any detached
+ * headless Chrome/Edge process launched with a `--user-data-dir=` under it on
+ * exit or signal, so a test failure, timeout, or interrupt cannot leak test
+ * browsers or profile directories.
  */
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, sep } from 'node:path';
 
 const PATTERNS = ['tests/*.test.*', 'tests/lib/*.test.*'];
 
 // Callers pass through extra node:test flags, e.g. --test-skip-pattern.
 const passthrough = process.argv.slice(2);
 
+const runTmpDir = mkdtempSync(join(tmpdir(), 'md-'));
+let cleaned = false;
+
+function sweepRunBrowsers(dir) {
+  if (process.platform === 'win32') return;
+  const roots = new Set([dir]);
+  try {
+    roots.add(realpathSync(dir));
+  } catch {
+    /* dir may already be gone */
+  }
+  const prefixes = [...roots].flatMap((r) => [
+    `--user-data-dir=${r}${sep}`,
+    `--user-data-dir=${r}`,
+  ]);
+
+  let psOut = '';
+  try {
+    psOut = execFileSync('ps', ['-Aww', '-o', 'pid=,args='], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+  } catch {
+    return;
+  }
+
+  for (const line of psOut.split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const sp = trimmed.search(/\s/);
+    if (sp < 1) continue;
+    const pid = Number.parseInt(trimmed.slice(0, sp), 10);
+    if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid) continue;
+    const args = trimmed.slice(sp + 1);
+    const matched = prefixes.some((prefix) => {
+      const idx = args.indexOf(prefix);
+      if (idx === -1) return false;
+      const after = args[idx + prefix.length];
+      return (
+        prefix.endsWith(sep) ||
+        after === undefined ||
+        after === ' ' ||
+        after === '\t' ||
+        after === sep
+      );
+    });
+    if (!matched) continue;
+    try {
+      process.kill(-pid, 'SIGKILL');
+    } catch {
+      /* not a group leader or already gone */
+    }
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch {
+      /* already gone */
+    }
+  }
+}
+
+function cleanupRunTmp() {
+  if (cleaned) return;
+  cleaned = true;
+  sweepRunBrowsers(runTmpDir);
+  try {
+    rmSync(runTmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  } catch {
+    /* best-effort */
+  }
+}
+
+const childEnv = { ...process.env, TMPDIR: runTmpDir };
+if (process.platform === 'win32') {
+  childEnv.TMP = runTmpDir;
+  childEnv.TEMP = runTmpDir;
+}
+
 const child = spawn(
   process.execPath,
   ['--experimental-strip-types', '--test', ...passthrough, ...PATTERNS],
-  { stdio: ['inherit', 'pipe', 'inherit'] },
+  { stdio: ['inherit', 'pipe', 'inherit'], env: childEnv },
 );
+
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, () => {
+    try {
+      child.kill(sig);
+    } catch {
+      /* already dead */
+    }
+    cleanupRunTmp();
+    process.exit(sig === 'SIGINT' ? 130 : 143);
+  });
+}
 
 let stdout = '';
 child.stdout.on('data', (chunk) => {
@@ -41,6 +133,8 @@ child.stdout.on('data', (chunk) => {
 });
 
 child.on('close', (code, signal) => {
+  cleanupRunTmp();
+
   if (signal) {
     console.error(`\nTest runner terminated by signal ${signal}`);
     process.exit(1);

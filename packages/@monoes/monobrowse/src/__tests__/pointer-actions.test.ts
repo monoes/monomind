@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -30,9 +30,10 @@ describe.skipIf(!hasLocalChrome())('pointer and form action regressions', () => 
   let port = 0;
   let client: CdpClient | null = null;
   let sessionId = '';
+  let profileDir = '';
 
   beforeAll(async () => {
-    const profileDir = mkdtempSync(join(tmpdir(), 'monobrowse-ptr-'));
+    profileDir = mkdtempSync(join(tmpdir(), 'monobrowse-ptr-'));
     port = await launchBrowser({
       port: 0,
       headless: true,
@@ -45,10 +46,9 @@ describe.skipIf(!hasLocalChrome())('pointer and form action regressions', () => 
   }, 20_000);
 
   afterAll(async () => {
-    if (client) {
-      await closeBrowser(client, port).catch(() => undefined);
-      client.close();
-    }
+    if (port) await closeBrowser(client, port).catch(() => undefined);
+    client?.close();
+    if (profileDir) rmSync(profileDir, { recursive: true, force: true, maxRetries: 5 });
   });
 
   it('drags accurately both when endpoints fit together after scrolling and when they cannot fit at once', async () => {

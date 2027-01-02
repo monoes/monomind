@@ -1,9 +1,10 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { findChrome } from '../browser/browser.js';
+import { closeBrowser, findChrome } from '../browser/browser.js';
 import browseCommand, { disconnectSession, parseBatchCommandLine } from '../cli/commands.js';
+import { session } from '../cli/session.js';
 
 function hasLocalChrome(): boolean {
   try {
@@ -104,8 +105,12 @@ describe.skipIf(!hasLocalChrome())('batch subcommand flag passthrough', () => {
         ?.find((s) => s.name === 'close')
         ?.action?.({ args: [], flags: { _: [] }, cwd, interactive: false })
         .catch(() => undefined);
+      if (session.port) {
+        await closeBrowser(session.client, session.port).catch(() => undefined);
+      }
       disconnectSession();
       process.chdir(prevCwd);
+      rmSync(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   }, 20_000);
 });

@@ -101,8 +101,23 @@ export const openCommand: Command = {
 
     // Starts this session's own browser (and records it) unless --port named
     // one to attach to — see the session rule in session.ts.
-    session.port = await launchSessionBrowser(browser, { port, headless: !forceHeaded, name });
-    const conn = await browser.connectToTarget(session.port);
+    const launchedPort = await launchSessionBrowser(browser, {
+      port,
+      headless: !forceHeaded,
+      name,
+    });
+    session.port = launchedPort;
+    const launchedHere = browser.getLaunchedPid(launchedPort) !== undefined;
+    let conn: Awaited<ReturnType<typeof browser.connectToTarget>>;
+    try {
+      conn = await browser.connectToTarget(launchedPort);
+    } catch (err) {
+      if (launchedHere) {
+        await browser.closeBrowser(null, launchedPort).catch(() => {});
+        await browser.removeSessionRecord(launchedPort).catch(() => {});
+      }
+      throw err;
+    }
     session.client = conn.client;
     session.sessionId = conn.sessionId;
     session.targetId = conn.target.id;
@@ -277,7 +292,11 @@ export const closeCommand: Command = {
             );
           else output.printSuccess(`Closed browser on port ${persisted.port}`);
         } catch {
-          output.printInfo(`No browser answering on port ${persisted.port} — nothing to close`);
+          // connectToTarget failed (browser hung, zero tabs, or already exiting):
+          // fall back to PID-kill via closeBrowser(null, port) before dropping
+          // the session record so a wedged headless Chrome is never orphaned.
+          await browser.closeBrowser(null, persisted.port).catch(() => {});
+          output.printInfo(`No browser answering on port ${persisted.port} — cleaned up session`);
         }
       } else {
         output.printInfo(
