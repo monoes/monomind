@@ -72,7 +72,7 @@ export interface RateLimitHit {
  *  runners' own "missing API key: set X" (#532), and hermes's "No inference
  *  provider configured" / "no API keys or providers found". §3.4 `auth`. */
 const MISSING_KEY_RE =
-  /\bmissing api key\b|\bno api key (?:found|configured)\b|\bno inference provider configured\b|\bno api keys or providers found\b/i;
+  /\bmissing api key\b|\bno api key (?:found|configured)\b|\bno inference provider configured\b|\bno api keys or providers found\b|\bclaude subscription oauth tokens?\b/i;
 
 /** Runners put text they did not write themselves (a CLI's stdout, the
  *  model's final words) after this marker in an error message.

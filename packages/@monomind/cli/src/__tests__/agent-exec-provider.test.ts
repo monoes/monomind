@@ -11,6 +11,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runAgentExecOnce } from '../orgrt/agent-exec.js';
 import type { AgentExecOptions } from '../orgrt/agent-exec-options.js';
 import { configuredVercelVendors, resolveExecProvider } from '../orgrt/agent-exec-provider.js';
+import type { AgentRunner } from '../orgrt/agent-runner.js';
+import { AGENT_PROTOCOL_CAPABILITIES, versionJsonPayload } from '../protocol-capabilities.js';
 
 const baseOpts = (over: Partial<AgentExecOptions> = {}): AgentExecOptions => ({
   runtime: 'vercel',
@@ -143,5 +145,72 @@ describe('resolveExecProvider (#929)', () => {
     expect(vendors).toEqual(['custom-gw', 'openai']);
     expect(JSON.stringify(vendors)).not.toContain(keyA);
     expect(JSON.stringify(vendors)).not.toContain(keyB);
+  });
+
+  it('rejects CLAUDE_CODE_OAUTH_TOKEN and sk-ant-oat* subscription tokens in resolveExecProvider', () => {
+    const oauthEnv = 'CLAUDE_CODE_OAUTH_TOKEN';
+    const oauthTok = ['sk-ant-oat01', 'unit-sub-tok'].join('-');
+    const antEnv = 'ANTHROPIC_API_KEY';
+
+    const byEnvName = resolveExecProvider(
+      baseOpts({ vendor: 'anthropic', apiKeyEnv: oauthEnv, env: { [oauthEnv]: 'x' }, cwd: tmpDir }),
+    );
+    expect(byEnvName).toMatchObject({ error: { code: 'auth' } });
+
+    const byEnvVal = resolveExecProvider(
+      baseOpts({ vendor: 'anthropic', env: { [antEnv]: oauthTok }, cwd: tmpDir }),
+    );
+    expect(byEnvVal).toMatchObject({ error: { code: 'auth' } });
+
+    const keyField = 'apiKey';
+    writeFileSync(
+      join(tmpDir, 'monomind.config.json'),
+      JSON.stringify({ agents: { providers: [{ name: 'anthropic', [keyField]: oauthTok }] } }),
+    );
+    const byConfigured = resolveExecProvider(baseOpts({ provider: 'anthropic', cwd: tmpDir }));
+    expect(byConfigured).toMatchObject({ error: { code: 'auth' } });
+  });
+
+  it('configuredVercelVendors ignores sk-ant-oat* subscription OAuth tokens', () => {
+    const oauthTok = ['sk-ant-oat01', 'scan-sub-tok'].join('-');
+    const antEnv = 'ANTHROPIC_API_KEY';
+    const keyField = 'apiKey';
+    writeFileSync(
+      join(tmpDir, 'monomind.config.json'),
+      JSON.stringify({ agents: { providers: [{ name: 'my-ant', [keyField]: oauthTok }] } }),
+    );
+
+    const vendors = configuredVercelVendors({ [antEnv]: oauthTok }, tmpDir);
+    expect(vendors).toEqual([]);
+  });
+
+  it('preserves pinned Claude model IDs when a custom --base-url is set on vercel', async () => {
+    let seenModel: string | undefined;
+    const runner: AgentRunner = {
+      async *run(args) {
+        seenModel = args.model;
+        yield { type: 'assistant', text: 'ok' };
+        yield { type: 'result', subtype: 'success', input_tokens: 1, output_tokens: 1 };
+      },
+    };
+    const events: Record<string, unknown>[] = [];
+    const code = await runAgentExecOnce(
+      baseOpts({
+        vendor: 'anthropic',
+        baseUrl: 'http://127.0.0.1:9999/v1',
+        model: 'claude-sonnet-4-5',
+        cwd: tmpDir,
+        runnerOverride: runner,
+        emit: (ev) => events.push(ev),
+      }),
+    );
+    expect(code).toBe(0);
+    expect(seenModel).toBe('claude-sonnet-4-5');
+    expect(events.find((e) => e.type === 'start')).toMatchObject({ model: 'claude-sonnet-4-5' });
+  });
+
+  it('advertises agent-exec-direct-api in AGENT_PROTOCOL_CAPABILITIES', () => {
+    expect(AGENT_PROTOCOL_CAPABILITIES).toContain('agent-exec-direct-api');
+    expect(versionJsonPayload('0.0.0').capabilities).toContain('agent-exec-direct-api');
   });
 });

@@ -336,8 +336,14 @@ export async function runExec(
       model: ctx.flags.model ? String(ctx.flags.model) : undefined,
       vendor: ctx.flags.vendor ? String(ctx.flags.vendor) : undefined,
       provider: ctx.flags.provider ? String(ctx.flags.provider) : undefined,
-      baseUrl: ctx.flags['base-url'] ? String(ctx.flags['base-url']) : undefined,
-      apiKeyEnv: ctx.flags['api-key-env'] ? String(ctx.flags['api-key-env']) : undefined,
+      baseUrl:
+        (ctx.flags['base-url'] ?? ctx.flags.baseUrl)
+          ? String(ctx.flags['base-url'] ?? ctx.flags.baseUrl)
+          : undefined,
+      apiKeyEnv:
+        (ctx.flags['api-key-env'] ?? ctx.flags.apiKeyEnv)
+          ? String(ctx.flags['api-key-env'] ?? ctx.flags.apiKeyEnv)
+          : undefined,
       effort: effortFlag as OrgEffortLevel | undefined,
       cwd: ctx.flags.cwd ? resolve(String(ctx.flags.cwd)) : undefined,
       resume: ctx.flags.resume ? String(ctx.flags.resume) : undefined,

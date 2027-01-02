@@ -152,14 +152,29 @@ export async function runAgentExecOnce(
 
   // Single-message prompt stream; rev 32: `--attach` files shaped per runtime.
   const turn = execPrompt(opts);
-  // rev 34: a superseded `--model` runs on the newest of its family.
+  // rev 34: a superseded `--model` runs on the newest of its family, except
+  // on custom endpoints / third-party vercel providers which serve their own ids.
   const requestedModel = resolvedProvider.model;
+  const thirdPartyVercel =
+    opts.runtime === 'vercel' &&
+    resolvedProvider.vendor !== undefined &&
+    !['anthropic', 'openai', 'google'].includes(resolvedProvider.vendor);
   const model =
     requestedModel &&
     currentRunModel(requestedModel, {
       env: opts.env,
       settingSources: opts.settings,
       cwd: opts.cwd,
+      ...(resolvedProvider.providerConfig
+        ? {
+            provider: {
+              kind: (thirdPartyVercel ? 'base-url' : 'vercel-api-key') as
+                | 'base-url'
+                | 'vercel-api-key',
+              baseUrl: resolvedProvider.providerConfig.baseUrl,
+            },
+          }
+        : {}),
     });
 
   const usage = new UsageTracker(ctx.spentUsd);

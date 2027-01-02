@@ -4,6 +4,8 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+- Direct-API `agent exec --runtime vercel` and `agent serve` now advertise capability `agent-exec-direct-api` (protocol rev 40), support `--vendor`, `--provider`, `--base-url`, and `--api-key-env` (refusing Claude subscription OAuth tokens `CLAUDE_CODE_OAUTH_TOKEN` / `sk-ant-oat*`, preserving pinned model IDs on custom endpoints, skipping mesh/bridge/sandbox overhead on plain chat turns, reporting `result.first_delta_ms`, and pooling isolated provider clients in `agent serve`), and report `vercel` as usable with `configured_vendors` in `agent scan --json` (#929).
+
 - The paid A/B eval runner (`tests/eval/ab/run.mjs`) now refuses `--execute` for `mem-on` unless Second Brain delivery is semantic (printing the exact `node packages/@monomind/cli/bin/cli.js download-embeddings` command), marks failed, quota-limited, and budget-squeezed turns so they are excluded from results and retried on resume while still counting their spend, reserves each turn's cap on disk before spawn and settles after so interrupts cannot lose spend, and charges at least the run cap when a failed turn reports only partial usage.
 
 - Commits and pull requests are no longer signed by an AI: `monomind init` and `init upgrade` turn Claude Code's attribution off unless your settings already choose one, org roles start with it off, and the shipped agents carry no "Generated with" line.

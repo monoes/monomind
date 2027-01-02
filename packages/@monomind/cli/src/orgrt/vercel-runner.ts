@@ -34,6 +34,7 @@
  */
 import { resolve } from 'node:path';
 import { getExactModelPrice } from '../pricing/model-pricing.js';
+import { claudeSubscriptionOAuthError } from './agent-exec-provider.js';
 import type { AgentMessage, AgentRunArgs, AgentRunner } from './agent-runner.js';
 import { RUNNER_DATA_DIR_ENV } from './documents/runtime-isolation.js';
 import { toolInputSchema } from './tool-fence.js';
@@ -120,6 +121,8 @@ export class VercelAgentRunner implements AgentRunner {
         : process.env[envVarName]
       : undefined;
     const credential = (cfg?.apiKey || cfg?.authToken || rawEnvVal || '').trim() || undefined;
+    const oauthErr = claudeSubscriptionOAuthError(envVarName, credential);
+    if (oauthErr) throw new Error(`VercelAgentRunner: ${oauthErr}`);
     if (envVarName && !credential) {
       throw new Error(
         `VercelAgentRunner: missing API key for vendor "${vendor}": set ${envVarName} or run \`monomind providers configure -p ${vendor}\`.`,

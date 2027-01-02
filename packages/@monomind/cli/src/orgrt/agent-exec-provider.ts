@@ -28,6 +28,29 @@ export type ResolvedExecProvider =
       error: { code: ExecErrorCode; message: string };
     };
 
+const CLAUDE_OAUTH_ENV = 'CLAUDE_CODE_OAUTH_TOKEN';
+const CLAUDE_OAUTH_PREFIX_RE = /^sk-ant-oat/i;
+
+/** True when a credential carries Anthropic's Claude subscription OAuth prefix. */
+export function isClaudeSubscriptionOAuthToken(value: string | undefined): boolean {
+  return Boolean(value && CLAUDE_OAUTH_PREFIX_RE.test(value.trim()));
+}
+
+/** Error message when a direct-API call tries to reuse a Claude subscription
+ *  OAuth token (forbidden by Anthropic terms; #929 constraint). */
+export function claudeSubscriptionOAuthError(
+  envVarName?: string,
+  credential?: string,
+): string | undefined {
+  if (envVarName && envVarName.trim().toUpperCase() === CLAUDE_OAUTH_ENV) {
+    return `Claude subscription OAuth tokens (${CLAUDE_OAUTH_ENV}) cannot be used for direct API calls; use an API key (e.g. ANTHROPIC_API_KEY) or --runtime claude.`;
+  }
+  if (isClaudeSubscriptionOAuthToken(credential)) {
+    return 'Claude subscription OAuth tokens cannot be used for direct API calls; use an API key (e.g. ANTHROPIC_API_KEY) or --runtime claude.';
+  }
+  return undefined;
+}
+
 /**
  * Resolve `vendor`, `providerConfig` and fallback `model` for a `vercel`
  * agent-exec turn from explicit options, named providers (`monomind providers
@@ -86,8 +109,20 @@ export function resolveExecProvider(opts: AgentExecOptions): ResolvedExecProvide
         : undefined);
 
   const apiKeyEnv = opts.apiKeyEnv ?? baseCfg?.apiKeyEnv;
+  const effectiveEnvVar = apiKeyEnv ?? (vendor ? VERCEL_PROVIDERS[vendor]?.envVar : undefined);
+  const envVal = effectiveEnvVar
+    ? opts.env && effectiveEnvVar in opts.env
+      ? opts.env[effectiveEnvVar]
+      : process.env[effectiveEnvVar]
+    : undefined;
   const resolvedKey = baseCfg?.apiKey ?? named?.apiKey;
   const resolvedAuth = baseCfg?.authToken;
+  const oauthError =
+    claudeSubscriptionOAuthError(apiKeyEnv, resolvedKey) ??
+    claudeSubscriptionOAuthError(effectiveEnvVar, resolvedAuth ?? envVal);
+  if (oauthError) {
+    return { error: { code: 'auth', message: oauthError } };
+  }
   const model = opts.model ?? named?.model;
 
   const hasCfg = Boolean(baseCfg || vendor || baseUrl || apiKeyEnv || resolvedKey || resolvedAuth);
@@ -151,12 +186,13 @@ export function configuredVercelVendors(
 ): string[] {
   const names = new Set<string>();
   for (const [vendor, def] of Object.entries(VERCEL_PROVIDERS)) {
-    if (def.envVar && env[def.envVar]?.trim()) {
+    const val = def.envVar ? env[def.envVar]?.trim() : undefined;
+    if (val && !isClaudeSubscriptionOAuthToken(val)) {
       names.add(vendor);
     }
   }
   for (const entry of listConfiguredProviders(cwd)) {
-    if (!entry.apiKey?.trim()) continue;
+    if (!entry.apiKey?.trim() || isClaudeSubscriptionOAuthToken(entry.apiKey)) continue;
     const lower = entry.name.toLowerCase();
     names.add(VERCEL_PROVIDERS[lower] ? lower : entry.name);
   }
