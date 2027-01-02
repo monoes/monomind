@@ -8,7 +8,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TypeScriptLoader } from '../../src/compiler/load-typescript.js';
 import { buildAsync, buildIncrementalAsync } from '../../src/pipeline/orchestrator.js';
 import { godNodesPhase } from '../../src/pipeline/phases/god-nodes.js';
 import { suggestPhase } from '../../src/pipeline/phases/suggest.js';
@@ -16,6 +17,21 @@ import { surprisesPhase } from '../../src/pipeline/phases/surprises.js';
 import type { TsCompilerPhaseOutput } from '../../src/pipeline/phases/ts-compiler.js';
 import { closeDb, openDb } from '../../src/storage/db.js';
 import type { MonographEdge, MonographNode } from '../../src/types.js';
+
+const loadTypeScriptOverride = vi.hoisted(() => ({
+  fn: null as TypeScriptLoader | null,
+}));
+
+vi.mock('../../src/compiler/load-typescript.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/compiler/load-typescript.js')>();
+  return {
+    ...actual,
+    loadTypeScript: (repoPath: string) =>
+      loadTypeScriptOverride.fn
+        ? loadTypeScriptOverride.fn(repoPath)
+        : actual.loadTypeScript(repoPath),
+  };
+});
 
 const FILES: Record<string, string> = {
   'src/box.ts': `export class Box {
@@ -93,7 +109,10 @@ describe('Findings 3 & 4: compilerResolution persistence and pipeline phase orde
     );
   });
 
-  afterEach(() => rmSync(root, { recursive: true, force: true }));
+  afterEach(() => {
+    loadTypeScriptOverride.fn = null;
+    rmSync(root, { recursive: true, force: true });
+  });
 
   it('persists opt-in across plain builds, sync builds, and watcher incremental syncs, and disables on explicit false', async () => {
     // 1. Opt in
@@ -231,5 +250,74 @@ describe('Findings 3 & 4: compilerResolution persistence and pipeline phase orde
     const suggestOut = await suggestPhase.execute({} as never, deps);
     expect(suggestOut.questions.find((q) => q.type === 'ambiguous_edge')).toBeUndefined();
     expect(suggestOut.questions.find((q) => q.type === 'isolated_nodes')).toBeUndefined();
+  });
+
+  it('re-runs compiler pass when a prior build requested it but TypeScript was unavailable', async () => {
+    // 1. First build with compilerResolution: true while TypeScript is unavailable
+    loadTypeScriptOverride.fn = async () => ({
+      kind: 'unavailable',
+      reason: 'Optional `typescript` package not found.',
+    });
+    const r1 = await buildAsync(root, { codeOnly: true, compilerResolution: true, sync: true });
+    expect(r1.status).toBe('built');
+    expect(countCompilerEdges(root)).toBe(0);
+
+    // 2. A plain build without --compiler does not thrash when initial opt-in never succeeded
+    const rPlain = await buildAsync(root, { sync: true });
+    expect(rPlain.status).toBe('skipped');
+
+    // 3. TypeScript becomes available; next build with compilerResolution: true (no file changes)
+    //    must rebuild instead of reporting the index as fresh and add compiler edges
+    loadTypeScriptOverride.fn = null;
+    const r2 = await buildAsync(root, { codeOnly: true, compilerResolution: true, sync: true });
+    expect(r2.status).toBe('built');
+    const added = countCompilerEdges(root);
+    expect(added).toBeGreaterThan(0);
+
+    // 4. Now that the compiler pass succeeded, the next build skips as fresh
+    const r3 = await buildAsync(root, { codeOnly: true, compilerResolution: true, sync: true });
+    expect(r3.status).toBe('skipped');
+    expect(countCompilerEdges(root)).toBe(added);
+  });
+
+  it('re-runs compiler pass after a compiler failure without losing an existing opt-in', async () => {
+    // 1. Initial successful opt-in build
+    const r1 = await buildAsync(root, { codeOnly: true, compilerResolution: true, sync: true });
+    expect(r1.status).toBe('built');
+    const initial = countCompilerEdges(root);
+    expect(initial).toBeGreaterThan(0);
+
+    // 2. Edit a file; compiler pass fails transiently (e.g. native child killed)
+    const entryPath = join(root, 'src/entry.ts');
+    writeFileSync(entryPath, `${readFileSync(entryPath, 'utf8')}// transient failure\n`);
+    loadTypeScriptOverride.fn = async () => ({
+      kind: 'ts6',
+      version: '6.0.0',
+      ts: {
+        SyntaxKind: {},
+        SymbolFlags: { Alias: 1 },
+        ScriptTarget: { ES2022: 9 },
+        ModuleKind: { ESNext: 99 },
+        ModuleResolutionKind: { Bundler: 100 },
+        createProgram() {
+          throw new Error('native child killed');
+        },
+      },
+    });
+    const r2 = await buildAsync(root, { sync: true });
+    expect(r2.status).toBe('built');
+    expect(countCompilerEdges(root)).toBe(0);
+
+    // 3. Compiler recovers; next build (even a plain build relying on the persisted opt-in,
+    //    with no file changes) must NOT skip as fresh and must restore compiler edges
+    loadTypeScriptOverride.fn = null;
+    const r3 = await buildAsync(root, { sync: true });
+    expect(r3.status).toBe('built');
+    expect(countCompilerEdges(root)).toBe(initial);
+
+    // 4. Subsequent build with no changes is now fresh
+    const r4 = await buildAsync(root, { sync: true });
+    expect(r4.status).toBe('skipped');
+    expect(countCompilerEdges(root)).toBe(initial);
   });
 });

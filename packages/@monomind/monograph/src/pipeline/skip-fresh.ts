@@ -37,7 +37,7 @@ export interface BuildInputs {
   report: string;
   /** Stamp of the indexed files git does not list; empty when there are none. */
   hidden: string;
-  /** Whether the optional TypeScript compiler pass ran for this build (#891). */
+  /** Whether the optional TypeScript compiler pass completed for this build (#891). */
   compilerResolution?: boolean;
 }
 
@@ -134,6 +134,8 @@ function matchesRequest(
   const built = JSON.parse(raw) as BuildInputs;
   const storedCompiler = readCompilerResolution(db) ?? Boolean(built.compilerResolution);
   if (compilerResolution !== undefined && compilerResolution !== storedCompiler) return false;
+  const wantCompiler = compilerResolution ?? storedCompiler;
+  if (wantCompiler !== Boolean(built.compilerResolution)) return false;
   if (reportPath && (reportPath !== built.report || !existsSync(reportPath))) return false;
   return (
     options.maxFileSizeBytes === built.maxFileSizeBytes &&
