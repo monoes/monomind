@@ -16,8 +16,23 @@ import { fileURLToPath } from 'node:url';
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const target = process.argv[2];
 
-function pkgRoot(req, pkgName) {
-  return dirname(req.resolve(`${pkgName}/package.json`));
+export function pkgRoot(req, pkgName) {
+  try {
+    return dirname(req.resolve(`${pkgName}/package.json`));
+  } catch (err) {
+    if (err?.code !== 'ERR_PACKAGE_PATH_NOT_EXPORTED') throw err;
+    let dir = dirname(req.resolve(pkgName));
+    while (true) {
+      const candidate = join(dir, 'package.json');
+      if (existsSync(candidate)) {
+        const pkg = JSON.parse(readFileSync(candidate, 'utf8'));
+        if (typeof pkg.name === 'string' && pkg.name.length > 0) return dir;
+      }
+      const parent = dirname(dir);
+      if (parent === dir) throw err;
+      dir = parent;
+    }
+  }
 }
 
 function copyFile(src, dest) {
@@ -38,42 +53,44 @@ function writeGsapLicense(gsapDir, dest) {
   writeFileSync(dest, text, 'utf8');
 }
 
-if (target === 'monograph') {
-  const dir = join(REPO_ROOT, 'packages/@monomind/monograph');
-  const req = createRequire(join(dir, 'package.json'));
-  const out = join(dir, 'dist/vendor');
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (target === 'monograph') {
+    const dir = join(REPO_ROOT, 'packages/@monomind/monograph');
+    const req = createRequire(join(dir, 'package.json'));
+    const out = join(dir, 'dist/vendor');
 
-  const visDir = pkgRoot(req, 'vis-network');
-  copyFile(join(visDir, 'standalone/umd/vis-network.min.js'), join(out, 'vis-network.min.js'));
-  copyFile(join(visDir, 'LICENSE-APACHE-2.0'), join(out, 'vis-network.LICENSE-APACHE-2.0'));
-  copyFile(join(visDir, 'LICENSE-MIT'), join(out, 'vis-network.LICENSE-MIT'));
+    const visDir = pkgRoot(req, 'vis-network');
+    copyFile(join(visDir, 'standalone/umd/vis-network.min.js'), join(out, 'vis-network.min.js'));
+    copyFile(join(visDir, 'LICENSE-APACHE-2.0'), join(out, 'vis-network.LICENSE-APACHE-2.0'));
+    copyFile(join(visDir, 'LICENSE-MIT'), join(out, 'vis-network.LICENSE-MIT'));
 
-  const sigmaDir = pkgRoot(req, 'sigma');
-  copyFile(join(sigmaDir, 'build/sigma.min.js'), join(out, 'sigma.min.js'));
-  copyFile(join(sigmaDir, 'LICENSE.txt'), join(out, 'sigma.LICENSE.txt'));
+    const sigmaDir = pkgRoot(req, 'sigma');
+    copyFile(join(sigmaDir, 'build/sigma.min.js'), join(out, 'sigma.min.js'));
+    copyFile(join(sigmaDir, 'LICENSE.txt'), join(out, 'sigma.LICENSE.txt'));
 
-  const graphologyDir = pkgRoot(req, 'graphology-v025');
-  copyFile(join(graphologyDir, 'dist/graphology.umd.min.js'), join(out, 'graphology.umd.min.js'));
-  copyFile(join(graphologyDir, 'LICENSE.txt'), join(out, 'graphology.LICENSE.txt'));
+    const graphologyDir = pkgRoot(req, 'graphology-v025');
+    copyFile(join(graphologyDir, 'dist/graphology.umd.min.js'), join(out, 'graphology.umd.min.js'));
+    copyFile(join(graphologyDir, 'LICENSE.txt'), join(out, 'graphology.LICENSE.txt'));
 
-  copyFile(join(dir, 'src/web/ui/index.html'), join(dir, 'dist/src/web/ui/index.html'));
-} else if (target === 'cli') {
-  const dir = join(REPO_ROOT, 'packages/@monomind/cli');
-  const req = createRequire(join(dir, 'package.json'));
-  const out = join(dir, 'dist/src/ui/vendor');
+    copyFile(join(dir, 'src/web/ui/index.html'), join(dir, 'dist/src/web/ui/index.html'));
+  } else if (target === 'cli') {
+    const dir = join(REPO_ROOT, 'packages/@monomind/cli');
+    const req = createRequire(join(dir, 'package.json'));
+    const out = join(dir, 'dist/src/ui/vendor');
 
-  const gsapDir = pkgRoot(req, 'gsap');
-  copyFile(join(gsapDir, 'dist/gsap.min.js'), join(out, 'gsap.min.js'));
-  writeGsapLicense(gsapDir, join(out, 'gsap.LICENSE.txt'));
+    const gsapDir = pkgRoot(req, 'gsap');
+    copyFile(join(gsapDir, 'dist/gsap.min.js'), join(out, 'gsap.min.js'));
+    writeGsapLicense(gsapDir, join(out, 'gsap.LICENSE.txt'));
 
-  const sigmaDir = pkgRoot(req, 'sigma');
-  copyFile(join(sigmaDir, 'build/sigma.min.js'), join(out, 'sigma.min.js'));
-  copyFile(join(sigmaDir, 'LICENSE.txt'), join(out, 'sigma.LICENSE.txt'));
+    const sigmaDir = pkgRoot(req, 'sigma');
+    copyFile(join(sigmaDir, 'build/sigma.min.js'), join(out, 'sigma.min.js'));
+    copyFile(join(sigmaDir, 'LICENSE.txt'), join(out, 'sigma.LICENSE.txt'));
 
-  const graphologyDir = pkgRoot(req, 'graphology');
-  copyFile(join(graphologyDir, 'dist/graphology.umd.min.js'), join(out, 'graphology.umd.min.js'));
-  copyFile(join(graphologyDir, 'LICENSE.txt'), join(out, 'graphology.LICENSE.txt'));
-} else {
-  console.error('Usage: node scripts/copy-vendor-assets.mjs <monograph|cli>');
-  process.exit(1);
+    const graphologyDir = pkgRoot(req, 'graphology');
+    copyFile(join(graphologyDir, 'dist/graphology.umd.min.js'), join(out, 'graphology.umd.min.js'));
+    copyFile(join(graphologyDir, 'LICENSE.txt'), join(out, 'graphology.LICENSE.txt'));
+  } else {
+    console.error('Usage: node scripts/copy-vendor-assets.mjs <monograph|cli>');
+    process.exit(1);
+  }
 }

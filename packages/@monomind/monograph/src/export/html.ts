@@ -364,6 +364,8 @@ const BASE_OPTIONS = {
     keyboard: { enabled: true, bindToWindow: false },
     multiselect: true,
     zoomSpeed: 0.5,
+    hideEdgesOnDrag: true,
+    hideNodesOnDrag: false,
   },
   edges: {
     smooth: { enabled: true, type: 'dynamic', roundness: 0.3 },
@@ -374,10 +376,6 @@ const BASE_OPTIONS = {
     borderWidth: 1.5,
     borderWidthSelected: 3,
     chosen: true,
-  },
-  rendering: {
-    hideEdgesOnDrag: true,
-    hideNodesOnDrag: false,
   },
 };
 

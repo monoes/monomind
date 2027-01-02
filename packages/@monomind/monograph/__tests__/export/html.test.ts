@@ -53,6 +53,9 @@ describe('toHtml (self-contained vis-network graph export)', () => {
     expect(html).toContain('id="panel"');
     expect(html).toContain('ALL_NODES');
     expect(html).toContain('ALL_EDGES');
+    // vis-network expects hideEdgesOnDrag/hideNodesOnDrag under interaction, not an invalid rendering block
+    expect(html).not.toMatch(/\brendering\s*:/);
+    expect(html).toMatch(/interaction\s*:\s*\{[\s\S]*hideEdgesOnDrag\s*:\s*true/);
   });
 
   it('escapes < as \\u003c in embedded JSON so </script> cannot break out', () => {
