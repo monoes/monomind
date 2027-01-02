@@ -41,7 +41,11 @@ import {
   jsonSchemaToZodShape,
   type Terminal,
 } from './agent-exec-options.js';
-import { defaultedModel, resolveExecProvider } from './agent-exec-provider.js';
+import {
+  defaultedModel,
+  isThirdPartyVercelEndpoint,
+  resolveExecProvider,
+} from './agent-exec-provider.js';
 import { type AttemptContext, runWithRateLimitRetry } from './agent-exec-retry.js';
 import { createExecStatusHandler, runtimeStartupNotices } from './agent-exec-settings.js';
 import { mapStopReason } from './agent-exec-stop-reason.js';
@@ -152,14 +156,26 @@ export async function runAgentExecOnce(
 
   // Single-message prompt stream; rev 32: `--attach` files shaped per runtime.
   const turn = execPrompt(opts);
-  // rev 34: a superseded `--model` runs on the newest of its family.
+  // rev 34: a superseded `--model` runs on the newest of its family, except
+  // on custom endpoints / third-party vercel providers which serve their own ids.
   const requestedModel = resolvedProvider.model;
+  const thirdPartyVercel =
+    opts.runtime === 'vercel' &&
+    isThirdPartyVercelEndpoint(resolvedProvider.vendor, resolvedProvider.providerConfig?.baseUrl);
   const model =
     requestedModel &&
     currentRunModel(requestedModel, {
       env: opts.env,
       settingSources: opts.settings,
       cwd: opts.cwd,
+      ...(thirdPartyVercel
+        ? {
+            provider: {
+              kind: 'base-url' as const,
+              baseUrl: resolvedProvider.providerConfig?.baseUrl,
+            },
+          }
+        : {}),
     });
 
   const usage = new UsageTracker(ctx.spentUsd);

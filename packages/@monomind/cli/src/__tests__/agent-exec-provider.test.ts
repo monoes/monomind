@@ -8,9 +8,13 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { latestModel } from '../latest-models.js';
 import { runAgentExecOnce } from '../orgrt/agent-exec.js';
+import { execErrorCode } from '../orgrt/agent-exec-errors.js';
 import type { AgentExecOptions } from '../orgrt/agent-exec-options.js';
 import { configuredVercelVendors, resolveExecProvider } from '../orgrt/agent-exec-provider.js';
+import type { AgentRunner } from '../orgrt/agent-runner.js';
+import { AGENT_PROTOCOL_CAPABILITIES, versionJsonPayload } from '../protocol-capabilities.js';
 
 const baseOpts = (over: Partial<AgentExecOptions> = {}): AgentExecOptions => ({
   runtime: 'vercel',
@@ -143,5 +147,238 @@ describe('resolveExecProvider (#929)', () => {
     expect(vendors).toEqual(['custom-gw', 'openai']);
     expect(JSON.stringify(vendors)).not.toContain(keyA);
     expect(JSON.stringify(vendors)).not.toContain(keyB);
+  });
+
+  it('rejects CLAUDE_CODE_OAUTH_TOKEN and sk-ant-oat* only on Anthropic first-party endpoints when actually sent', () => {
+    const oauthEnv = 'CLAUDE_CODE_OAUTH_TOKEN';
+    const oauthTok = ['sk-ant-oat01', 'unit-sub-tok'].join('-');
+    const antEnv = 'ANTHROPIC_API_KEY';
+
+    const byEnvName = resolveExecProvider(
+      baseOpts({ vendor: 'anthropic', apiKeyEnv: oauthEnv, env: { [oauthEnv]: 'x' }, cwd: tmpDir }),
+    );
+    expect(byEnvName).toMatchObject({ error: { code: 'auth' } });
+
+    const byEnvVal = resolveExecProvider(
+      baseOpts({ vendor: 'anthropic', env: { [antEnv]: oauthTok }, cwd: tmpDir }),
+    );
+    expect(byEnvVal).toMatchObject({ error: { code: 'auth' } });
+
+    const byExplicitFirstParty = resolveExecProvider(
+      baseOpts({
+        vendor: 'anthropic',
+        baseUrl: 'https://api.anthropic.com/v1',
+        env: { [antEnv]: oauthTok },
+        cwd: tmpDir,
+      }),
+    );
+    expect(byExplicitFirstParty).toMatchObject({ error: { code: 'auth' } });
+
+    // Custom base URL / gateway keeps working with sk-ant-oat* and CLAUDE_CODE_OAUTH_TOKEN.
+    const byGatewayVal = resolveExecProvider(
+      baseOpts({
+        vendor: 'anthropic',
+        baseUrl: 'http://127.0.0.1:9999/v1',
+        env: { [antEnv]: oauthTok },
+        cwd: tmpDir,
+      }),
+    );
+    expect('error' in byGatewayVal).toBe(false);
+
+    const byGatewayEnvName = resolveExecProvider(
+      baseOpts({
+        vendor: 'anthropic',
+        baseUrl: 'http://127.0.0.1:9999/v1',
+        apiKeyEnv: oauthEnv,
+        env: { [oauthEnv]: oauthTok },
+        cwd: tmpDir,
+      }),
+    );
+    expect('error' in byGatewayEnvName).toBe(false);
+
+    const keyField = 'apiKey';
+    writeFileSync(
+      join(tmpDir, 'monomind.config.json'),
+      JSON.stringify({ agents: { providers: [{ name: 'anthropic', [keyField]: oauthTok }] } }),
+    );
+    const byConfigured = resolveExecProvider(baseOpts({ provider: 'anthropic', cwd: tmpDir }));
+    expect(byConfigured).toMatchObject({ error: { code: 'auth' } });
+  });
+
+  it('allows a configured API key even when ANTHROPIC_API_KEY holds an OAuth token (finding 1 & 2)', () => {
+    const oauthTok = ['sk-ant-oat01', 'ambient-sub-tok'].join('-');
+    const realKey = ['sk-ant-api03', 'real-configured-key'].join('-');
+    const antEnv = 'ANTHROPIC_API_KEY';
+    const keyField = 'apiKey';
+    writeFileSync(
+      join(tmpDir, 'monomind.config.json'),
+      JSON.stringify({ agents: { providers: [{ name: 'anthropic', [keyField]: realKey }] } }),
+    );
+
+    // Finding 1: --provider anthropic uses the configured key; ambient OAuth env is never sent.
+    const viaProvider = resolveExecProvider(
+      baseOpts({ provider: 'anthropic', env: { [antEnv]: oauthTok }, cwd: tmpDir }),
+    );
+    expect('error' in viaProvider).toBe(false);
+    if (!('error' in viaProvider)) {
+      expect(viaProvider.providerConfig?.apiKey).toBe(realKey);
+    }
+
+    // Even explicit --api-key-env CLAUDE_CODE_OAUTH_TOKEN does not block when configured key wins.
+    const viaProviderAndEnvFlag = resolveExecProvider(
+      baseOpts({
+        provider: 'anthropic',
+        apiKeyEnv: 'CLAUDE_CODE_OAUTH_TOKEN',
+        env: { CLAUDE_CODE_OAUTH_TOKEN: oauthTok },
+        cwd: tmpDir,
+      }),
+    );
+    expect('error' in viaProviderAndEnvFlag).toBe(false);
+    if (!('error' in viaProviderAndEnvFlag)) {
+      expect(viaProviderAndEnvFlag.providerConfig?.apiKey).toBe(realKey);
+    }
+
+    // Finding 2: scan lists anthropic and --vendor anthropic falls back to the configured key.
+    expect(configuredVercelVendors({ [antEnv]: oauthTok }, tmpDir)).toEqual(['anthropic']);
+    const viaVendor = resolveExecProvider(
+      baseOpts({ vendor: 'anthropic', env: { [antEnv]: oauthTok }, cwd: tmpDir }),
+    );
+    expect('error' in viaVendor).toBe(false);
+    if (!('error' in viaVendor)) {
+      expect(viaVendor.providerConfig?.apiKey).toBe(realKey);
+    }
+  });
+
+  it('configuredVercelVendors ignores Anthropic first-party OAuth tokens but keeps custom gateways', () => {
+    const oauthTok = ['sk-ant-oat01', 'scan-sub-tok'].join('-');
+    const antEnv = 'ANTHROPIC_API_KEY';
+    const keyField = 'apiKey';
+    writeFileSync(
+      join(tmpDir, 'monomind.config.json'),
+      JSON.stringify({
+        agents: {
+          providers: [
+            { name: 'anthropic', [keyField]: oauthTok },
+            { name: 'ant-first', baseUrl: 'https://api.anthropic.com/v1', [keyField]: oauthTok },
+            { name: 'my-gw', baseUrl: 'https://gw.example.com/v1', [keyField]: oauthTok },
+          ],
+        },
+      }),
+    );
+
+    const vendors = configuredVercelVendors({ [antEnv]: oauthTok }, tmpDir);
+    expect(vendors).toEqual(['my-gw']);
+    expect('error' in resolveExecProvider(baseOpts({ provider: 'my-gw', cwd: tmpDir }))).toBe(
+      false,
+    );
+    expect(resolveExecProvider(baseOpts({ provider: 'anthropic', cwd: tmpDir }))).toMatchObject({
+      error: { code: 'auth' },
+    });
+    expect(resolveExecProvider(baseOpts({ provider: 'ant-first', cwd: tmpDir }))).toMatchObject({
+      error: { code: 'auth' },
+    });
+  });
+
+  it('preserves pinned models on custom/third-party endpoints and upgrades retired pins on first-party URLs (finding 3)', async () => {
+    const runWith = async (over: Partial<AgentExecOptions>) => {
+      let seenModel: string | undefined;
+      const runner: AgentRunner = {
+        async *run(args) {
+          seenModel = args.model;
+          yield { type: 'assistant', text: 'ok' };
+          yield { type: 'result', subtype: 'success', input_tokens: 1, output_tokens: 1 };
+        },
+      };
+      const events: Record<string, unknown>[] = [];
+      const code = await runAgentExecOnce(
+        baseOpts({ cwd: tmpDir, runnerOverride: runner, emit: (ev) => events.push(ev), ...over }),
+      );
+      return { code, seenModel, start: events.find((e) => e.type === 'start') };
+    };
+
+    const latestHaiku = latestModel('claude', 'haiku');
+    const retiredHaiku = 'claude-3-5-haiku-20241022';
+
+    // Custom --base-url preserves pinned model IDs.
+    const custom = await runWith({
+      vendor: 'anthropic',
+      baseUrl: 'http://127.0.0.1:9999/v1',
+      model: 'claude-sonnet-4-5',
+    });
+    expect(custom.code).toBe(0);
+    expect(custom.seenModel).toBe('claude-sonnet-4-5');
+    expect(custom.start).toMatchObject({ model: 'claude-sonnet-4-5' });
+
+    // Third-party vendor preserves pinned model IDs.
+    const thirdParty = await runWith({ vendor: 'openrouter', model: retiredHaiku });
+    expect(thirdParty.code).toBe(0);
+    expect(thirdParty.seenModel).toBe(retiredHaiku);
+
+    // Explicit first-party Anthropic URL upgrades retired pins as on origin/main.
+    const antEnv = 'ANTHROPIC_API_KEY';
+    const explicitFirstParty = await runWith({
+      vendor: 'anthropic',
+      baseUrl: 'https://api.anthropic.com/v1',
+      model: retiredHaiku,
+      env: { [antEnv]: 'tok-first-party-ok', ANTHROPIC_BASE_URL: '' },
+    });
+    expect(explicitFirstParty.code).toBe(0);
+    expect(explicitFirstParty.seenModel).toBe(latestHaiku);
+    expect(explicitFirstParty.start).toMatchObject({
+      model: latestHaiku,
+      requested_model: retiredHaiku,
+    });
+
+    // Configured provider pointing at Anthropic's own URL also upgrades retired pins.
+    const keyField = 'apiKey';
+    writeFileSync(
+      join(tmpDir, 'monomind.config.json'),
+      JSON.stringify({
+        agents: {
+          providers: [
+            { name: 'anthropic', baseUrl: 'https://api.anthropic.com/v1', [keyField]: 'ok' },
+          ],
+        },
+      }),
+    );
+    const configuredFirstParty = await runWith({
+      provider: 'anthropic',
+      model: retiredHaiku,
+      env: { ANTHROPIC_BASE_URL: '' },
+    });
+    expect(configuredFirstParty.code).toBe(0);
+    expect(configuredFirstParty.seenModel).toBe(latestHaiku);
+  });
+
+  it('classifies VercelAgentRunner subscription OAuth refusal errors as auth (finding 4)', async () => {
+    const msg =
+      'VercelAgentRunner: Claude subscription OAuth tokens cannot be used for direct Anthropic API calls; use an API key (e.g. ANTHROPIC_API_KEY) or --runtime claude.';
+    expect(execErrorCode(new Error(msg), msg)).toEqual({ code: 'auth' });
+
+    const events: Record<string, unknown>[] = [];
+    const code = await runAgentExecOnce(
+      baseOpts({
+        vendor: 'openai',
+        cwd: tmpDir,
+        emit: (ev) => events.push(ev),
+        runnerOverride: {
+          run() {
+            return {
+              async *[Symbol.asyncIterator]() {
+                if (events.length < 0) yield { type: 'assistant', text: '' };
+                throw new Error(msg);
+              },
+            };
+          },
+        },
+      }),
+    );
+    expect(code).toBe(1);
+    expect(events.find((e) => e.type === 'error')).toMatchObject({ code: 'auth', fatal: true });
+  });
+
+  it('advertises agent-exec-direct-api in AGENT_PROTOCOL_CAPABILITIES', () => {
+    expect(AGENT_PROTOCOL_CAPABILITIES).toContain('agent-exec-direct-api');
+    expect(versionJsonPayload('0.0.0').capabilities).toContain('agent-exec-direct-api');
   });
 });

@@ -34,6 +34,7 @@
  */
 import { resolve } from 'node:path';
 import { getExactModelPrice } from '../pricing/model-pricing.js';
+import { claudeSubscriptionOAuthError } from './agent-exec-provider.js';
 import type { AgentMessage, AgentRunArgs, AgentRunner } from './agent-runner.js';
 import { RUNNER_DATA_DIR_ENV } from './documents/runtime-isolation.js';
 import { toolInputSchema } from './tool-fence.js';
@@ -119,13 +120,16 @@ export class VercelAgentRunner implements AgentRunner {
         ? args.env[envVarName]
         : process.env[envVarName]
       : undefined;
-    const credential = (cfg?.apiKey || cfg?.authToken || rawEnvVal || '').trim() || undefined;
+    const baseUrl = cfg?.baseUrl ?? def.defaultBaseUrl;
+    const credential =
+      cfg?.apiKey?.trim() || cfg?.authToken?.trim() || rawEnvVal?.trim() || undefined;
+    const oauthErr = claudeSubscriptionOAuthError(vendor, baseUrl, cfg, envVarName, rawEnvVal);
+    if (oauthErr) throw new Error(`VercelAgentRunner: ${oauthErr}`);
     if (envVarName && !credential) {
       throw new Error(
         `VercelAgentRunner: missing API key for vendor "${vendor}": set ${envVarName} or run \`monomind providers configure -p ${vendor}\`.`,
       );
     }
-    const baseUrl = cfg?.baseUrl ?? def.defaultBaseUrl;
 
     // Dynamic import / pooled client — fails with clear error if package missing
     const modelFactory = args.clientPool

@@ -1,6 +1,6 @@
 # Agent Serve Protocol (capability `agent-serve`)
 
-`monomind agent serve` runs many [`agent exec`](agent-exec-protocol.md) turns in one process. A turn starts no new Node process and, for a claude conversation, usually no new claude CLI. `agent exec` is unchanged.
+`monomind agent serve` runs many [`agent exec`](agent-exec-protocol.md) turns in one process. A turn starts no new Node process, for a claude conversation usually no new claude CLI, and for `--runtime vercel` keeps the `ai` SDK and provider clients warm in-process. `agent exec` is unchanged.
 
 Stdio only: NDJSON frames on stdin, NDJSON events on stdout, diagnostics on stderr. There is no socket and no network listener.
 
@@ -49,7 +49,7 @@ Events are those of `agent exec`, each with `"turn":"<id>"`. New error codes: `b
 
 All of these must hold, otherwise the turn starts a new CLI (with `--resume` if given):
 
-- the runtime is `claude` (every other runtime reuses only the Node process);
+- the runtime is `claude` (every other runtime reuses only the Node process, except `vercel` below which also caches in-process SDK clients);
 - the turn has a `conversation`, and `--resume` names the session that CLI reported;
 - everything fixed at CLI start is identical: `profile`, `conversation`, `env`, system prompt content, tools and their schemas, `--access`, `--cwd`, `--model`, `--effort`, `--settings`, `--sandbox`, `--allow-bash-prefix`, `--max-turns` and any other flag except the prompt, attachments, timeouts and budget;
 - the session's transcript is unchanged since that CLI's last turn (nothing else continued the session);
@@ -67,3 +67,7 @@ All of these must hold, otherwise the turn starts a new CLI (with `--resume` if 
 ### Per-turn credentials
 
 `env` is part of the reuse key, so a token that changes every turn means a new CLI every turn. A running CLI, its MCP servers and its earlier background jobs cannot be given a new environment safely. To keep the CLI, keep the credential out of it: declare the privileged actions as `--tools stdio` tools and run them in the caller, which knows which turn each `tool_call` belongs to. Between turns no tool call is answered.
+
+## 6. Direct-API (`--runtime vercel`, capability `agent-exec-direct-api`)
+
+`agent serve` preloads the `ai` SDK at startup and caches constructed Vercel provider clients in an LRU pool (with `--idle-timeout` expiry) keyed by a SHA-256 digest of `(vendor, package, factory, baseUrl, credential, profile)` — raw API keys are never stored in cache keys or emitted in events. Each turn's `env`, API key, access mode (`scoped` only; `full` and `read` are refused), caller tools, and session history (scoped under `sessions/serve/<hash(profile, conversation)>`) stay isolated from other turns. Sending `close` without `conversation` (for a `profile`, or with neither field) evicts matching cached provider clients. Claude subscription OAuth tokens (`CLAUDE_CODE_OAUTH_TOKEN`, `sk-ant-oat*`) are refused with `error {code:"auth", fatal:true}` only when they are the credential actually sent to Anthropic's own API (configured API keys taking precedence and custom base URLs / gateways keep working).

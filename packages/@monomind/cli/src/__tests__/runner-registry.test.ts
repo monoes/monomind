@@ -89,6 +89,7 @@ describe('version handshake (§2)', () => {
         'agent-exec-turn-cost',
         'agent-serve',
         'exec-stdin-cancel',
+        'agent-exec-direct-api',
       ],
     });
     expect(p.capabilities).toContain('agent-exec');

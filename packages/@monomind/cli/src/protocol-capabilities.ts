@@ -195,6 +195,14 @@ export const AGENT_PROTOCOL_MIN_CALLER = '1.0.0';
  *    `--tools stdio`) stdin is not read (§4.3, rev 38)
  *  - `agent-serve` — `monomind agent serve`: many `agent exec` turns over one
  *    process's stdin/stdout (doc/agent-serve-protocol.md)
+ *  - `agent-exec-direct-api` — direct-API fast path on `--runtime vercel`
+ *    (#929, rev 40): `--vendor`, `--provider`, `--base-url`, `--api-key-env`
+ *    (keys from config or env, never argv; Claude subscription OAuth tokens
+ *    refused when actually sent to Anthropic's own API), plain tool-less turns
+ *    skip mesh/bridge/sandbox work and report `result.first_delta_ms`,
+ *    `agent scan --json` reports `vercel` usable with `configured_vendors`
+ *    (names only), and `agent serve` keeps Vercel SDK modules/clients warm
+ *    with per-turn isolation
  */
 export const AGENT_PROTOCOL_CAPABILITIES = [
   'agent-exec',
@@ -240,6 +248,7 @@ export const AGENT_PROTOCOL_CAPABILITIES = [
   'agent-exec-turn-cost',
   'agent-serve',
   'exec-stdin-cancel',
+  'agent-exec-direct-api',
 ] as const;
 
 /** The exact handshake object emitted by `monomind --version --json`. */
