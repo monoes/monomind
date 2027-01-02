@@ -279,6 +279,80 @@ describe('resolveExecProvider (#929)', () => {
     });
   });
 
+  it('judges Anthropic endpoint using ANTHROPIC_BASE_URL in exec and scan when no --base-url is set', () => {
+    const oauthTok = ['sk-ant-oat01', 'gateway-env-tok'].join('-');
+    const antEnv = 'ANTHROPIC_API_KEY';
+    const gwUrl = 'http://127.0.0.1:9999/v1';
+
+    // Gateway via ANTHROPIC_BASE_URL in opts.env -> allowed in exec and listed in scan.
+    const viaEnvGw = resolveExecProvider(
+      baseOpts({
+        vendor: 'anthropic',
+        env: { [antEnv]: oauthTok, ANTHROPIC_BASE_URL: gwUrl },
+        cwd: tmpDir,
+      }),
+    );
+    expect('error' in viaEnvGw).toBe(false);
+    expect(
+      configuredVercelVendors({ [antEnv]: oauthTok, ANTHROPIC_BASE_URL: gwUrl }, tmpDir),
+    ).toEqual(['anthropic']);
+
+    // Gateway via process.env.ANTHROPIC_BASE_URL -> also allowed when opts.env does not override it.
+    const prevBase = process.env.ANTHROPIC_BASE_URL;
+    process.env.ANTHROPIC_BASE_URL = gwUrl;
+    try {
+      const viaProcGw = resolveExecProvider(
+        baseOpts({ vendor: 'anthropic', env: { [antEnv]: oauthTok }, cwd: tmpDir }),
+      );
+      expect('error' in viaProcGw).toBe(false);
+
+      // Explicit first-party --base-url overrides ANTHROPIC_BASE_URL -> still refused.
+      const overrideFirstParty = resolveExecProvider(
+        baseOpts({
+          vendor: 'anthropic',
+          baseUrl: 'https://api.anthropic.com/v1',
+          env: { [antEnv]: oauthTok },
+          cwd: tmpDir,
+        }),
+      );
+      expect(overrideFirstParty).toMatchObject({ error: { code: 'auth' } });
+    } finally {
+      if (prevBase === undefined) delete process.env.ANTHROPIC_BASE_URL;
+      else process.env.ANTHROPIC_BASE_URL = prevBase;
+    }
+
+    // ANTHROPIC_BASE_URL pointing at api.anthropic.com -> still first-party -> refused and dropped from scan.
+    const envFirstParty = resolveExecProvider(
+      baseOpts({
+        vendor: 'anthropic',
+        env: { [antEnv]: oauthTok, ANTHROPIC_BASE_URL: 'https://api.anthropic.com/v1' },
+        cwd: tmpDir,
+      }),
+    );
+    expect(envFirstParty).toMatchObject({ error: { code: 'auth' } });
+    expect(
+      configuredVercelVendors(
+        { [antEnv]: oauthTok, ANTHROPIC_BASE_URL: 'https://api.anthropic.com' },
+        tmpDir,
+      ),
+    ).toEqual([]);
+
+    // Configured provider with no baseUrl uses ANTHROPIC_BASE_URL; explicit first-party baseUrl overrides it.
+    const keyField = 'apiKey';
+    writeFileSync(
+      join(tmpDir, 'monomind.config.json'),
+      JSON.stringify({
+        agents: {
+          providers: [
+            { name: 'anthropic', [keyField]: oauthTok },
+            { name: 'ant-first', baseUrl: 'https://api.anthropic.com/v1', [keyField]: oauthTok },
+          ],
+        },
+      }),
+    );
+    expect(configuredVercelVendors({ ANTHROPIC_BASE_URL: gwUrl }, tmpDir)).toEqual(['anthropic']);
+  });
+
   it('preserves pinned models on custom/third-party endpoints and upgrades retired pins on first-party URLs (finding 3)', async () => {
     const runWith = async (over: Partial<AgentExecOptions>) => {
       let seenModel: string | undefined;

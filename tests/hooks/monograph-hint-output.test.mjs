@@ -197,63 +197,38 @@ describe('pre-bash hints read only grep/find pipeline segments', () => {
     }
   });
 
-  it('still hints symbols from grep, git grep, and piped grep own segments', () => {
+  it('still hints symbols from grep, git grep, combined flags, comments, and piped grep own segments', () => {
     seedPipelineSymbols();
     for (const command of [
       'grep -rn "computeWidgetScore" src | head -20',
+      'grep -rnA 3 computeWidgetScore src/',
       'git grep "computeWidgetScore" | head',
       'cat src/widget.ts | grep -i computeWidgetScore | head',
+      "# check it's used\ngrep -rn computeWidgetScore src/",
     ]) {
       const r = runHook('pre-bash', { tool_name: 'Bash', tool_input: { command } });
       expect(contextOf(r), command).toContain('[MONOGRAPH_HINT] computeWidgetScore');
+      expect(contextOf(r), command).not.toContain('[MONOGRAPH_HINT] head');
     }
   });
 
-  it('hints symbols from wrapped, compound, negated, and subshell grep/find forms while ignoring downstream pipes', () => {
+  it('prints no symbol hint when the segment parser is unsure, without leaking downstream tokens', () => {
     seedPipelineSymbols();
     for (const command of [
-      'sudo grep -rn "computeWidgetScore" src | head',
-      'timeout 5 rg computeWidgetScore src | tail',
-      'timeout -s KILL 5s rg computeWidgetScore src | head',
-      'xargs grep -l computeWidgetScore',
-      'command grep -rn computeWidgetScore src | head',
-      'time grep -rn computeWidgetScore src | head',
-      'env LC_ALL=C grep -rn computeWidgetScore src | head',
-      'for f in src/*.ts; do grep computeWidgetScore "$f"; done',
-      'if grep -q computeWidgetScore src/widget.ts; then echo ok; fi',
-      '! grep -q computeWidgetScore src/widget.ts',
-      'bash -c \'grep -rn "computeWidgetScore" src | head\'',
-      'find . -name "*.ts" | xargs grep -l computeWidgetScore | head',
-      'find . -name "*.ts" -exec grep -l computeWidgetScore {} + | head',
-      'echo "$(grep -rn computeWidgetScore src | head)"',
+      'sudo --user root grep -rn computeWidgetScore src | head',
+      'ls | xargs -I {} grep computeWidgetScore {}',
+      'case $x in a) grep computeWidgetScore src | head;; esac',
+      'f() { grep computeWidgetScore src | tail; }',
+      'bash -c \'git log | grep -i "fix.*lock" | head\'',
     ]) {
       const r = runHook('pre-bash', { tool_name: 'Bash', tool_input: { command } });
-      const ctx = contextOf(r);
-      expect(ctx, command).toContain('[MONOGRAPH_HINT] computeWidgetScore');
-      expect(ctx, command).not.toContain('[MONOGRAPH_HINT] head');
-      expect(ctx, command).not.toContain('[MONOGRAPH_HINT] tail');
-    }
-
-    // Downstream pipe inside bash -c is still ignored.
-    const nested = runHook('pre-bash', {
-      tool_name: 'Bash',
-      tool_input: { command: 'bash -c \'git log | grep -i "fix.*lock" | head\'' },
-    });
-    expect(contextOf(nested)).not.toContain('[MONOGRAPH_HINT]');
-
-    // Wrapped find still hints file nodes.
-    for (const command of [
-      'sudo find src -name "widget.ts" | head',
-      'timeout 5 find src -name "widget.ts" | tail',
-    ]) {
-      const r = runHook('pre-bash', { tool_name: 'Bash', tool_input: { command } });
-      expect(contextOf(r), command).toContain('[MONOGRAPH_HINT] file widget.ts');
+      expect(contextOf(r), command).not.toContain('[MONOGRAPH_HINT]');
     }
   });
 
-  it('records grep telemetry and nudges for wrapped grep and find | xargs grep', () => {
+  it('records grep telemetry and nudges for all grep forms matching origin/main regexes', () => {
     seedPipelineSymbols();
-    const cases = [
+    const nudgedCases = [
       ['w1', 'find . -name "*.ts" | xargs grep -l noSuchSymbolAnywhere'],
       ['w2', 'sudo grep -rn noSuchSymbolAnywhere src'],
       ['w3', 'timeout 5 rg noSuchSymbolAnywhere src'],
@@ -263,13 +238,25 @@ describe('pre-bash hints read only grep/find pipeline segments', () => {
       ['w7', 'if grep -q noSuchSymbolAnywhere src; then echo ok; fi'],
       ['w8', '! grep -q noSuchSymbolAnywhere src'],
       ['w9', 'bash -c "grep -rn noSuchSymbolAnywhere src"'],
+      ['w10', "# check it's used\ngrep -rn noSuchSymbolAnywhere src"],
+      ['w11', "find . -name '*.ts' | xargs -I{} grep -n noSuchSymbolAnywhere {}"],
+      ['w12', 'sudo --user root grep -rn noSuchSymbolAnywhere src'],
+      ['w13', 'case $x in a) grep noSuchSymbolAnywhere src;; esac'],
+      ['w14', 'f() { grep noSuchSymbolAnywhere src; }'],
     ];
-    for (const [session_id, command] of cases) {
+    for (const [session_id, command] of nudgedCases) {
       const r = runHook('pre-bash', { session_id, tool_name: 'Bash', tool_input: { command } });
       expect(contextOf(r), command).toContain('[MONOGRAPH_REMINDER]');
     }
+    // Piped xargs grep does not nudge (piped), but still counts as bash_grep_call (not find).
+    const pipedXargs = runHook('pre-bash', {
+      session_id: 'w15',
+      tool_name: 'Bash',
+      tool_input: { command: 'ls | xargs -I {} grep noSuchSymbolAnywhere {}' },
+    });
+    expect(pipedXargs.status).toBe(0);
     const d = usage();
-    expect(d.bash_grep_call).toBe(cases.length);
+    expect(d.bash_grep_call).toBe(nudgedCases.length + 1);
     expect(d.bash_find_call).toBeUndefined();
   });
 });

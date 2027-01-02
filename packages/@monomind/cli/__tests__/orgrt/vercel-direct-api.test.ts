@@ -21,6 +21,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runAgentExec } from '../../src/orgrt/agent-exec.js';
 import { runAgentServe } from '../../src/orgrt/agent-serve.js';
 import { WarmPool } from '../../src/orgrt/agent-serve-warm.js';
+import { scanInstalled } from '../../src/orgrt/runner-registry.js';
 import { VercelClientPool } from '../../src/orgrt/vercel-client-pool.js';
 import { VercelAgentRunner } from '../../src/orgrt/vercel-runner.js';
 import { AGENT_PROTOCOL_CAPABILITIES } from '../../src/protocol-capabilities.js';
@@ -304,6 +305,136 @@ describe('direct-API #929 constraints, custom endpoints, and serve isolation', (
     expect(gwMsgs.find((m) => m.type === 'assistant')?.text).toBe('role-gw-ok');
     expect(fake.requests).toHaveLength(1);
     expect(fake.requests[0].headers['x-api-key']).toBe(oauthTok);
+  });
+
+  it('allows ANTHROPIC_BASE_URL gateways with sk-ant-oat* in exec, org roles, and scan without --base-url', async () => {
+    const fake = await startFakeServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.end(anthropicSse('env-gateway-ok', 'claude-mock'));
+    });
+    servers.push(fake.server);
+
+    const oauthTok = ['sk-ant-oat01', 'env-gw-token'].join('-');
+    const antEnv = 'ANTHROPIC_API_KEY';
+
+    // 1. exec with ANTHROPIC_BASE_URL in opts.env (no --base-url) reaches the gateway.
+    const execEnvEvents: Record<string, unknown>[] = [];
+    const execEnvCode = await runAgentExec({
+      runtime: 'vercel',
+      vendor: 'anthropic',
+      model: 'claude-mock',
+      prompt: 'hi',
+      cwd: tmpDir,
+      maxTurns: 3,
+      toolTimeoutMs: 5_000,
+      env: { [antEnv]: oauthTok, ANTHROPIC_BASE_URL: fake.baseUrl },
+      emit: (e) => execEnvEvents.push(e),
+    });
+    expect(execEnvCode).toBe(0);
+    expect(execEnvEvents.find((e) => e.type === 'result')?.text).toBe('env-gateway-ok');
+    expect(fake.requests).toHaveLength(1);
+    expect(fake.requests[0].headers['x-api-key']).toBe(oauthTok);
+
+    // 2. exec & org role with process.env.ANTHROPIC_BASE_URL (no --base-url / providerConfig.baseUrl) reach the gateway.
+    const prevBase = process.env.ANTHROPIC_BASE_URL;
+    process.env.ANTHROPIC_BASE_URL = fake.baseUrl;
+    try {
+      const execProcEvents: Record<string, unknown>[] = [];
+      const execProcCode = await runAgentExec({
+        runtime: 'vercel',
+        vendor: 'anthropic',
+        model: 'claude-mock',
+        prompt: 'hi',
+        cwd: tmpDir,
+        maxTurns: 3,
+        toolTimeoutMs: 5_000,
+        env: { [antEnv]: oauthTok },
+        emit: (e) => execProcEvents.push(e),
+      });
+      expect(execProcCode).toBe(0);
+      expect(execProcEvents.find((e) => e.type === 'result')?.text).toBe('env-gateway-ok');
+      expect(fake.requests).toHaveLength(2);
+
+      const runner = new VercelAgentRunner();
+      const roleMsgs = [];
+      for await (const m of runner.run({
+        vendor: 'anthropic',
+        providerConfig: { kind: 'vercel-api-key', vendor: 'anthropic' },
+        model: 'claude-mock',
+        prompt: (async function* () {
+          yield 'hi';
+        })(),
+        systemPrompt: '',
+        tools: [],
+        cwd: tmpDir,
+        env: { [antEnv]: oauthTok },
+        maxTurns: 1,
+      })) {
+        roleMsgs.push(m);
+      }
+      expect(roleMsgs.find((m) => m.type === 'assistant')?.text).toBe('env-gateway-ok');
+      expect(fake.requests).toHaveLength(3);
+      expect(fake.requests[2].headers['x-api-key']).toBe(oauthTok);
+
+      // Explicit first-party providerConfig.baseUrl overrides process.env.ANTHROPIC_BASE_URL -> still refused.
+      await expect(
+        (async () => {
+          for await (const _ of runner.run({
+            vendor: 'anthropic',
+            providerConfig: {
+              kind: 'vercel-api-key',
+              vendor: 'anthropic',
+              baseUrl: 'https://api.anthropic.com/v1',
+            },
+            model: 'claude-mock',
+            prompt: (async function* () {
+              yield 'hi';
+            })(),
+            systemPrompt: '',
+            tools: [],
+            cwd: tmpDir,
+            env: { [antEnv]: oauthTok },
+            maxTurns: 1,
+          })) {
+            /* drain */
+          }
+        })(),
+      ).rejects.toThrow(/Claude subscription OAuth tokens/i);
+      expect(fake.requests).toHaveLength(3);
+    } finally {
+      if (prevBase === undefined) delete process.env.ANTHROPIC_BASE_URL;
+      else process.env.ANTHROPIC_BASE_URL = prevBase;
+    }
+
+    // 3. org role with ANTHROPIC_BASE_URL in args.env only (process.env unset) reaches the gateway.
+    const runner = new VercelAgentRunner();
+    const roleArgsEnvMsgs = [];
+    for await (const m of runner.run({
+      vendor: 'anthropic',
+      providerConfig: { kind: 'vercel-api-key', vendor: 'anthropic' },
+      model: 'claude-mock',
+      prompt: (async function* () {
+        yield 'hi';
+      })(),
+      systemPrompt: '',
+      tools: [],
+      cwd: tmpDir,
+      env: { [antEnv]: oauthTok, ANTHROPIC_BASE_URL: fake.baseUrl },
+      maxTurns: 1,
+    })) {
+      roleArgsEnvMsgs.push(m);
+    }
+    expect(roleArgsEnvMsgs.find((m) => m.type === 'assistant')?.text).toBe('env-gateway-ok');
+    expect(fake.requests).toHaveLength(4);
+
+    // 4. agent scan keeps anthropic when ANTHROPIC_BASE_URL points at a gateway.
+    const scan = await scanInstalled({
+      env: { PATH: '/nonexistent', [antEnv]: oauthTok, ANTHROPIC_BASE_URL: fake.baseUrl },
+      cwd: tmpDir,
+      skipVersionProbe: true,
+    });
+    const vercel = scan.agents.find((a) => a.id === 'vercel');
+    expect(vercel?.configured_vendors).toContain('anthropic');
   });
 
   it('keeps pinned model IDs unchanged on custom --base-url for both Anthropic and OpenAI-compatible with no CLI on PATH', async () => {

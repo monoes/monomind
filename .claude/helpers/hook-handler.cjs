@@ -498,10 +498,8 @@ const handlers = {
 
     try {
     var cmd = (hCtx.toolInput && (hCtx.toolInput.command || hCtx.toolInput.cmd)) || '';
-    var searchSegHelper = require('./utils/bash-search-segment.cjs');
-    var searchSeg = searchSegHelper.extractSearchSegment(cmd);
-    var isGrep = !!(searchSeg && searchSeg.kind === 'grep');
-    var isFind = !!(searchSeg && searchSeg.kind === 'find');
+    var isGrep = /\b(?:grep|rg|ag)\b/.test(cmd);
+    var isFind = /\b(?:find|fd)\b/.test(cmd) && !isGrep;
     if (isGrep || isFind) {
       var sessIdGate = String((hCtx.hookInput && (hCtx.hookInput.sessionId || hCtx.hookInput.session_id)) || '');
       // QUIET silences terminal output; the nudge is model-visible additionalContext, shown once per session.
@@ -511,6 +509,8 @@ const handlers = {
       var graphAssisted = false;
       if (_isGraphFresh()) {
         try {
+          var searchSegHelper = require('./utils/bash-search-segment.cjs');
+          var searchSeg = searchSegHelper.extractSearchSegment(cmd);
           if (isGrep) {
             // Extract pattern ONLY from grep/rg/ag/git-grep's own pipeline segment
             // so downstream stages (`| head`, `| tail`, `&& echo ...`) never leak.

@@ -34,7 +34,7 @@
  */
 import { resolve } from 'node:path';
 import { getExactModelPrice } from '../pricing/model-pricing.js';
-import { claudeSubscriptionOAuthError } from './agent-exec-provider.js';
+import { claudeSubscriptionOAuthError, vercelFactoryBaseUrl } from './agent-exec-provider.js';
 import type { AgentMessage, AgentRunArgs, AgentRunner } from './agent-runner.js';
 import { RUNNER_DATA_DIR_ENV } from './documents/runtime-isolation.js';
 import { toolInputSchema } from './tool-fence.js';
@@ -120,7 +120,7 @@ export class VercelAgentRunner implements AgentRunner {
         ? args.env[envVarName]
         : process.env[envVarName]
       : undefined;
-    const baseUrl = cfg?.baseUrl ?? def.defaultBaseUrl;
+    const baseUrl = vercelFactoryBaseUrl(vendor, cfg?.baseUrl, args.env);
     const credential =
       cfg?.apiKey?.trim() || cfg?.authToken?.trim() || rawEnvVal?.trim() || undefined;
     const oauthErr = claudeSubscriptionOAuthError(vendor, baseUrl, cfg, envVarName, rawEnvVal);

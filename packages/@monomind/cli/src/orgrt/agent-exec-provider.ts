@@ -37,6 +37,14 @@ const FIRST_PARTY_VENDOR_HOSTS: Record<string, string> = {
   google: 'generativelanguage.googleapis.com',
 };
 const FIRST_PARTY_HOSTS = new Set(Object.values(FIRST_PARTY_VENDOR_HOSTS));
+const BASE_URL_ENV: Record<string, string> = {
+  anthropic: 'ANTHROPIC_BASE_URL',
+  openai: 'OPENAI_BASE_URL',
+};
+const DEFAULT_VENDOR_BASE_URLS: Record<string, string> = {
+  anthropic: 'https://api.anthropic.com/v1',
+  openai: 'https://api.openai.com/v1',
+};
 
 function urlHostname(url: string): string | undefined {
   try {
@@ -44,6 +52,42 @@ function urlHostname(url: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** Resolve the base URL a Vercel provider will really send requests to:
+ *  explicit `baseUrl`, then the vendor's `defaultBaseUrl`, then the SDK's
+ *  base-URL env var (e.g. `ANTHROPIC_BASE_URL` for `anthropic`). */
+export function effectiveVercelBaseUrl(
+  vendor: string | undefined,
+  baseUrl: string | undefined,
+  env?: NodeJS.ProcessEnv | Record<string, string | undefined>,
+  fallbackToProcessEnv = true,
+): string | undefined {
+  const trimmed = baseUrl?.trim();
+  if (trimmed) return trimmed;
+  const def = vendor ? VERCEL_PROVIDERS[vendor] : undefined;
+  if (def?.defaultBaseUrl) return def.defaultBaseUrl;
+  const envName = vendor ? BASE_URL_ENV[vendor] : undefined;
+  if (!envName) return undefined;
+  const raw =
+    env && envName in env ? env[envName] : fallbackToProcessEnv ? process.env[envName] : undefined;
+  const fromEnv = raw?.trim();
+  return fromEnv || undefined;
+}
+
+/** Base URL to pass to the Vercel SDK factory so per-turn `env` overrides
+ *  (including clearing `ANTHROPIC_BASE_URL` when `process.env` has it set)
+ *  reach the same endpoint `effectiveVercelBaseUrl` judged. */
+export function vercelFactoryBaseUrl(
+  vendor: string | undefined,
+  baseUrl: string | undefined,
+  env?: NodeJS.ProcessEnv | Record<string, string | undefined>,
+): string | undefined {
+  const effective = effectiveVercelBaseUrl(vendor, baseUrl, env);
+  if (effective) return effective;
+  const envName = vendor ? BASE_URL_ENV[vendor] : undefined;
+  if (envName && process.env[envName] !== undefined) return DEFAULT_VENDOR_BASE_URLS[vendor!];
+  return undefined;
 }
 
 /** True when `url` points at Anthropic's own API host (`api.anthropic.com`). */
@@ -56,9 +100,11 @@ export function isAnthropicApiUrl(url: string | undefined): boolean {
 export function isAnthropicFirstPartyEndpoint(
   vendor: string | undefined,
   baseUrl: string | undefined,
+  env?: NodeJS.ProcessEnv | Record<string, string | undefined>,
+  fallbackToProcessEnv = true,
 ): boolean {
-  const trimmed = baseUrl?.trim();
-  if (trimmed) return isAnthropicApiUrl(trimmed);
+  const effective = effectiveVercelBaseUrl(vendor, baseUrl, env, fallbackToProcessEnv);
+  if (effective) return isAnthropicApiUrl(effective);
   return vendor === 'anthropic';
 }
 
@@ -67,10 +113,12 @@ export function isAnthropicFirstPartyEndpoint(
 export function isThirdPartyVercelEndpoint(
   vendor: string | undefined,
   baseUrl: string | undefined,
+  env?: NodeJS.ProcessEnv | Record<string, string | undefined>,
+  fallbackToProcessEnv = true,
 ): boolean {
-  const trimmed = baseUrl?.trim();
-  if (trimmed) {
-    const host = urlHostname(trimmed);
+  const effective = effectiveVercelBaseUrl(vendor, baseUrl, env, fallbackToProcessEnv);
+  if (effective) {
+    const host = urlHostname(effective);
     const expected = vendor ? FIRST_PARTY_VENDOR_HOSTS[vendor] : undefined;
     if (expected) return host !== expected;
     if (vendor === undefined || vendor === 'openai-compatible') {
@@ -96,8 +144,9 @@ export function claudeSubscriptionOAuthError(
   creds: { apiKey?: string; authToken?: string } | undefined,
   envVarName?: string,
   envVal?: string,
+  env?: NodeJS.ProcessEnv | Record<string, string | undefined>,
 ): string | undefined {
-  if (!isAnthropicFirstPartyEndpoint(vendor, baseUrl)) return undefined;
+  if (!isAnthropicFirstPartyEndpoint(vendor, baseUrl, env)) return undefined;
   const configCred = creds?.apiKey?.trim() || creds?.authToken?.trim();
   if (configCred) {
     return isClaudeSubscriptionOAuthToken(configCred)
@@ -160,7 +209,7 @@ export function resolveExecProvider(opts: AgentExecOptions): ResolvedExecProvide
     // key just as `agent scan` advertises.
     const ambientAnthropicOAuth =
       !explicitEnvVar &&
-      isAnthropicFirstPartyEndpoint(opts.vendor, opts.baseUrl ?? baseCfg?.baseUrl) &&
+      isAnthropicFirstPartyEndpoint(opts.vendor, opts.baseUrl ?? baseCfg?.baseUrl, opts.env) &&
       isClaudeSubscriptionOAuthToken(envVal);
     if (!envVal?.trim() || ambientAnthropicOAuth) {
       named = lookupConfiguredProvider(opts.vendor, cwd);
@@ -195,6 +244,7 @@ export function resolveExecProvider(opts: AgentExecOptions): ResolvedExecProvide
     { [keyField]: resolvedKey, [authField]: resolvedAuth },
     effectiveEnvVar,
     envVal,
+    opts.env,
   );
   if (oauthError) {
     return { error: { code: 'auth', message: oauthError } };
@@ -263,7 +313,7 @@ export function configuredVercelVendors(
     const val = def.envVar ? env[def.envVar]?.trim() : undefined;
     if (!val) continue;
     if (
-      isAnthropicFirstPartyEndpoint(vendor, def.defaultBaseUrl) &&
+      isAnthropicFirstPartyEndpoint(vendor, def.defaultBaseUrl, env, false) &&
       isClaudeSubscriptionOAuthToken(val)
     ) {
       continue;
@@ -279,7 +329,7 @@ export function configuredVercelVendors(
         ? 'openai-compatible'
         : undefined;
     if (
-      isAnthropicFirstPartyEndpoint(vendor, entry.baseUrl) &&
+      isAnthropicFirstPartyEndpoint(vendor, entry.baseUrl, env, false) &&
       isClaudeSubscriptionOAuthToken(entry.apiKey)
     ) {
       continue;

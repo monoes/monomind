@@ -43,6 +43,7 @@ import {
 } from './agent-exec-options.js';
 import {
   defaultedModel,
+  effectiveVercelBaseUrl,
   isThirdPartyVercelEndpoint,
   resolveExecProvider,
 } from './agent-exec-provider.js';
@@ -159,9 +160,14 @@ export async function runAgentExecOnce(
   // rev 34: a superseded `--model` runs on the newest of its family, except
   // on custom endpoints / third-party vercel providers which serve their own ids.
   const requestedModel = resolvedProvider.model;
+  const effectiveBaseUrl = effectiveVercelBaseUrl(
+    resolvedProvider.vendor,
+    resolvedProvider.providerConfig?.baseUrl,
+    opts.env,
+  );
   const thirdPartyVercel =
     opts.runtime === 'vercel' &&
-    isThirdPartyVercelEndpoint(resolvedProvider.vendor, resolvedProvider.providerConfig?.baseUrl);
+    isThirdPartyVercelEndpoint(resolvedProvider.vendor, effectiveBaseUrl, opts.env);
   const model =
     requestedModel &&
     currentRunModel(requestedModel, {
@@ -172,7 +178,7 @@ export async function runAgentExecOnce(
         ? {
             provider: {
               kind: 'base-url' as const,
-              baseUrl: resolvedProvider.providerConfig?.baseUrl,
+              baseUrl: effectiveBaseUrl,
             },
           }
         : {}),
