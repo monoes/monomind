@@ -9,7 +9,9 @@
  */
 
 import { randomUUID } from 'crypto';
-import { enableCompileCache } from 'node:module';
+// A namespace import: a named one is a SyntaxError on a Node without it, which
+// would hide the version message below.
+import * as nodeModule from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { assertSourceBuildFresh } from './source-build.js';
 
@@ -28,8 +30,8 @@ const isSideEffectFreeInvocation =
   cliArgs.includes('--help') ||
   cliArgs.includes('-h');
 try {
-  if (typeof enableCompileCache === 'function' && !isSideEffectFreeInvocation) {
-    enableCompileCache();
+  if (typeof nodeModule.enableCompileCache === 'function' && !isSideEffectFreeInvocation) {
+    nodeModule.enableCompileCache();
   }
 } catch {
   /* no cache — just slower */

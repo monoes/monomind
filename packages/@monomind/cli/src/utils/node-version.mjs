@@ -101,7 +101,7 @@ export function formatNodeVersionMessage(check, context = '') {
   const fix = `nvm install ${floor.major}.${floor.minor} && nvm use ${floor.major}.${floor.minor}`;
   const scope = context ? ` ${context}` : '';
   const napiPart = check.napi !== undefined ? `, Node-API ${check.napi}` : '';
-  return `Node.js ${check.range} (Node-API >=${MIN_NAPI_VERSION}) is required${scope} (current: ${check.current}${napiPart}). Upgrade Node.js (e.g. \`${fix}\`).`;
+  return `Node.js ${check.range} (Node-API >=${MIN_NAPI_VERSION}) is required${scope} (current: ${check.current}${napiPart}). Upgrade Node.js (e.g. \`${fix}\`).${/^v?23\.[0-5]\./.test(check.current) ? ' Node 23.0 to 23.5 are not supported.' : ''}`;
 }
 
 export function assertNodeFloorForNativeSqlite(
