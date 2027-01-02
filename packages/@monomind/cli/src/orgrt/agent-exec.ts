@@ -382,7 +382,10 @@ export async function runAgentExecOnce(
         // only affects the claude runtime reached from here.
         envAuthoritative: false,
         maxTurns: opts.maxTurns,
-        ...(opts.budgetUsd !== undefined && opts.budgetUsd > 0
+        // Opt-in: by default the turn finishes and the overspend is reported after it.
+        ...(process.env.MONOMIND_EXEC_HARD_BUDGET === '1' &&
+        opts.budgetUsd !== undefined &&
+        opts.budgetUsd > 0
           ? { usdBudget: () => ({ left: Math.max(0, opts.budgetUsd! - (totals.usd ?? 0)) }) }
           : {}),
         resume: opts.resume,

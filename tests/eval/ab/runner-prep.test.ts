@@ -73,6 +73,7 @@ describe('runner flaws (#723/#900)', () => {
     expect(iso.env.XDG_STATE_HOME).toBe(join(base, 'state'));
     expect(iso.env.XDG_RUNTIME_DIR).toBe(join(base, 'run'));
     expect(iso.env.MONOMIND_MESH_AUTOJOIN).toBe('0');
+    expect(iso.env.MONOMIND_EXEC_HARD_BUDGET).toBe('1');
     expect(iso.env.MONOMIND_NO_UPDATE_CHECK).toBe('1');
     expect(iso.env.MONOMIND_NO_AUTO_INSTALL).toBe('1');
     for (const leaked of [

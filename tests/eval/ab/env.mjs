@@ -74,6 +74,8 @@ export function createIsolatedHome(baseDir, parentEnv = process.env) {
     XDG_STATE_HOME: dirs.state,
     XDG_RUNTIME_DIR: dirs.run,
     MONOMIND_MESH_AUTOJOIN: '0',
+    // A paid run must stop at its cap, not report the overspend afterwards.
+    MONOMIND_EXEC_HARD_BUDGET: '1',
     MONOMIND_NO_UPDATE_CHECK: '1',
     MONOMIND_NO_AUTO_INSTALL: '1',
   });
