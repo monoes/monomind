@@ -25,7 +25,7 @@
  * a notice (acknowledge), or when it is reassigned. A role hung in one long
  * Bash call emits no events and is exactly the silent case.
  *
- * Config: run_config.lead_watch = { not_started_s?: 90, silent_s?: 180 };
+ * Config: run_config.lead_watch = { not_started_s?: 90, silent_s?: 180, tool_silent_s?: 900 };
  * `false` turns it off. The decision is a pure function of a snapshot
  * (`LeadWatch.tick`), so it is table-testable without a daemon.
  */
@@ -34,29 +34,35 @@ import type { RunningOrg } from './daemon-types.js';
 import { type AwaitFacts, awaitFacts, awaitingDocuments } from './documents/awaiting.js';
 import { leadFor } from './documents/lead-rules.js';
 import { awakeInterval, hostSleep } from './host-suspend.js';
+import { InFlightToolTracker } from './in-flight-tools.js';
 import * as questionOps from './questions.js';
 import { isTerminalStatus } from './task-dag.js';
 import type { BusEvent } from './types.js';
 
 export const DEFAULT_NOT_STARTED_S = 90;
 export const DEFAULT_SILENT_S = 180;
+/** Hard ceiling (seconds) before a role with a still-running tool call is reported silent. */
+export const DEFAULT_TOOL_SILENT_S = 900;
 /** Notices per episode, first one included. */
 export const MAX_NOTICES = 3;
 
 export interface LeadWatchConfig {
   notStartedMs: number;
   silentMs: number;
+  /** Optional hard ceiling (ms) for a running tool call; defaults to DEFAULT_TOOL_SILENT_S * 1000. */
+  toolSilentMs?: number;
 }
 
 /** The effective config, or null when the org turned the watch off. */
 export function leadWatchConfig(run: {
-  lead_watch?: false | { not_started_s?: number; silent_s?: number };
+  lead_watch?: false | { not_started_s?: number; silent_s?: number; tool_silent_s?: number };
 }): LeadWatchConfig | null {
   const c = run.lead_watch;
   if (c === false) return null;
   return {
     notStartedMs: (c?.not_started_s ?? DEFAULT_NOT_STARTED_S) * 1000,
     silentMs: (c?.silent_s ?? DEFAULT_SILENT_S) * 1000,
+    ...(c?.tool_silent_s !== undefined ? { toolSilentMs: c.tool_silent_s * 1000 } : {}),
   };
 }
 
@@ -83,6 +89,10 @@ export interface RoleSnapshot {
   restarting?: boolean;
   /** Sections orgs (P3.16c): a consumer whose only open work is waiting for documents; never silent. Absent otherwise. */
   awaitingDocuments?: boolean;
+  /** Awake timestamp when the most recent still-running tool call started, if any. */
+  runningToolSince?: number;
+  /** Name of the most recent still-running tool call, if any. */
+  runningToolName?: string;
   openTasks: WatchedTask[];
 }
 
@@ -214,8 +224,16 @@ export class LeadWatch {
       const kind: Notice['kind'] = r.started ? 'silent' : 'not-started';
       // A silent role is silent since its last event or since the work arrived.
       const clock = this.awake(r.started ? Math.max(r.lastActivity, first) : first);
-      const limit = r.started ? this.cfg.silentMs : this.cfg.notStartedMs;
-      if (now - clock < limit) continue;
+      const baseLimit = r.started ? this.cfg.silentMs : this.cfg.notStartedMs;
+      if (now - clock < baseLimit) continue;
+      // Suppress 'silent' alerts while a correlated tool call is still running,
+      // keeping a hard ceiling so a genuinely hung tool is still reported.
+      const hasRunningTool = r.started && r.runningToolSince !== undefined;
+      const toolCeiling = Math.max(
+        this.cfg.silentMs,
+        this.cfg.toolSilentMs ?? DEFAULT_TOOL_SILENT_S * 1000,
+      );
+      if (hasRunningTool && now - this.awake(r.runningToolSince!) < toolCeiling) continue;
       seen.add(r.id);
       let ep = this.episodes.get(r.id);
       if (ep && ep.kind !== kind) ep = undefined;
@@ -226,7 +244,7 @@ export class LeadWatch {
       for (const t of open) ep.told.add(t.id);
       ep.notices++;
       ep.at = stamp;
-      ep.nextAt = stamp + limit * 2 ** ep.notices;
+      ep.nextAt = stamp + baseLimit * 2 ** ep.notices;
       const ids = open.map((t) => t.id);
       if (r.restarting) ep.restartSaid = true;
       out.push({
@@ -236,7 +254,14 @@ export class LeadWatch {
         taskIds: ids,
         text: r.restarting
           ? restartText(r.id, ids)
-          : noticeText(r.id, kind, open, now - clock, ep.notices),
+          : noticeText(
+              r.id,
+              kind,
+              open,
+              now - clock,
+              ep.notices,
+              hasRunningTool ? (r.runningToolName ?? 'tool') : undefined,
+            ),
       });
     }
     // Episode over: the role started, emitted, or has no open task any more.
@@ -255,6 +280,7 @@ function noticeText(
   open: WatchedTask[],
   ms: number,
   n: number,
+  runningToolName?: string,
 ): string {
   const ids = open
     .map((t) =>
@@ -264,7 +290,9 @@ function noticeText(
   const what =
     kind === 'not-started'
       ? `has not started: it was assigned ${ids} ${span(ms)} ago and has no running session (queued or deferred by the resource governor, or it crashed at start)`
-      : `has gone silent: it holds ${ids} and has produced no activity for ${span(ms)}`;
+      : runningToolName
+        ? `has gone silent: it holds ${ids} and has produced no activity for ${span(ms)} (tool "${runningToolName}" still running)`
+        : `has gone silent: it holds ${ids} and has produced no activity for ${span(ms)}`;
   return (
     `[watch] Role "${role}" ${what}. Options: (1) wait; ` +
     `(2) reassign its unfinished work to an idle role: create the task for that role with org_task, then org_task_cancel the old one(s); ` +
@@ -281,6 +309,7 @@ function snapshot(
   roleActivity: Map<string, number>,
   firstSeen: Map<string, number>,
   messageRoles: string[] = [],
+  inFlight?: InFlightToolTracker,
 ): RoleSnapshot[] {
   const isStarted = (id: string): boolean =>
     running.agents.get(id)?.status === 'running' && !running.respawning.has(id);
@@ -317,6 +346,7 @@ function snapshot(
     const parent = leadFor(running.def, id, boss);
     const leadRt = running.agents.get(parent) ?? running.agents.get(boss);
     const lead = running.agents.get(parent) ? parent : boss;
+    const runningTool = isStarted(id) ? inFlight?.newest(id) : undefined;
     return [
       {
         id,
@@ -326,6 +356,9 @@ function snapshot(
         waiting: waitingHuman,
         restarting: running.respawning.has(id),
         ...(running.documents && isStarted(id) ? { awaitingDocuments: awaiting(id) } : {}),
+        ...(runningTool
+          ? { runningToolSince: runningTool.since, runningToolName: runningTool.tool }
+          : {}),
         openTasks,
       },
     ];
@@ -342,9 +375,11 @@ export function startLeadWatch(
   const cfg = leadWatchConfig(running.def.run_config);
   if (!cfg) return undefined;
   const watch = new LeadWatch(cfg, (t) => hostSleep.wallOf(t));
+  const inFlight = new InFlightToolTracker();
   const { bus } = running;
   const leadOf = (id: string): string => leadFor(running.def, id, running.bossRoleId);
   bus.subscribe((e: BusEvent) => {
+    inFlight.observe(e, hostSleep.awake());
     // A crash restart of a role the lead was just told about: say that it is handled.
     if (e.reason === 'session-error' && e.from) watch.sessionFailed(e.from);
     if (e.reason === 'agent-restart' && e.from) {
@@ -396,7 +431,7 @@ export function startLeadWatch(
       if (twin) watch.reassigned(twin.id);
     }
     for (const n of watch.tick(
-      snapshot(daemon, name, running, roleActivity, firstSeen, watch.messageRoles()),
+      snapshot(daemon, name, running, roleActivity, firstSeen, watch.messageRoles(), inFlight),
       now,
       hostSleep.awake(),
     )) {

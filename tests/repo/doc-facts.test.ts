@@ -73,4 +73,12 @@ describe('public documentation factual claims', () => {
     const orgDoc = readFileSync(join(REPO_ROOT, 'doc/concepts/org-runtime.md'), 'utf8');
     expect(orgDoc).not.toContain('### Org mailbox bridge & Stop-hook wakeup');
   });
+
+  it('documents running-tool suppression and tool_silent_s in org-runtime lead_watch row', () => {
+    const orgDoc = readFileSync(join(REPO_ROOT, 'doc/concepts/org-runtime.md'), 'utf8');
+    const row = orgDoc.split('\n').find((l) => l.startsWith('| `lead_watch` |'));
+    expect(row).toBeDefined();
+    expect(row).toContain('tool_silent_s');
+    expect(row).toMatch(/tool call.*running|running tool/i);
+  });
 });
