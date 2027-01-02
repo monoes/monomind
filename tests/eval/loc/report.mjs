@@ -141,12 +141,12 @@ if (argv.includes('--json')) {
     `${rows.length} trials, ${new Set(rows.map((r) => r.task)).size} tasks, spent $${rows.reduce((s, r) => s + (r.chargedUsd ?? 0), 0).toFixed(2)}\n`,
   );
   console.log(
-    '| arm | n | file Acc@1 | file Acc@5 | file hit@5 | func hit@5 | tokens (mean / median) | cost/trial | graph adoption | graph calls | hint lines |',
+    '| arm | n | file Acc@1 | file Acc@5 | file hit@5 | func hit@5 | tokens (mean / median) | cost/trial | graph adoption | graph calls | hint lines | hint blocks |',
   );
-  console.log('|---|---|---|---|---|---|---|---|---|---|---|');
+  console.log('|---|---|---|---|---|---|---|---|---|---|---|---|');
   for (const [arm, s] of Object.entries(S))
     console.log(
-      `| ${arm} | ${s.n} | ${pct(s.fileAcc1)} | ${pct(s.fileAcc5)} | ${pct(s.fileHit5)} | ${pct(s.funcHit5)} | ${f2(s.tokensMean / 1000, 0)}k / ${f2(s.tokensMedian / 1000, 0)}k | $${f2(s.costMean, 3)} | ${pct(s.graphAdoption)} | ${f2(s.graphCallsMean, 1)} | ${f2(s.hintLinesMean, 1)} |`,
+      `| ${arm} | ${s.n} | ${pct(s.fileAcc1)} | ${pct(s.fileAcc5)} | ${pct(s.fileHit5)} | ${pct(s.funcHit5)} | ${f2(s.tokensMean / 1000, 0)}k / ${f2(s.tokensMedian / 1000, 0)}k | $${f2(s.costMean, 3)} | ${pct(s.graphAdoption)} | ${f2(s.graphCallsMean, 1)} | ${f2(s.hintLinesMean, 1)} | ${f2(s.hintBlocksMean, 1)} |`,
     );
   console.log(
     `\nPaired with ${base} over common tasks (difference = arm - ${base}; bootstrap 95% CI; exact McNemar):\n`,

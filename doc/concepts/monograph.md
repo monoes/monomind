@@ -163,7 +163,7 @@ Arguments are checked before a tool runs: `relationFilter`, `label`, `category`,
 
 ### Graph context after a hint (`MONOMIND_HINT_CONTEXT=1`)
 
-Off by default. With `MONOMIND_HINT_CONTEXT=1`, the pre-search and pre-bash hooks add one `[MONOGRAPH_CONTEXT]` block after a `[MONOGRAPH_HINT]` line: the node's line range and enclosing symbol, up to 3 non-test callers, 2 tests and 3 importers. Only edges with a confidence score of 0.5 or more count, `AMBIGUOUS` calls never do, names and paths are clipped, and the block is cut at 600 characters. Any graph error leaves the one-line hint. The A/B result that keeps it off is in `doc/reports/graph-agent-eval-2026-12.md`.
+Off by default. With `MONOMIND_HINT_CONTEXT=1`, the pre-search and pre-bash hooks add one `[MONOGRAPH_CONTEXT]` block after a `[MONOGRAPH_HINT]` line: the node's line range and enclosing symbol, up to 3 non-test callers, 2 tests and 3 importers. Only edges with a confidence score of 0.5 or more count (`MONOMIND_HINT_CONTEXT_THRESHOLD` overrides it), `AMBIGUOUS` calls never do, names and paths are clipped, and the block is capped at 150 tokens (`600` characters at 4 chars/token; `MONOMIND_HINT_CONTEXT_MAX_TOKENS` overrides it). Any graph error leaves the one-line hint, and block query latency is recorded under `hint-context` in `.monomind/metrics/hook-latency.json`. The A/B result that keeps it off is in `doc/reports/graph-agent-eval-2026-12.md`.
 
 ---
 

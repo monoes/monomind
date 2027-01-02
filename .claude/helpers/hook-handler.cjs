@@ -340,10 +340,13 @@ var _eventContext = [];
 // [MONOGRAPH_CONTEXT] block per hook call for the hinted node. Fails open: a
 // graph error leaves the one-line hint.
 var _hintContextAdded = false;
+var _hintContextMs = null;
 function _pushHint(line, db, row) {
   _hookContext.push(line);
   if (_hintContextAdded || !db || !row || !monograph._hintContextEnabled()) return;
+  var t0 = Date.now();
   var block = monograph._hintContextBlock(db, row);
+  _hintContextMs = Date.now() - t0;
   if (block) { _hookContext.push(block); _hintContextAdded = true; }
 }
 
@@ -534,7 +537,7 @@ const handlers = {
                 if (/^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(pattern) && pattern.length >= 4
                     && !_grepStop[pattern.toLowerCase()]) {
                   var row = db.prepare(
-                    'SELECT n.name, n.file_path, n.start_line FROM nodes n WHERE n.name = ? AND n.label NOT IN (\'Concept\',\'Community\',\'Folder\') AND n.file_path IS NOT NULL AND n.file_path NOT LIKE \'%.md\'' + _HINT_NON_TEST + ' LIMIT 1'
+                    'SELECT n.id, n.name, n.file_path, n.start_line FROM nodes n WHERE n.name = ? AND n.label NOT IN (\'Concept\',\'Community\',\'Folder\') AND n.file_path IS NOT NULL AND n.file_path NOT LIKE \'%.md\'' + _HINT_NON_TEST + ' LIMIT 1'
                   ).get(pattern);
                   if (row) {
                     graphAssisted = true;
@@ -547,7 +550,7 @@ const handlers = {
                 if (!graphAssisted && /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(pattern) && pattern.length >= 4
                     && !_grepStop[pattern.toLowerCase()]) {
                   var row = db.prepare(
-                    'SELECT n.name, n.file_path, n.start_line FROM nodes n WHERE n.name = ? COLLATE NOCASE AND n.label NOT IN (\'Concept\',\'Community\',\'Folder\') AND n.file_path IS NOT NULL AND n.file_path NOT LIKE \'%.md\'' + _HINT_NON_TEST + ' LIMIT 1'
+                    'SELECT n.id, n.name, n.file_path, n.start_line FROM nodes n WHERE n.name = ? COLLATE NOCASE AND n.label NOT IN (\'Concept\',\'Community\',\'Folder\') AND n.file_path IS NOT NULL AND n.file_path NOT LIKE \'%.md\'' + _HINT_NON_TEST + ' LIMIT 1'
                   ).get(pattern);
                   if (row) {
                     graphAssisted = true;
@@ -559,7 +562,7 @@ const handlers = {
                 // --- Strategy 3: dotted filename (db.ts, orchestrator.ts) → File node lookup ---
                 if (!graphAssisted && /^[a-zA-Z0-9_-]+\.[a-z]{1,4}$/.test(pattern)) {
                   var row = db.prepare(
-                    'SELECT n.name, n.file_path FROM nodes n WHERE n.name = ? AND n.label = \'File\'' + _HINT_TEST_LAST + ' LIMIT 1'
+                    'SELECT n.id, n.name, n.file_path FROM nodes n WHERE n.name = ? AND n.label = \'File\'' + _HINT_TEST_LAST + ' LIMIT 1'
                   ).get(pattern);
                   if (row) {
                     graphAssisted = true;
@@ -572,7 +575,7 @@ const handlers = {
                     && pattern.indexOf('-') !== -1) {
                   var pathLike = '%/' + pattern + '%';
                   var row = db.prepare(
-                    'SELECT n.name, n.file_path FROM nodes n WHERE n.label = \'File\' AND n.file_path LIKE ?' + _HINT_TEST_LAST + ' LIMIT 1'
+                    'SELECT n.id, n.name, n.file_path FROM nodes n WHERE n.label = \'File\' AND n.file_path LIKE ?' + _HINT_TEST_LAST + ' LIMIT 1'
                   ).get(pathLike);
                   if (row) {
                     graphAssisted = true;
@@ -589,7 +592,7 @@ const handlers = {
                     if (_grepStop[id.toLowerCase()] || tried[id.toLowerCase()]) continue;
                     tried[id.toLowerCase()] = 1;
                     var row2 = db.prepare(
-                      'SELECT n.name, n.file_path, n.start_line FROM nodes n WHERE n.name = ? COLLATE NOCASE AND n.label NOT IN (\'Concept\',\'Community\',\'Folder\') AND n.file_path IS NOT NULL AND n.file_path NOT LIKE \'%.md\'' + _HINT_NON_TEST + ' LIMIT 1'
+                      'SELECT n.id, n.name, n.file_path, n.start_line FROM nodes n WHERE n.name = ? COLLATE NOCASE AND n.label NOT IN (\'Concept\',\'Community\',\'Folder\') AND n.file_path IS NOT NULL AND n.file_path NOT LIKE \'%.md\'' + _HINT_NON_TEST + ' LIMIT 1'
                     ).get(id);
                     if (row2) {
                       graphAssisted = true;
@@ -604,7 +607,7 @@ const handlers = {
                   try {
                     var ftsPattern = '"' + pattern.replace(/"/g, '""') + '"';
                     var ftsRow = db.prepare(
-                      'SELECT n.name, n.file_path, n.start_line FROM nodes_fts f ' +
+                      'SELECT n.id, n.name, n.file_path, n.start_line FROM nodes_fts f ' +
                       'JOIN nodes n ON n.rowid = f.rowid ' +
                       'WHERE nodes_fts MATCH ? ' +
                       'AND n.label NOT IN (\'Concept\',\'Community\',\'Folder\') ' +
@@ -625,7 +628,7 @@ const handlers = {
                     var dp = dotParts[di];
                     if (_grepStop[dp.toLowerCase()]) continue;
                     var drow = db.prepare(
-                      'SELECT n.name, n.file_path, n.start_line FROM nodes n WHERE n.name = ? COLLATE NOCASE AND n.label NOT IN (\'Concept\',\'Community\',\'Folder\') AND n.file_path IS NOT NULL AND n.file_path NOT LIKE \'%.md\'' + _HINT_NON_TEST + ' LIMIT 1'
+                      'SELECT n.id, n.name, n.file_path, n.start_line FROM nodes n WHERE n.name = ? COLLATE NOCASE AND n.label NOT IN (\'Concept\',\'Community\',\'Folder\') AND n.file_path IS NOT NULL AND n.file_path NOT LIKE \'%.md\'' + _HINT_NON_TEST + ' LIMIT 1'
                     ).get(dp);
                     if (drow) {
                       graphAssisted = true;
@@ -640,7 +643,7 @@ const handlers = {
                   var camel = pattern.replace(/_([a-z])/g, function(_, c) { return c.toUpperCase(); });
                   if (camel !== pattern && !_grepStop[camel.toLowerCase()]) {
                     var crow = db.prepare(
-                      'SELECT n.name, n.file_path, n.start_line FROM nodes n WHERE n.name = ? COLLATE NOCASE AND n.label NOT IN (\'Concept\',\'Community\',\'Folder\') AND n.file_path IS NOT NULL AND n.file_path NOT LIKE \'%.md\'' + _HINT_NON_TEST + ' LIMIT 1'
+                      'SELECT n.id, n.name, n.file_path, n.start_line FROM nodes n WHERE n.name = ? COLLATE NOCASE AND n.label NOT IN (\'Concept\',\'Community\',\'Folder\') AND n.file_path IS NOT NULL AND n.file_path NOT LIKE \'%.md\'' + _HINT_NON_TEST + ' LIMIT 1'
                     ).get(camel);
                     if (crow) {
                       graphAssisted = true;
@@ -659,7 +662,7 @@ const handlers = {
                   });
                   for (var ai = 0; ai < altParts.length && !graphAssisted; ai++) {
                     var arow = db.prepare(
-                      'SELECT n.name, n.file_path, n.start_line FROM nodes n WHERE n.name = ? COLLATE NOCASE AND n.label NOT IN (\'Concept\',\'Community\',\'Folder\') AND n.file_path IS NOT NULL AND n.file_path NOT LIKE \'%.md\'' + _HINT_NON_TEST + ' LIMIT 1'
+                      'SELECT n.id, n.name, n.file_path, n.start_line FROM nodes n WHERE n.name = ? COLLATE NOCASE AND n.label NOT IN (\'Concept\',\'Community\',\'Folder\') AND n.file_path IS NOT NULL AND n.file_path NOT LIKE \'%.md\'' + _HINT_NON_TEST + ' LIMIT 1'
                     ).get(altParts[ai]);
                     if (arow) {
                       graphAssisted = true;
@@ -696,7 +699,7 @@ const handlers = {
               var db = _openMonographDb();
               if (db) {
                 var row = db.prepare(
-                  'SELECT n.file_path FROM nodes n WHERE n.name = ? AND n.label = \'File\'' + _HINT_TEST_LAST + ' LIMIT 1'
+                  'SELECT n.id, n.name, n.file_path FROM nodes n WHERE n.name = ? AND n.label = \'File\'' + _HINT_TEST_LAST + ' LIMIT 1'
                 ).get(fm[1]);
                 if (row) {
                   graphAssisted = true;
@@ -711,7 +714,7 @@ const handlers = {
                 var db = _openMonographDb();
                 if (db) {
                   var wrow = db.prepare(
-                    'SELECT n.name, n.file_path FROM nodes n WHERE n.name LIKE ? AND n.label = \'File\' AND n.file_path NOT LIKE \'%.md\'' + _HINT_TEST_LAST + ' LIMIT 1'
+                    'SELECT n.id, n.name, n.file_path FROM nodes n WHERE n.name LIKE ? AND n.label = \'File\' AND n.file_path NOT LIKE \'%.md\'' + _HINT_TEST_LAST + ' LIMIT 1'
                   ).get('%' + wm[1] + '%');
                   if (wrow) {
                     graphAssisted = true;
@@ -788,7 +791,7 @@ const handlers = {
             // Strategy 1: exact name match (case-sensitive)
             if (isCleanSymbol && !_searchStop[grepPattern.toLowerCase()]) {
               var row = db.prepare(
-                'SELECT n.name, n.file_path, n.start_line FROM nodes n ' +
+                'SELECT n.id, n.name, n.file_path, n.start_line FROM nodes n ' +
                 'WHERE n.name = ? AND n.label NOT IN (\'Concept\',\'Community\',\'Folder\') ' +
                 'AND n.file_path IS NOT NULL AND n.file_path NOT LIKE \'%.md\'' + _HINT_NON_TEST + ' LIMIT 1'
               ).get(grepPattern);
@@ -802,7 +805,7 @@ const handlers = {
             // Strategy 2: case-insensitive name match (uses COLLATE NOCASE index)
             if (!graphResolved && isCleanSymbol && !_searchStop[grepPattern.toLowerCase()]) {
               var row = db.prepare(
-                'SELECT n.name, n.file_path, n.start_line FROM nodes n ' +
+                'SELECT n.id, n.name, n.file_path, n.start_line FROM nodes n ' +
                 'WHERE n.name = ? COLLATE NOCASE AND n.label NOT IN (\'Concept\',\'Community\',\'Folder\') ' +
                 'AND n.file_path IS NOT NULL AND n.file_path NOT LIKE \'%.md\'' + _HINT_NON_TEST + ' LIMIT 1'
               ).get(grepPattern);
@@ -816,7 +819,7 @@ const handlers = {
             // Strategy 3: dotted filename (db.ts, orchestrator.ts) → File node lookup
             if (!graphResolved && /^[a-zA-Z0-9_-]+\.[a-z]{1,4}$/.test(grepPattern)) {
               var row = db.prepare(
-                'SELECT n.name, n.file_path FROM nodes n WHERE n.name = ? AND n.label = \'File\'' + _HINT_TEST_LAST + ' LIMIT 1'
+                'SELECT n.id, n.name, n.file_path FROM nodes n WHERE n.name = ? AND n.label = \'File\'' + _HINT_TEST_LAST + ' LIMIT 1'
               ).get(grepPattern);
               if (row) {
                 graphResolved = true;
@@ -829,7 +832,7 @@ const handlers = {
                 && grepPattern.length >= 5 && grepPattern.indexOf('-') !== -1) {
               var pathLike = '%/' + grepPattern + '%';
               var row = db.prepare(
-                'SELECT n.file_path FROM nodes n WHERE n.label = \'File\' AND n.file_path LIKE ?' + _HINT_TEST_LAST + ' LIMIT 1'
+                'SELECT n.id, n.name, n.file_path FROM nodes n WHERE n.label = \'File\' AND n.file_path LIKE ?' + _HINT_TEST_LAST + ' LIMIT 1'
               ).get(pathLike);
               if (row) {
                 graphResolved = true;
@@ -846,7 +849,7 @@ const handlers = {
                 if (_searchStop[id.toLowerCase()] || tried[id.toLowerCase()]) continue;
                 tried[id.toLowerCase()] = 1;
                 var row2 = db.prepare(
-                  'SELECT n.name, n.file_path, n.start_line FROM nodes n ' +
+                  'SELECT n.id, n.name, n.file_path, n.start_line FROM nodes n ' +
                   'WHERE n.name = ? COLLATE NOCASE AND n.label NOT IN (\'Concept\',\'Community\',\'Folder\') ' +
                   'AND n.file_path IS NOT NULL AND n.file_path NOT LIKE \'%.md\'' + _HINT_NON_TEST + ' LIMIT 1'
                 ).get(id);
@@ -863,7 +866,7 @@ const handlers = {
               try {
                 var ftsQ = '"' + grepPattern.replace(/"/g, '""') + '"';
                 var ftsRow = db.prepare(
-                  'SELECT n.name, n.file_path, n.start_line FROM nodes_fts f ' +
+                  'SELECT n.id, n.name, n.file_path, n.start_line FROM nodes_fts f ' +
                   'JOIN nodes n ON n.rowid = f.rowid ' +
                   'WHERE nodes_fts MATCH ? ' +
                   'AND n.label NOT IN (\'Concept\',\'Community\',\'Folder\') ' +
@@ -884,7 +887,7 @@ const handlers = {
                 var dp = dotParts[di];
                 if (_searchStop[dp.toLowerCase()]) continue;
                 var drow = db.prepare(
-                  'SELECT n.name, n.file_path, n.start_line FROM nodes n ' +
+                  'SELECT n.id, n.name, n.file_path, n.start_line FROM nodes n ' +
                   'WHERE n.name = ? COLLATE NOCASE AND n.label NOT IN (\'Concept\',\'Community\',\'Folder\') ' +
                   'AND n.file_path IS NOT NULL AND n.file_path NOT LIKE \'%.md\'' + _HINT_NON_TEST + ' LIMIT 1'
                 ).get(dp);
@@ -901,7 +904,7 @@ const handlers = {
               var camel = grepPattern.replace(/_([a-z])/g, function(_, c) { return c.toUpperCase(); });
               if (camel !== grepPattern && !_searchStop[camel.toLowerCase()]) {
                 var crow = db.prepare(
-                  'SELECT n.name, n.file_path, n.start_line FROM nodes n ' +
+                  'SELECT n.id, n.name, n.file_path, n.start_line FROM nodes n ' +
                   'WHERE n.name = ? COLLATE NOCASE AND n.label NOT IN (\'Concept\',\'Community\',\'Folder\') ' +
                   'AND n.file_path IS NOT NULL AND n.file_path NOT LIKE \'%.md\'' + _HINT_NON_TEST + ' LIMIT 1'
                 ).get(camel);
@@ -980,7 +983,8 @@ if (command && handlers[command]) {
     } finally {
       if (_event) hookOutput.emit(_event, _eventContext);
       if (!hCtx._decisionEmitted) {
-        try { _recordHookLatency(command, Date.now() - _hookStart); } catch (_) {}
+        var _extraLat = _hintContextMs !== null ? [['hint-context', _hintContextMs]] : null;
+        try { _recordHookLatency(command, Date.now() - _hookStart, _extraLat); } catch (_) {}
       }
     }
   } else if (command) {

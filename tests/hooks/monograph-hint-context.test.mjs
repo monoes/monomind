@@ -10,13 +10,15 @@ import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
-const HELPERS = path.resolve(__dirname, '../../.claude/helpers');
+const ROOT = path.resolve(__dirname, '../..');
+const HELPERS = path.join(ROOT, '.claude/helpers');
 const HANDLER = path.join(HELPERS, 'hook-handler.cjs');
+const MONOGRAPH_PKG = path.join(ROOT, 'packages/@monomind/monograph');
 const { _hintContextBlock } = require(path.join(HELPERS, 'utils', 'monograph.cjs'));
 
 let tmp;
@@ -340,5 +342,127 @@ describe('hook output with MONOMIND_HINT_CONTEXT (Refs #888)', () => {
     const ctx = contextOf(runHook('pre-search', SEARCH, ON));
     expect(ctx).toContain('[MONOGRAPH_HINT] computeWidgetScore found at');
     expect(ctx).not.toContain('[MONOGRAPH_CONTEXT]');
+  });
+
+  it('supports token cap (maxTokens / env), threshold env, and explicit off values', () => {
+    freshGraphProject();
+    const off0 = contextOf(runHook('pre-search', SEARCH, { MONOMIND_HINT_CONTEXT: '0' }));
+    expect(off0).not.toContain('[MONOGRAPH_CONTEXT]');
+    const offWord = contextOf(runHook('pre-search', SEARCH, { MONOMIND_HINT_CONTEXT: 'off' }));
+    expect(offWord).not.toContain('[MONOGRAPH_CONTEXT]');
+
+    const capped = contextOf(
+      runHook('pre-search', SEARCH, {
+        MONOMIND_HINT_CONTEXT: '1',
+        MONOMIND_HINT_CONTEXT_MAX_TOKENS: '30',
+      }),
+    );
+    const block = capped.slice(capped.indexOf('[MONOGRAPH_CONTEXT]'));
+    expect(block.length).toBeLessThanOrEqual(120);
+
+    const strict = contextOf(
+      runHook('pre-search', SEARCH, {
+        MONOMIND_HINT_CONTEXT: '1',
+        MONOMIND_HINT_CONTEXT_THRESHOLD: '0.72',
+      }),
+    );
+    expect(strict).toContain('renderBoard');
+    expect(strict).not.toContain('rankWidgets');
+  });
+
+  it('records hint-context latency in hook-latency.json only when enabled', () => {
+    freshGraphProject();
+    const latencyPath = path.join(tmp, '.monomind', 'metrics', 'hook-latency.json');
+    runHook('pre-search', SEARCH);
+    const offData = JSON.parse(fs.readFileSync(latencyPath, 'utf-8'));
+    expect(offData['pre-search'].count).toBe(1);
+    expect(offData['hint-context']).toBeUndefined();
+
+    runHook('pre-search', SEARCH, ON);
+    const onData = JSON.parse(fs.readFileSync(latencyPath, 'utf-8'));
+    expect(onData['pre-search'].count).toBe(2);
+    expect(onData['hint-context'].count).toBe(1);
+    expect(onData['hint-context'].max).toBeGreaterThanOrEqual(0);
+  });
+
+  it('works against real better-sqlite3 openDb for symbol and file hints (including Strategy 4 and find -name)', async () => {
+    git('init', '-q');
+    git('commit', '-q', '--allow-empty', '-m', 'c0');
+    const { openDb, closeDb } = await import(
+      pathToFileURL(path.join(MONOGRAPH_PKG, 'dist/src/storage/db.js')).href
+    );
+    const db = openDb(path.join(tmp, '.monomind', 'monograph.db'));
+    db.prepare("INSERT INTO index_meta VALUES ('last_commit_hash', ?)").run(
+      git('rev-parse', 'HEAD'),
+    );
+    const insN = db.prepare(
+      'INSERT INTO nodes (id, name, label, file_path, start_line, end_line, norm_label) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    );
+    const insE = db.prepare(
+      'INSERT INTO edges (id, source_id, target_id, relation, confidence, confidence_score) VALUES (?, ?, ?, ?, ?, ?)',
+    );
+    insN.run(
+      'file_w',
+      'score-widget.ts',
+      'File',
+      'src/score-widget.ts',
+      null,
+      null,
+      'score-widget.ts',
+    );
+    insN.run(
+      't1',
+      'widget.test.ts',
+      'File',
+      'src/__tests__/widget.test.ts',
+      null,
+      null,
+      'widget.test.ts',
+    );
+    insN.run('i1', 'board.ts', 'File', 'src/ui/board.ts', null, null, 'board.ts');
+    insE.run('et', 't1', 'file_w', 'TESTS', 'INFERRED', 0.7);
+    insE.run('ei', 'i1', 'file_w', 'IMPORTS', 'EXTRACTED', 0.9);
+    // Direct call with undefined start_line (File hint shape) must not crash better-sqlite3.
+    const direct = _hintContextBlock(db, {
+      name: 'score-widget.ts',
+      file_path: 'src/score-widget.ts',
+    });
+    expect(direct).toContain('[MONOGRAPH_CONTEXT] score-widget.ts (File)');
+    expect(direct).toContain('tests: src/__tests__/widget.test.ts');
+    expect(direct).toContain('importers: src/ui/board.ts');
+    expect(
+      _hintContextBlock(db, { file_path: 'src/score-widget.ts' }, { maxTokens: 25 }).length,
+    ).toBeLessThanOrEqual(100);
+    closeDb(db);
+
+    fs.mkdirSync(path.join(tmp, 'node_modules', '@monoes'), { recursive: true });
+    fs.symlinkSync(
+      MONOGRAPH_PKG,
+      path.join(tmp, 'node_modules', '@monoes', 'monograph'),
+      'junction',
+    );
+
+    // Strategy 3: dotted filename
+    const fileCtx = contextOf(
+      runHook('pre-search', { tool_name: 'Grep', tool_input: { pattern: 'score-widget.ts' } }, ON),
+    );
+    expect(fileCtx).toContain('[MONOGRAPH_CONTEXT] score-widget.ts (File)');
+    expect(fileCtx).toContain('importers: src/ui/board.ts');
+
+    // Strategy 4: hyphenated path fragment (previously omitted n.name in SELECT)
+    const fragCtx = contextOf(
+      runHook('pre-search', { tool_name: 'Grep', tool_input: { pattern: 'score-widget' } }, ON),
+    );
+    expect(fragCtx).toContain('[MONOGRAPH_CONTEXT] score-widget.ts (File)');
+
+    // pre-bash find -name (previously omitted n.name in SELECT)
+    const findCtx = contextOf(
+      runHook(
+        'pre-bash',
+        { tool_name: 'Bash', tool_input: { command: 'find src -name "score-widget.ts"' } },
+        ON,
+      ),
+    );
+    expect(findCtx).toContain('[MONOGRAPH_CONTEXT] score-widget.ts (File)');
   });
 });

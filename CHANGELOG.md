@@ -4,6 +4,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+- The opt-in `[MONOGRAPH_CONTEXT]` grep-hint block (`MONOMIND_HINT_CONTEXT=1`, off by default, #888) now works on file-level hints under `better-sqlite3` (including path-fragment and `find -name` matches), supports token-cap and confidence-threshold overrides (`MONOMIND_HINT_CONTEXT_MAX_TOKENS`, `MONOMIND_HINT_CONTEXT_THRESHOLD`), and records per-block latency under `hint-context` in `.monomind/metrics/hook-latency.json`.
 - Commits and pull requests are no longer signed by an AI: `monomind init` and `init upgrade` turn Claude Code's attribution off unless your settings already choose one, org roles start with it off, and the shipped agents carry no "Generated with" line.
 
 - Org `org_learn`, `kgPromote`, and `org memory promote`/`rollback` are restricted to the coordinator role (or the operator CLI), while `org_remember` stays available to every role and `org_recall`, `org memory search`, and org-scoped `memory_kg_search` display each authoring role's declared capabilities beside its name (including `access: full, git: push` when `policy.access` is `full`).

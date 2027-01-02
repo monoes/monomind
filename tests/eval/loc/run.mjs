@@ -278,6 +278,7 @@ function runTrial(run) {
     const extra = {
       MONOMIND_GRAPH_GATE: 'off',
       ...(arm.hint === 'block' ? { MONOMIND_HINT_CONTEXT: '1' } : {}),
+      ...(arm.hintEnv ?? {}),
     };
     writeFileSync(
       settingsFile,

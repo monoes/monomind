@@ -128,7 +128,7 @@ function _getBudgetStatus() {
   } catch (e) { return null; }
 }
 
-function _recordHookLatency(handlerName, durationMs) {
+function _recordHookLatency(handlerName, durationMs, extraEntries) {
   var f = path.join(monomindDir(CWD), 'metrics', 'hook-latency.json');
   // P2-21: hook-latency.json's per-handler count/total/max are aggregated
   // counters written by every hook invocation — a plain read-modify-write
@@ -142,12 +142,20 @@ function _recordHookLatency(handlerName, durationMs) {
       var d = {};
       try { d = JSON.parse(fs.readFileSync(f, 'utf-8')); } catch (_) {}
       if (typeof d !== 'object' || d === null) d = {};
-      var entry = d[handlerName] || { count: 0, total: 0, max: 0 };
-      entry.count++;
-      entry.total += durationMs;
-      entry.max = Math.max(entry.max, durationMs);
-      entry.mean = Math.round(entry.total / entry.count);
-      d[handlerName] = entry;
+      var pairs = [[handlerName, durationMs]];
+      if (Array.isArray(extraEntries)) {
+        for (var i = 0; i < extraEntries.length; i++) pairs.push(extraEntries[i]);
+      }
+      for (var p = 0; p < pairs.length; p++) {
+        var name = pairs[p][0];
+        var ms = pairs[p][1];
+        var entry = d[name] || { count: 0, total: 0, max: 0 };
+        entry.count++;
+        entry.total += ms;
+        entry.max = Math.max(entry.max, ms);
+        entry.mean = Math.round(entry.total / entry.count);
+        d[name] = entry;
+      }
       d.lastUpdated = Date.now();
       atomicWriteFileSync(f, JSON.stringify(d));
     }, 5000);

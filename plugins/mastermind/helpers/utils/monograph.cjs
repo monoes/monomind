@@ -700,10 +700,13 @@ function injectGodNodesContext(CWD) {
 // Refs #888: the small context block a [MONOGRAPH_HINT] grows when
 // MONOMIND_HINT_CONTEXT=1 (off by default). Built only from edges at or above
 // `threshold` (AMBIGUOUS calls never count): enclosing symbol, up to three
-// callers, two tests and three importers, cut to `maxChars`. Returns null when
-// the node or the edges table is missing; the caller keeps the one-line hint.
+// callers, two tests and three importers, capped in tokens (default 150 tokens
+// = 600 chars at 4 chars/token). Returns null when the node or the edges table
+// is missing; the caller keeps the one-line hint.
 var HINT_CONTEXT_THRESHOLD = 0.5;
-var HINT_CONTEXT_MAX_CHARS = 600;
+var HINT_CONTEXT_CHARS_PER_TOKEN = 4;
+var HINT_CONTEXT_MAX_TOKENS = 150;
+var HINT_CONTEXT_MAX_CHARS = HINT_CONTEXT_MAX_TOKENS * HINT_CONTEXT_CHARS_PER_TOKEN;
 
 // Names and paths come from the indexed source, so they are data: one line
 // each, no control characters, and bounded so a long name cannot push the
@@ -720,20 +723,61 @@ function _hintContextEnabled() {
   return String(process.env.MONOMIND_HINT_CONTEXT || '') === '1';
 }
 
+function _hintContextThreshold(opts) {
+  if (opts && opts.threshold != null) {
+    var o = Number(opts.threshold);
+    if (Number.isFinite(o)) return o;
+  }
+  var raw = process.env.MONOMIND_HINT_CONTEXT_THRESHOLD;
+  if (raw !== undefined && raw !== '') {
+    var v = Number(raw);
+    if (Number.isFinite(v) && v >= 0 && v <= 1) return v;
+  }
+  return HINT_CONTEXT_THRESHOLD;
+}
+
+function _hintContextMaxChars(opts) {
+  if (opts && opts.maxChars != null && Number(opts.maxChars) > 0) {
+    return Math.max(16, Math.floor(Number(opts.maxChars)));
+  }
+  if (opts && opts.maxTokens != null && Number(opts.maxTokens) > 0) {
+    return Math.max(16, Math.floor(Number(opts.maxTokens) * HINT_CONTEXT_CHARS_PER_TOKEN));
+  }
+  var raw = process.env.MONOMIND_HINT_CONTEXT_MAX_TOKENS;
+  if (raw !== undefined && raw !== '') {
+    var t = Number(raw);
+    if (Number.isFinite(t) && t > 0) return Math.max(16, Math.floor(t * HINT_CONTEXT_CHARS_PER_TOKEN));
+  }
+  return HINT_CONTEXT_MAX_CHARS;
+}
+
 function _hintContextBlock(db, row, opts) {
   opts = opts || {};
-  var threshold = opts.threshold != null ? opts.threshold : HINT_CONTEXT_THRESHOLD;
-  var maxChars = opts.maxChars || HINT_CONTEXT_MAX_CHARS;
+  if (!row || typeof row !== 'object') return null;
+  var threshold = _hintContextThreshold(opts);
+  var maxChars = _hintContextMaxChars(opts);
   try {
-    var node = db.prepare(
-      'SELECT id, name, label, file_path, start_line, end_line FROM nodes ' +
-      'WHERE name = ? AND file_path = ? AND (start_line = ? OR ? IS NULL) LIMIT 1'
-    ).get(row.name, row.file_path, row.start_line, row.start_line);
+    var node = null;
+    if (row.id != null) {
+      node = db.prepare(
+        'SELECT id, name, label, file_path, start_line, end_line FROM nodes WHERE id = ? LIMIT 1'
+      ).get(row.id);
+    } else if (row.name != null && row.file_path != null) {
+      var startLine = row.start_line != null ? row.start_line : null;
+      node = db.prepare(
+        'SELECT id, name, label, file_path, start_line, end_line FROM nodes ' +
+        'WHERE name = ? AND file_path = ? AND (start_line = ? OR ? IS NULL) LIMIT 1'
+      ).get(row.name, row.file_path, startLine, startLine);
+    } else if (row.file_path != null) {
+      node = db.prepare(
+        "SELECT id, name, label, file_path, start_line, end_line FROM nodes WHERE file_path = ? AND label = 'File' LIMIT 1"
+      ).get(row.file_path);
+    }
     if (!node) return null;
     var fileNode = node.label === 'File' ? node : db.prepare(
       "SELECT id FROM nodes WHERE file_path = ? AND label = 'File' LIMIT 1"
     ).get(node.file_path);
-    var confident = ' AND e.confidence_score >= ? AND e.confidence != \'AMBIGUOUS\'';
+    var confident = " AND e.confidence_score >= ? AND COALESCE(e.confidence, '') != 'AMBIGUOUS'";
     var lines = [];
     var head = '[MONOGRAPH_CONTEXT] ' + _hintClip(node.name, HINT_NAME_MAX) + ' (' + _hintClip(node.label, 20) + ') ' + _hintClip(node.file_path, HINT_PATH_MAX);
     if (node.start_line != null) head += ':' + node.start_line + (node.end_line != null ? '-' + node.end_line : '');
@@ -758,7 +802,8 @@ function _hintContextBlock(db, row, opts) {
         var shown = callers.slice(0, 3).map(function (c) {
           if (c.label === 'File') return _hintClip(c.file_path, HINT_PATH_MAX) + ' (module scope)';
           var where = c.file_path === node.file_path ? '' : _hintClip(c.file_path, HINT_PATH_MAX);
-          return _hintClip(c.name, HINT_NAME_MAX) + ' (' + where + (c.start_line != null ? ':' + c.start_line : '') + ')';
+          var loc = where + (c.start_line != null ? ':' + c.start_line : '');
+          return _hintClip(c.name, HINT_NAME_MAX) + (loc ? ' (' + loc + ')' : '');
         });
         var more = callers.length - 3;
         lines.push('  callers: ' + shown.join(', ') +
@@ -788,6 +833,10 @@ function _hintContextBlock(db, row, opts) {
 }
 
 module.exports = {
+  HINT_CONTEXT_THRESHOLD,
+  HINT_CONTEXT_CHARS_PER_TOKEN,
+  HINT_CONTEXT_MAX_TOKENS,
+  HINT_CONTEXT_MAX_CHARS,
   _hintContextBlock,
   _hintContextEnabled,
   _requireMonograph,
