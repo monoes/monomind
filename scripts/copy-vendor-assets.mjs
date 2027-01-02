@@ -53,7 +53,10 @@ function writeGsapLicense(gsapDir, dest) {
   writeFileSync(dest, text, 'utf8');
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+if (
+  process.argv[1] &&
+  realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
+) {
   if (target === 'monograph') {
     const dir = join(REPO_ROOT, 'packages/@monomind/monograph');
     const req = createRequire(join(dir, 'package.json'));
