@@ -4,6 +4,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+- `@monoes/monobrowse` only force-kills a persisted browser PID when `pid > 1` and the live process command line carries the session record's exact `--user-data-dir`, and `@monoes/monodesign` URL scans close their launched browser on `SIGINT`/`SIGTERM` without changing process exit behaviour.
 - `@monoes/monobrowse` (`browse open`/`close` and `closeBrowser`) and `@monoes/monodesign` URL scans now kill detached browser process groups and close browsers on mid-setup failures instead of leaving orphan headless Chrome or Edge processes running.
 - Commits and pull requests are no longer signed by an AI: `monomind init` and `init upgrade` turn Claude Code's attribution off unless your settings already choose one, org roles start with it off, and the shipped agents carry no "Generated with" line.
 

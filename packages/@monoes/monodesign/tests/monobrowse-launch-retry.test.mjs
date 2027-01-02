@@ -3,13 +3,20 @@
 // fresh profile dir. These tests drive it with a fake launcher, no Chrome.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
   launchMonobrowseBrowser,
   launchWithColdStartRetry,
 } from '../cli/engine/engines/browser/drivers.mjs';
 import { detectUrl } from '../cli/engine/engines/browser/detect-url.mjs';
+
+const DRIVERS_URL = pathToFileURL(
+  path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../cli/engine/engines/browser/drivers.mjs'),
+).href;
 
 function fakeLauncher(outcomes) {
   const calls = [];
@@ -116,5 +123,117 @@ describe('browser cleanup on mid-setup failure', () => {
       /newPage boom/,
     );
     assert.equal(closed, 1, 'browser must be closed when newPage fails');
+  });
+});
+
+function isPidAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function waitForPidDead(pid, timeoutMs = 2000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (!isPidAlive(pid)) return true;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  return !isPidAlive(pid);
+}
+
+async function runInterruptedScan(signal, { hostExitCode = null } = {}) {
+  const script = `
+    import { spawn } from 'node:child_process';
+    import { launchMonobrowseBrowser } from ${JSON.stringify(DRIVERS_URL)};
+    ${hostExitCode !== null ? `process.on(${JSON.stringify(signal)}, () => process.exit(${hostExitCode}));` : ''}
+    let childPid;
+    let profileDir;
+    const fakeMb = {
+      async launchBrowser({ userDataDir }) {
+        profileDir = userDataDir;
+        const child = spawn(
+          process.execPath,
+          ['-e', 'setInterval(() => {}, 1000)', '--', '--user-data-dir=' + userDataDir],
+          { detached: true, stdio: 'ignore' },
+        );
+        child.unref();
+        childPid = child.pid;
+        return 45333;
+      },
+      getLaunchedPid() { return childPid; },
+      async connectToTarget() {
+        return { client: { close() {}, send: async () => ({}) } };
+      },
+      async closeBrowser() {},
+    };
+    await launchMonobrowseBrowser({ monobrowse: fakeMb });
+    process.stdout.write(JSON.stringify({ childPid, profileDir }) + '\\n');
+    setInterval(() => {}, 1000);
+  `;
+
+  const proc = spawn(process.execPath, ['--input-type=module', '-e', script], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stdout = '';
+  let stderr = '';
+  let info;
+  proc.stderr.on('data', (d) => { stderr += d.toString(); });
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`Timed out waiting for READY. stderr=${stderr}`)), 10_000);
+    proc.stdout.on('data', (chunk) => {
+      stdout += chunk.toString();
+      const nl = stdout.indexOf('\n');
+      if (nl !== -1) {
+        clearTimeout(timer);
+        info = JSON.parse(stdout.slice(0, nl));
+        resolve();
+      }
+    });
+    proc.once('exit', (code, sig) => {
+      clearTimeout(timer);
+      if (!info) reject(new Error(`Child exited early: code=${code} signal=${sig} stderr=${stderr}`));
+    });
+  });
+
+  const exited = new Promise((resolve) => {
+    proc.once('exit', (code, sig) => resolve({ code, signal: sig }));
+  });
+  proc.kill(signal);
+  const exitResult = await exited;
+  return { ...info, exitResult };
+}
+
+describe('browser cleanup on SIGINT/SIGTERM', { skip: process.platform === 'win32' }, () => {
+  for (const signal of ['SIGINT', 'SIGTERM']) {
+    it(`kills active detection browser on ${signal} while preserving default signal exit`, async () => {
+      const { childPid, profileDir, exitResult } = await runInterruptedScan(signal);
+      try {
+        assert.equal(exitResult.code, null, 'default exit code must remain null');
+        assert.equal(exitResult.signal, signal, `must still terminate by ${signal}`);
+        assert.equal(await waitForPidDead(childPid), true, `launched browser ${childPid} must be killed`);
+        assert.equal(fs.existsSync(profileDir), false, 'profile dir must be removed');
+      } finally {
+        try { process.kill(-childPid, 'SIGKILL'); } catch {}
+        try { process.kill(childPid, 'SIGKILL'); } catch {}
+        fs.rmSync(profileDir, { recursive: true, force: true });
+      }
+    });
+  }
+
+  it('kills active detection browser on SIGINT without overriding an existing host SIGINT handler', async () => {
+    const { childPid, profileDir, exitResult } = await runInterruptedScan('SIGINT', { hostExitCode: 42 });
+    try {
+      assert.equal(exitResult.code, 42, 'host SIGINT handler exit code must be preserved');
+      assert.equal(exitResult.signal, null);
+      assert.equal(await waitForPidDead(childPid), true, `launched browser ${childPid} must be killed`);
+      assert.equal(fs.existsSync(profileDir), false, 'profile dir must be removed');
+    } finally {
+      try { process.kill(-childPid, 'SIGKILL'); } catch {}
+      try { process.kill(childPid, 'SIGKILL'); } catch {}
+      fs.rmSync(profileDir, { recursive: true, force: true });
+    }
   });
 });

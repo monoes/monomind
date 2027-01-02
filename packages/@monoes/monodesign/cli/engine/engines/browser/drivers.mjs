@@ -201,12 +201,12 @@ async function launchWithColdStartRetry(launch, config) {
 }
 
 const activeLaunchedBrowsers = new Set();
-let exitCleanupRegistered = false;
+let cleanupHandlersRegistered = false;
 
 function killActiveDetectionBrowsers() {
   for (const entry of activeLaunchedBrowsers) {
-    const pid = entry.mb?.getLaunchedPid?.(entry.port);
-    if (typeof pid === 'number' && pid > 1) {
+    const pid = entry.mb?.getLaunchedPid?.(entry.port) ?? entry.pid;
+    if (typeof pid === 'number' && Number.isInteger(pid) && pid > 1 && pid !== process.pid) {
       if (process.platform !== 'win32') {
         try {
           process.kill(-pid, 'SIGKILL');
@@ -223,12 +223,41 @@ function killActiveDetectionBrowsers() {
     removeProfileDir(entry.userDataDir);
   }
   activeLaunchedBrowsers.clear();
+  unregisterCleanupHandlers();
 }
 
-function registerExitCleanup() {
-  if (exitCleanupRegistered) return;
-  exitCleanupRegistered = true;
-  process.once('exit', killActiveDetectionBrowsers);
+function handleTerminationSignal(signal) {
+  killActiveDetectionBrowsers();
+  // Preserve any caller-installed signal handler; only re-raise when we were
+  // the sole listener so default signal termination semantics stay unchanged.
+  if (process.listenerCount(signal) > 0) return;
+  if (process.platform === 'win32') {
+    process.exit(signal === 'SIGINT' ? 130 : 143);
+  }
+  try {
+    process.kill(process.pid, signal);
+  } catch {
+    process.exit(signal === 'SIGINT' ? 130 : 143);
+  }
+}
+
+const onSigint = () => handleTerminationSignal('SIGINT');
+const onSigterm = () => handleTerminationSignal('SIGTERM');
+
+function registerCleanupHandlers() {
+  if (cleanupHandlersRegistered) return;
+  cleanupHandlersRegistered = true;
+  process.on('exit', killActiveDetectionBrowsers);
+  process.prependListener('SIGINT', onSigint);
+  process.prependListener('SIGTERM', onSigterm);
+}
+
+function unregisterCleanupHandlers() {
+  if (!cleanupHandlersRegistered) return;
+  cleanupHandlersRegistered = false;
+  process.off('exit', killActiveDetectionBrowsers);
+  process.off('SIGINT', onSigint);
+  process.off('SIGTERM', onSigterm);
 }
 
 async function launchMonobrowseBrowser(options = {}) {
@@ -270,9 +299,14 @@ async function launchMonobrowseBrowser(options = {}) {
     mb.launchBrowser,
     { port, headless, args: launchArgs, launchTimeoutMs },
   );
-  const activeEntry = { port: launchedPort, userDataDir, mb };
+  const activeEntry = {
+    port: launchedPort,
+    pid: mb.getLaunchedPid?.(launchedPort),
+    userDataDir,
+    mb,
+  };
   activeLaunchedBrowsers.add(activeEntry);
-  registerExitCleanup();
+  registerCleanupHandlers();
 
   // Control connection (to the initial about:blank tab) — used for lifecycle
   // commands; detection pages get their own dedicated connections. If
@@ -282,6 +316,7 @@ async function launchMonobrowseBrowser(options = {}) {
     control = await mb.connectToTarget(launchedPort);
   } catch (error) {
     activeLaunchedBrowsers.delete(activeEntry);
+    if (activeLaunchedBrowsers.size === 0) unregisterCleanupHandlers();
     if (typeof mb.closeBrowser === 'function') {
       await mb.closeBrowser(null, launchedPort).catch(() => {});
     }
@@ -323,6 +358,7 @@ async function launchMonobrowseBrowser(options = {}) {
         await waitForCdpPortRelease(launchedPort);
       } finally {
         activeLaunchedBrowsers.delete(activeEntry);
+        if (activeLaunchedBrowsers.size === 0) unregisterCleanupHandlers();
         control.client.close();
         // Best effort, twice: Chrome is still flushing profile data when the
         // port comes back, so an immediate delete gets a few files recreated

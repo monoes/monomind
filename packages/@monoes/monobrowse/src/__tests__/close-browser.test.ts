@@ -50,6 +50,18 @@ class FakeWs {
 
 vi.mock('ws', () => ({ WebSocket: FakeWs }));
 
+const TEST_PROFILE_DIR = '/tmp/monobrowse-close-test-profile';
+vi.mock('../browser/org-leases-proc.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../browser/org-leases-proc.js')>();
+  return {
+    ...actual,
+    readProcessArgs: vi.fn(() => ({
+      kind: 'argv' as const,
+      args: ['chrome', `--user-data-dir=${TEST_PROFILE_DIR}`],
+    })),
+  };
+});
+
 let tempDir: string;
 let killSpy: ReturnType<typeof vi.spyOn>;
 
@@ -76,7 +88,7 @@ async function writePersistedPort(port: number, pid: number, savedAt: number): P
   await mkdir(dir, { recursive: true });
   await writeFile(
     join(dir, `${port}.json`),
-    JSON.stringify({ port, pid, launched: true, savedAt }),
+    JSON.stringify({ port, pid, userDataDir: TEST_PROFILE_DIR, launched: true, savedAt }),
     'utf-8',
   );
 }

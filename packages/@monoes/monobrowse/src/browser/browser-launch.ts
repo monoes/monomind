@@ -315,16 +315,19 @@ async function launchOnFreePort(config: BrowserConfig, port: number): Promise<nu
   // closeBrowser() could ever reach it — stop it (and its detached process
   // group on POSIX) rather than leave it running.
   const killUntracked = () => {
-    if (!child.pid) return;
+    const pid = child.pid;
+    if (typeof pid !== 'number' || !Number.isInteger(pid) || pid <= 1 || pid === process.pid) {
+      return;
+    }
     if (process.platform !== 'win32') {
       try {
-        process.kill(-child.pid, 'SIGKILL');
+        process.kill(-pid, 'SIGKILL');
       } catch {
         /* process group already gone */
       }
     }
     try {
-      process.kill(child.pid, 'SIGKILL');
+      process.kill(pid, 'SIGKILL');
     } catch {
       /* already gone */
     }

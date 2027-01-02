@@ -1,4 +1,13 @@
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync as rawMkdtempSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -24,5 +33,27 @@ describe('tracked mkdtempSync', () => {
 
     cleanupTrackedDirs();
     expect(existsSync(d)).toBe(false);
+  });
+
+  it('does not chmod a hardlinked file outside the tracked temp directory', () => {
+    if (process.platform === 'win32') return;
+    const outsideDir = rawMkdtempSync(join(tmpdir(), 'track-outside-'));
+    const outsideFile = join(outsideDir, 'outside.txt');
+    writeFileSync(outsideFile, 'readonly\n');
+    chmodSync(outsideFile, 0o444);
+
+    const d = mkdtempSync(join(tmpdir(), 'track-inside-'));
+    const roSub = join(d, 'ro');
+    mkdirSync(roSub, { recursive: true });
+    linkSync(outsideFile, join(roSub, 'linked.txt'));
+    chmodSync(roSub, 0o500);
+
+    try {
+      cleanupTrackedDirs();
+      expect(existsSync(d)).toBe(false);
+      expect(statSync(outsideFile).mode & 0o777).toBe(0o444);
+    } finally {
+      rmSync(outsideDir, { recursive: true, force: true });
+    }
   });
 });

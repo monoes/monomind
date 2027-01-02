@@ -15,10 +15,15 @@ function makeWritable(dir: string): void {
   }
   if (st.isSymbolicLink()) return;
   if (st.isFile()) {
-    try {
-      chmodSync(dir, st.mode | 0o200);
-    } catch {
-      /* gone or not ours */
+    // POSIX unlink needs only parent-directory write+exec permission; on Windows
+    // a read-only attribute blocks unlink, but never chmod a hardlinked inode
+    // whose other link may live outside the temp directory.
+    if (process.platform === 'win32' && st.nlink === 1) {
+      try {
+        chmodSync(dir, st.mode | 0o200);
+      } catch {
+        /* gone or not ours */
+      }
     }
     return;
   }

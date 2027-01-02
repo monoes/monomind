@@ -1,5 +1,14 @@
 import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -15,6 +24,28 @@ describe('removeTree', () => {
     chmodSync(join(root, 'inputs'), 0o500);
     removeTree(root);
     expect(existsSync(root)).toBe(false);
+  });
+
+  it('does not chmod a hardlinked file outside the temp directory', () => {
+    if (process.platform === 'win32') return;
+    const outsideDir = mkdtempSync(join(tmpdir(), 'rt-outside-'));
+    const outsideFile = join(outsideDir, 'secret.txt');
+    writeFileSync(outsideFile, 'do not chmod\n');
+    chmodSync(outsideFile, 0o444);
+
+    const root = mkdtempSync(join(tmpdir(), 'rt-inside-'));
+    const roSub = join(root, 'ro');
+    mkdirSync(roSub, { recursive: true });
+    linkSync(outsideFile, join(roSub, 'linked.txt'));
+    chmodSync(roSub, 0o500);
+
+    try {
+      removeTree(root);
+      expect(existsSync(root)).toBe(false);
+      expect(statSync(outsideFile).mode & 0o777).toBe(0o444);
+    } finally {
+      rmSync(outsideDir, { recursive: true, force: true });
+    }
   });
 
   it('is fine with a path that is not there', () => {

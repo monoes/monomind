@@ -268,7 +268,7 @@ function parseSessionRecord(raw: string): SessionRecord | null {
     port: data.port,
     launched: data.launched !== false,
     pid:
-      typeof data.pid === 'number' && Number.isInteger(data.pid) && data.pid > 0
+      typeof data.pid === 'number' && Number.isInteger(data.pid) && data.pid > 1
         ? data.pid
         : undefined,
     userDataDir: typeof data.userDataDir === 'string' ? data.userDataDir : undefined,
