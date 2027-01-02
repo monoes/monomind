@@ -14,11 +14,11 @@ for (const [name, _] of [
   ['monolith', mono],
   ['modular', mod],
 ]) {
-  test(`${name}: negative start clamping works for slice and takeRight`, () => {
+  test(`${name}: negative start clamping and negative end offsets work`, () => {
     assert.deepEqual(_.slice([1, 2, 3], -5), [1, 2, 3]);
     assert.deepEqual(_.slice([1, 2, 3], -2), [2, 3]);
+    assert.deepEqual(_.slice([1, 2, 3, 4], 1, -1), [2, 3]);
     assert.deepEqual(_.takeRight([1, 2, 3], 5), [1, 2, 3]);
-    assert.deepEqual(_.takeRight([1, 2, 3], 2), [2, 3]);
     assert.deepEqual(_.dropRight([1, 2, 3], 5), []);
   });
 }

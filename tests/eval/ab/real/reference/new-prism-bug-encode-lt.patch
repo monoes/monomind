@@ -1,7 +1,8 @@
-diff -ruN a/x b/x
---- a/components/prism-core.js	2027-01-02 12:17:06
-+++ b/components/prism-core.js	2027-01-02 12:17:06
-@@ -88,7 +88,7 @@
+diff --git a/components/prism-core.js b/components/prism-core.js
+index bf8ebec48..acd3d122b 100644
+--- a/components/prism-core.js
++++ b/components/prism-core.js
+@@ -88,7 +88,7 @@ var Prism = (function (_self) {
  				} else if (Array.isArray(tokens)) {
  					return tokens.map(encode);
  				} else {
@@ -10,10 +11,20 @@ diff -ruN a/x b/x
  				}
  			},
  
-diff -ruN a/x b/x
---- a/prism.js	2027-01-02 12:17:06
-+++ b/prism.js	2027-01-02 12:17:06
-@@ -93,7 +93,7 @@
+@@ -874,7 +874,7 @@ var Prism = (function (_self) {
+ 
+ 		var attributes = '';
+ 		for (var name in env.attributes) {
+-			attributes += ' ' + name + '="' + (env.attributes[name] || '') + '"';
++			attributes += ' ' + name + '="' + (env.attributes[name] || '').replace(/"/g, '&quot;') + '"';
+ 		}
+ 
+ 		return '<' + env.tag + ' class="' + env.classes.join(' ') + '"' + attributes + '>' + env.content + '</' + env.tag + '>';
+diff --git a/prism.js b/prism.js
+index de3aab5cb..13a9c6696 100644
+--- a/prism.js
++++ b/prism.js
+@@ -93,7 +93,7 @@ var Prism = (function (_self) {
  				} else if (Array.isArray(tokens)) {
  					return tokens.map(encode);
  				} else {
@@ -22,3 +33,12 @@ diff -ruN a/x b/x
  				}
  			},
  
+@@ -879,7 +879,7 @@ var Prism = (function (_self) {
+ 
+ 		var attributes = '';
+ 		for (var name in env.attributes) {
+-			attributes += ' ' + name + '="' + (env.attributes[name] || '') + '"';
++			attributes += ' ' + name + '="' + (env.attributes[name] || '').replace(/"/g, '&quot;') + '"';
+ 		}
+ 
+ 		return '<' + env.tag + ' class="' + env.classes.join(' ') + '"' + attributes + '>' + env.content + '</' + env.tag + '>';

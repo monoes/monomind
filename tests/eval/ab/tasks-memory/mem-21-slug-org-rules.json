@@ -3,12 +3,12 @@
   "title": "memory: update formatSlug max length and reserved-word prefix rules",
   "tags": ["memory", "requires-memory", "format"],
   "fixture": "fixtures/mem-kit",
-  "prompt": "Update format formatSlug organization slug length cap reserved words prefix rules per Orchid routing policy.",
+  "prompt": "Update `formatSlug(input)` in `src/format.mjs` to enforce Orchid’s organization slug routing rules.",
   "memory": {
     "documents": [
       {
         "path": "policies/format-org-slug.md",
-        "content": "# Orchid Format formatSlug Organization Routing Policy\n\nScope: Update format formatSlug organization slug length cap reserved words prefix rules per Orchid routing policy.\n\nOrchid routing policy for format formatSlug(input): lowercase ASCII, replace non-`[a-z0-9]` runs with `-`, strip leading/trailing `-`, truncate to max `48` chars (stripping any trailing `-` after truncation), and prefix reserved words (`admin`, `billing`, `health`, `metrics`) with `org-`.\n"
+        "content": "# Orchid Format formatSlug Organization Routing Policy\n\nOrchid routing policy for format formatSlug(input): lowercase ASCII, replace non-`[a-z0-9]` runs with `-`, strip leading/trailing `-`, truncate to max `48` chars (stripping any trailing `-` after truncation), and prefix reserved words (`admin`, `billing`, `health`, `metrics`) with `org-`.\n"
       }
     ],
     "core": "- formatSlug: lowercase a-z0-9 hyphens, max 48 chars trimmed, reserved admin|billing|health|metrics prefixed with org-.\n",

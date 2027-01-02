@@ -1,5 +1,5 @@
 {
-  "_comment": "Memory A/B arms (#900), used with --arms-file tests/eval/ab/arms-memory.json. Every arm uses --settings project so Claude Code keeps its system prompt, disables auto-memory and account MCP servers. mem-off / mem-on seed task documents into the project Second Brain via external doc ingest + per-workspace paired dashboard; core writes .monomind/memory/core.md (no dashboard); claudemd writes the same facts into CLAUDE.md on a plain workspace (no dashboard); plain has no memory seeding at all.",
+  "_comment": "Memory A/B arms (#900), used with --arms-file tests/eval/ab/arms-memory.json. Every arm uses --settings project so Claude Code keeps its system prompt, disables auto-memory and account MCP servers. mem-off / mem-on seed task documents into the project Second Brain via external doc ingest + per-workspace paired dashboard using the real gate settings the product ships (no fused-gate or floor overrides); core writes .monomind/memory/core.md (no dashboard); claudemd writes the same facts into CLAUDE.md on a plain workspace (no dashboard); plain has no memory seeding at all. Assumed tokens are sized for the 6-file mem-kit fixture (~2-3x the #723 small-fixture pilot) so Step 6 (mem-off, mem-on, claudemd x 2 reps at $2/$10) fits within $55.",
   "arms": {
     "plain": {
       "settings": "project",
@@ -10,7 +10,7 @@
         "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
         "MCP_CONNECTION_NONBLOCKING": "0"
       },
-      "assume": { "inputTokens": 80000, "outputTokens": 3000 }
+      "assume": { "inputTokens": 65000, "outputTokens": 2500 }
     },
     "mem-off": {
       "settings": "project",
@@ -22,7 +22,7 @@
         "MCP_CONNECTION_NONBLOCKING": "0",
         "MONOMIND_SECOND_BRAIN": "off"
       },
-      "assume": { "inputTokens": 150000, "outputTokens": 3000 }
+      "assume": { "inputTokens": 110000, "outputTokens": 2500 }
     },
     "mem-on": {
       "settings": "project",
@@ -31,10 +31,9 @@
       "env": {
         "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
         "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
-        "MCP_CONNECTION_NONBLOCKING": "0",
-        "MONOMIND_SECOND_BRAIN_FUSED_GATE": "1"
+        "MCP_CONNECTION_NONBLOCKING": "0"
       },
-      "assume": { "inputTokens": 150000, "outputTokens": 3000 }
+      "assume": { "inputTokens": 110000, "outputTokens": 2500 }
     },
     "core": {
       "settings": "project",
@@ -45,7 +44,7 @@
         "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
         "MCP_CONNECTION_NONBLOCKING": "0"
       },
-      "assume": { "inputTokens": 120000, "outputTokens": 3000 }
+      "assume": { "inputTokens": 90000, "outputTokens": 2500 }
     },
     "claudemd": {
       "settings": "project",
@@ -56,7 +55,7 @@
         "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
         "MCP_CONNECTION_NONBLOCKING": "0"
       },
-      "assume": { "inputTokens": 85000, "outputTokens": 3000 }
+      "assume": { "inputTokens": 70000, "outputTokens": 2500 }
     }
   }
 }

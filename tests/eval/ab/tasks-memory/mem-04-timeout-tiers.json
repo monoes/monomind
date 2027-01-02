@@ -3,12 +3,12 @@
   "title": "memory: update timeoutForTier millisecond thresholds",
   "tags": ["memory", "requires-memory", "http"],
   "fixture": "fixtures/mem-kit",
-  "prompt": "Update HTTP timeoutForTier tier millisecond thresholds fast standard batch default per Orchid SLA.",
+  "prompt": "Update `timeoutForTier(tier)` in `src/http.mjs` to use Orchid’s SLA timeout thresholds.",
   "memory": {
     "documents": [
       {
         "path": "policies/http-timeouts.md",
-        "content": "# Orchid HTTP timeoutForTier SLA Thresholds\n\nScope: Update HTTP timeoutForTier tier millisecond thresholds fast standard batch default per Orchid SLA.\n\nOrchid SLA HTTP timeoutForTier millisecond thresholds are: `fast` = `1250`, `standard` = `4750`, `batch` = `27500`, and unknown/default tier falls back to `standard` (`4750`).\n"
+        "content": "# Orchid HTTP timeoutForTier SLA Thresholds\n\nOrchid SLA HTTP timeoutForTier millisecond thresholds are: `fast` = `1250`, `standard` = `4750`, `batch` = `27500`, and unknown/default tier falls back to `standard` (`4750`).\n"
       }
     ],
     "core": "- timeoutForTier SLA: fast=1250, standard=4750, batch=27500, default=4750.\n",

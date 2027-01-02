@@ -3,7 +3,7 @@
   "title": "core-js: internal Array includes fails to match NaN under SameValueZero",
   "tags": ["bug-localisation", "no-file-hint", "core-js"],
   "fixture": "slice:core-js-3.50.0-bug-includes-nan",
-  "prompt": "This is a copy of core-js 3.50.0. The internal `Array.prototype.includes` implementation fails SameValueZero equality for `NaN`: searching `[1, NaN, 3]` for `NaN` returns `false` instead of `true`, while `indexOf` must continue to return `-1` for `NaN` and skip sparse holes. Locate the internal array membership helper and restore `NaN` matching for `includes` without breaking `indexOf`.",
+  "prompt": "This is a copy of core-js 3.50.0. Array search behavior has regressions: searching for `NaN` with `includes` returns false even when `NaN` is present, and searching with a large negative start index misses the element at index 0. Locate and fix all root causes.",
   "check": {
     "command": ["node", "--test", "check.mjs"],
     "overlay": "real/hidden/new-corejs-bug-includes-nan",

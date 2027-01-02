@@ -3,12 +3,12 @@
   "title": "memory: update evictEntries high/low watermark LRU eviction",
   "tags": ["memory", "requires-memory", "cache"],
   "fixture": "fixtures/mem-kit",
-  "prompt": "Update cache evictEntries high watermark low watermark LRU eviction capacity policy per Orchid ops guide.",
+  "prompt": "Update `evictEntries(entries, capacity)` in `src/cache.mjs` to follow Orchid’s cache watermark eviction guide.",
   "memory": {
     "documents": [
       {
         "path": "policies/cache-eviction-watermarks.md",
-        "content": "# Orchid Cache evictEntries Watermark Eviction Guide\n\nScope: Update cache evictEntries high watermark low watermark LRU eviction capacity policy per Orchid ops guide.\n\nOrchid ops guide for cache evictEntries(entries, capacity) (entries ordered oldest-first): do not evict when `entries.length <= Math.floor(capacity * 0.85)`; when above that 85% high watermark, evict oldest entries from the front so the remaining array has length `Math.floor(capacity * 0.60)` (the 60% low watermark).\n"
+        "content": "# Orchid Cache evictEntries Watermark Eviction Guide\n\nOrchid ops guide for cache evictEntries(entries, capacity) (entries ordered oldest-first): do not evict when `entries.length <= Math.floor(capacity * 0.85)`; when above that 85% high watermark, evict oldest entries from the front so the remaining array has length `Math.floor(capacity * 0.60)` (the 60% low watermark).\n"
       }
     ],
     "core": "- evictEntries: trigger if length > floor(0.85*capacity), drop oldest down to floor(0.60*capacity).\n",

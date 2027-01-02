@@ -3,7 +3,7 @@
   "title": "prismjs: HTML encoding fails to escape < characters in highlighted output",
   "tags": ["bug-localisation", "no-file-hint", "prismjs"],
   "fixture": "slice:prismjs-1.30.0-bug-encode-lt",
-  "prompt": "This is a copy of PrismJS 1.30.0 (containing both the bundled entry point and the core component plus language components). HTML escaping during highlighting has a regression: `<` characters inside plain text and nested tokens are no longer escaped to `&lt;`, allowing raw `<script>` tags to pass straight through `Prism.highlight`. Both the main entry point and the standalone core component are affected. Locate the HTML-encoding utility and fix it in every copy.",
+  "prompt": "This is a copy of PrismJS 1.30.0 (both the main bundle and the core component). HTML escaping has regressions: `<` characters in highlighted code are left unescaped, and double quotes inside custom token attributes added by wrap hooks are left unescaped. Fix all affected places in both builds.",
   "check": {
     "command": ["node", "--test", "check.mjs"],
     "overlay": "real/hidden/new-prism-bug-encode-lt",

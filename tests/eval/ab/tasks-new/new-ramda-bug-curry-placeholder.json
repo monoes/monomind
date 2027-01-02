@@ -3,7 +3,7 @@
   "title": "ramda: curried functions with placeholder R.__ invoke prematurely with unresolved slots",
   "tags": ["bug-localisation", "no-file-hint", "ramda"],
   "fixture": "slice:ramda-0.31.3-bug-curry-placeholder",
-  "prompt": "This is a copy of Ramda 0.31.3 (ESM under the source directory). Placeholder partial application via `R.curryN` is miscounting remaining arguments: passing `R.__` decrements the remaining-argument counter even though the slot is still unfilled. For example, `const f = R.curryN(3, (a, b, c) => [a, b, c]); f(R.__, 2, R.__)(1).length` reports arity `0` instead of `1`, and `R.curryN(3, (a, b, c) => a + b + c)(R.__, 2, 3)` has `.length === 0` instead of `1`. Locate the currying helper and fix remaining-arity accounting for placeholders.",
+  "prompt": "This is a copy of Ramda 0.31.3 (ESM under the source directory). Partial application with the `R.__` placeholder is broken across 2-argument, 3-argument, and 4+-argument curried functions (arguments end up swapped or applied too early). Find and fix all affected currying helpers.",
   "check": {
     "command": ["node", "--test", "check.mjs"],
     "overlay": "real/hidden/new-ramda-bug-curry-placeholder",

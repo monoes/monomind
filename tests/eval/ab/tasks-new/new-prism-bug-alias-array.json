@@ -3,7 +3,7 @@
   "title": "prismjs: Token.stringify drops array aliases from rendered HTML classes",
   "tags": ["bug-localisation", "no-file-hint", "prismjs"],
   "fixture": "slice:prismjs-1.30.0-bug-alias-array",
-  "prompt": "This is a copy of PrismJS 1.30.0 (main bundle and core component). When a token has an array of aliases (e.g. `alias: [\"important\", \"bold\"]`), `Token.stringify` and `Prism.highlight` omit all of those alias class names from the rendered `<span>` element, while a single string alias still renders. Both the main bundle and the core component have this bug. Find where token aliases are added to CSS classes and fix every copy.",
+  "prompt": "This is a copy of PrismJS 1.30.0 (both the main bundle and the core component). Tokens with array aliases (and tokens passed through encoding/highlighting) lose their alias CSS classes in the rendered HTML. Fix all affected places in both builds.",
   "check": {
     "command": ["node", "--test", "check.mjs"],
     "overlay": "real/hidden/new-prism-bug-alias-array",

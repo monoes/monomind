@@ -2,14 +2,16 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as R from './source/index.js';
 
-test('equals distinguishes RegExp flags', () => {
-  assert.equal(R.equals(/abc/g, /abc/g), true);
+test('equals distinguishes RegExp flags and clone preserves all flags', () => {
   assert.equal(R.equals(/abc/g, /abc/i), false);
-  assert.equal(R.equals(/abc/m, /abc/u), false);
-  assert.equal(R.equals(/abc/y, /abc/), false);
-});
-test('uniq, without, and whereEq preserve distinct RegExp flags', () => {
-  assert.equal(R.uniq([/a/i, /a/g, /a/m, /a/i]).length, 3);
-  assert.equal(R.without([/a/i], [/a/g]).length, 1);
-  assert.equal(R.whereEq({ r: /a/g }, { r: /a/i }), false);
+  assert.equal(R.equals(/abc/im, /abc/i), false);
+  assert.equal(R.equals(/abc/gu, /abc/g), false);
+  assert.equal(R.equals(/abc/gi, /abc/gi), true);
+  const re = /hello\s+world/gim;
+  const cloned = R.clone(re);
+  assert.notEqual(cloned, re);
+  assert.equal(cloned.ignoreCase, true);
+  assert.equal(cloned.multiline, true);
+  assert.equal(cloned.global, true);
+  assert.equal(R.equals(re, cloned), true);
 });

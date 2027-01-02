@@ -1,7 +1,8 @@
-diff -ruN a/x b/x
---- a/packages/core-js/internals/array-reduce.js	2027-01-02 12:16:25
-+++ b/packages/core-js/internals/array-reduce.js	2027-01-02 12:16:26
-@@ -16,7 +16,7 @@
+diff --git a/packages/core-js/internals/array-reduce.js b/packages/core-js/internals/array-reduce.js
+index 947d64d3f..0c6b6896c 100644
+--- a/packages/core-js/internals/array-reduce.js
++++ b/packages/core-js/internals/array-reduce.js
+@@ -16,7 +16,7 @@ var createMethod = function (IS_RIGHT) {
      var length = lengthOfArrayLike(O);
      aCallable(callbackfn);
      if (length === 0 && argumentsLength < 2) throw new $TypeError(REDUCE_EMPTY);
@@ -10,3 +11,12 @@ diff -ruN a/x b/x
      var i = IS_RIGHT ? -1 : 1;
      if (argumentsLength < 2) while (true) {
        if (index in self) {
+@@ -29,7 +29,7 @@ var createMethod = function (IS_RIGHT) {
+         throw new $TypeError(REDUCE_EMPTY);
+       }
+     }
+-    for (;IS_RIGHT ? index > 0 : length > index; index += i) if (index in self) {
++    for (;IS_RIGHT ? index >= 0 : length > index; index += i) if (index in self) {
+       memo = callbackfn(memo, self[index], index, O);
+     }
+     return memo;

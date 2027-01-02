@@ -1,7 +1,8 @@
-diff -ruN a/x b/x
---- a/source/internal/_clone.js	2027-01-02 12:15:49
-+++ b/source/internal/_clone.js	2027-01-02 12:15:49
-@@ -23,6 +23,9 @@
+diff --git a/source/internal/_clone.js b/source/internal/_clone.js
+index 5834f32a7..67745c0f7 100644
+--- a/source/internal/_clone.js
++++ b/source/internal/_clone.js
+@@ -23,6 +23,9 @@ export default function _clone(value, deep, map) {
      // Check for circular and same references on the object graph and return its corresponding clone.
      var cachedCopy = map.get(value);
  
@@ -11,3 +12,12 @@ diff -ruN a/x b/x
  
      map.set(value, copiedValue);
  
+@@ -37,7 +40,7 @@ export default function _clone(value, deep, map) {
+   switch (type(value)) {
+     case 'Object':  return copy(Object.create(Object.getPrototypeOf(value)));
+     case 'Array':   return copy(Array(value.length));
+-    case 'Date':    return value;
++    case 'Date':    return new Date(value.valueOf());
+     case 'RegExp':  return _cloneRegExp(value);
+     case 'Int8Array':
+     case 'Uint8Array':

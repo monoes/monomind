@@ -1,7 +1,8 @@
-diff -ruN a/x b/x
---- a/_baseFlatten.js	2027-01-02 12:15:36
-+++ b/_baseFlatten.js	2027-01-02 12:15:36
-@@ -22,7 +22,7 @@
+diff --git a/_baseFlatten.js b/_baseFlatten.js
+index 2af370c7b..4b1e009b1 100644
+--- a/_baseFlatten.js
++++ b/_baseFlatten.js
+@@ -22,7 +22,7 @@ function baseFlatten(array, depth, predicate, isStrict, result) {
    while (++index < length) {
      var value = array[index];
      if (depth > 0 && predicate(value)) {
@@ -10,9 +11,36 @@ diff -ruN a/x b/x
          // Recursively flatten arrays (susceptible to call stack limits).
          baseFlatten(value, depth - 1, predicate, isStrict, result);
        } else {
-diff -ruN a/x b/x
---- a/lodash.js	2027-01-02 12:15:36
-+++ b/lodash.js	2027-01-02 12:15:36
+diff --git a/flatMapDepth.js b/flatMapDepth.js
+index ec9f043af..6d72005c9 100644
+--- a/flatMapDepth.js
++++ b/flatMapDepth.js
+@@ -24,7 +24,7 @@ var baseFlatten = require('./_baseFlatten'),
+  * // => [[1, 1], [2, 2]]
+  */
+ function flatMapDepth(collection, iteratee, depth) {
+-  depth = depth === undefined ? 0 : toInteger(depth);
++  depth = depth === undefined ? 1 : toInteger(depth);
+   return baseFlatten(map(collection, iteratee), depth);
+ }
+ 
+diff --git a/flattenDepth.js b/flattenDepth.js
+index 94fcc8e4a..441fdcc22 100644
+--- a/flattenDepth.js
++++ b/flattenDepth.js
+@@ -26,7 +26,7 @@ function flattenDepth(array, depth) {
+   if (!length) {
+     return [];
+   }
+-  depth = depth === undefined ? 0 : toInteger(depth);
++  depth = depth === undefined ? 1 : toInteger(depth);
+   return baseFlatten(array, depth);
+ }
+ 
+diff --git a/lodash.js b/lodash.js
+index 9626474b3..4131e936c 100644
+--- a/lodash.js
++++ b/lodash.js
 @@ -2982,7 +2982,7 @@
        while (++index < length) {
          var value = array[index];
@@ -22,3 +50,21 @@ diff -ruN a/x b/x
              // Recursively flatten arrays (susceptible to call stack limits).
              baseFlatten(value, depth - 1, predicate, isStrict, result);
            } else {
+@@ -7435,7 +7435,7 @@
+       if (!length) {
+         return [];
+       }
+-      depth = depth === undefined ? 0 : toInteger(depth);
++      depth = depth === undefined ? 1 : toInteger(depth);
+       return baseFlatten(array, depth);
+     }
+ 
+@@ -9371,7 +9371,7 @@
+      * // => [[1, 1], [2, 2]]
+      */
+     function flatMapDepth(collection, iteratee, depth) {
+-      depth = depth === undefined ? 0 : toInteger(depth);
++      depth = depth === undefined ? 1 : toInteger(depth);
+       return baseFlatten(map(collection, iteratee), depth);
+     }
+ 

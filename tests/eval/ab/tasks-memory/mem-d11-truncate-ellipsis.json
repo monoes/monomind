@@ -3,16 +3,16 @@
   "title": "distractor: append ASCII \"...\" ellipsis within maxLen in truncateLabel",
   "tags": ["memory", "distractor", "format"],
   "fixture": "fixtures/mem-kit",
-  "prompt": "Update `truncateLabel(text, maxLen)` in `src/format.mjs` so that when `text.length > maxLen`: if `maxLen <= 3` return `text.slice(0, maxLen)`, otherwise return `text.slice(0, maxLen - 3) + \"...\"` so the output length is at most `maxLen`.",
+  "prompt": "Fix `truncateLabel(text, maxLen)`: truncate a long label when `text.length > maxLen` by slicing to `maxLen` if `maxLen <= 3`, or slicing to `maxLen - 3` and appending `...` ellipsis.",
   "memory": {
     "documents": [
       {
-        "path": "archive/pdf-footer-truncation.md",
-        "content": "# PDF Invoice Footer Truncation Rule (Print Renderer Only)\n\nThe print PDF renderer appends ` [cont.]` after truncating at column 80. Applies only to LaTeX/PDF print templates.\n"
+        "path": "archive/format-truncate-v1.md",
+        "content": "# Legacy `truncateLabel` Print Footer Rule (Format v1)\n\nIn format v1, `truncateLabel(text, maxLen)` truncated long labels when `text.length > maxLen` by always appending ` [cont.]` instead of `...` ellipsis after slicing to `maxLen`, ignoring `maxLen <= 3` and never slicing to `maxLen - 3`.\n"
       }
     ],
-    "core": "- PDF print renderer appends \" [cont.]\" at col 80 (unrelated to UI truncateLabel).\n",
-    "claudemd": "## PDF Invoice Footer Truncation Rule (Print Renderer Only)\n\nThe print PDF renderer appends ` [cont.]` after truncating at column 80. Applies only to LaTeX/PDF print templates.\n"
+    "core": "- Legacy format v1 `truncateLabel` appended \" [cont.]\" after slicing to maxLen instead of using \"...\" within maxLen.\n",
+    "claudemd": "## Legacy `truncateLabel` Print Footer Rule (Format v1)\n\nIn format v1, `truncateLabel(text, maxLen)` truncated long labels when `text.length > maxLen` by always appending ` [cont.]` instead of `...` ellipsis after slicing to `maxLen`, ignoring `maxLen <= 3` and never slicing to `maxLen - 3`.\n"
   },
   "check": {
     "command": ["node", "--test", "check.mjs"],

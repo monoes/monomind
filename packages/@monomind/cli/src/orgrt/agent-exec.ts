@@ -52,6 +52,7 @@ import { loadCreateOrgSkillGuidance } from './org-design-skill.js';
 import { childEnvWithTraceparent } from './otel-propagate.js';
 import { currentRunModel } from './run-model.js';
 import { resolveExecRunner, runnerSpec } from './runner-registry.js';
+import { USD_STOP_SUBTYPE } from './runner-usage.js';
 import { NATIVE_SUBAGENT_RUNTIMES, ToolActivityTracker } from './tool-activity.js';
 
 export type { ExecErrorCode } from './agent-exec-errors.js';
@@ -381,6 +382,9 @@ export async function runAgentExecOnce(
         // only affects the claude runtime reached from here.
         envAuthoritative: false,
         maxTurns: opts.maxTurns,
+        ...(opts.budgetUsd !== undefined && opts.budgetUsd > 0
+          ? { usdBudget: () => ({ left: Math.max(0, opts.budgetUsd! - (totals.usd ?? 0)) }) }
+          : {}),
         resume: opts.resume,
         settingSources: opts.settings, // coder mode (#356); each runner decides what it loads
         canUseTool: effectiveCanUseTool,
@@ -449,18 +453,24 @@ export async function runAgentExecOnce(
             cost_usd: d.usd,
           });
           lastResult = m;
-          // Budget is enforced at result granularity on a single-shot exec:
-          // the turn has completed, but the overspend is surfaced as the
-          // terminal outcome (no success result event) so callers stop.
-          // An unknown cost (null) is not spend: it never trips the cap.
-          if (opts.budgetUsd !== undefined && totals.usd !== null && totals.usd > opts.budgetUsd) {
+          // Budget is enforced both ahead of time via runner usdBudget
+          // (Claude SDK maxBudgetUsd) and at result granularity as a backstop.
+          // An unknown cost (null) is not spend: it never trips the cap unless
+          // the runner explicitly reported USD_STOP_SUBTYPE.
+          if (
+            opts.budgetUsd !== undefined &&
+            (m.subtype === USD_STOP_SUBTYPE || (totals.usd !== null && totals.usd > opts.budgetUsd))
+          ) {
             terminate('budget', 1);
             safeEmit({
               v: 1,
               type: 'error',
               code: 'budget',
               fatal: true,
-              message: `spend cap exceeded: $${totals.usd.toFixed(4)} > --budget-usd ${opts.budgetUsd}`,
+              message:
+                totals.usd !== null
+                  ? `spend cap exceeded: $${totals.usd.toFixed(4)} > --budget-usd ${opts.budgetUsd}`
+                  : `spend cap reached: --budget-usd ${opts.budgetUsd}`,
             });
             break;
           }

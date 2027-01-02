@@ -1,7 +1,8 @@
-diff -ruN a/x b/x
---- a/_baseSlice.js	2027-01-02 12:15:43
-+++ b/_baseSlice.js	2027-01-02 12:15:43
-@@ -12,7 +12,7 @@
+diff --git a/_baseSlice.js b/_baseSlice.js
+index 5e0266bd4..786f6c99e 100644
+--- a/_baseSlice.js
++++ b/_baseSlice.js
+@@ -12,11 +12,11 @@ function baseSlice(array, start, end) {
        length = array.length;
  
    if (start < 0) {
@@ -10,10 +11,16 @@ diff -ruN a/x b/x
    }
    end = end > length ? length : end;
    if (end < 0) {
-diff -ruN a/x b/x
---- a/lodash.js	2027-01-02 12:15:43
-+++ b/lodash.js	2027-01-02 12:15:43
-@@ -4106,7 +4106,7 @@
+-    end = 0;
++    end += length;
+   }
+   length = start > end ? 0 : ((end - start) >>> 0);
+   start >>>= 0;
+diff --git a/lodash.js b/lodash.js
+index ae883c98a..4131e936c 100644
+--- a/lodash.js
++++ b/lodash.js
+@@ -4106,11 +4106,11 @@
            length = array.length;
  
        if (start < 0) {
@@ -22,3 +29,8 @@ diff -ruN a/x b/x
        }
        end = end > length ? length : end;
        if (end < 0) {
+-        end = 0;
++        end += length;
+       }
+       length = start > end ? 0 : ((end - start) >>> 0);
+       start >>>= 0;

@@ -3,12 +3,12 @@
   "title": "memory: update buildCacheKey namespace prefix and segment sanitization",
   "tags": ["memory", "requires-memory", "cache"],
   "fixture": "fixtures/mem-kit",
-  "prompt": "Update cache buildCacheKey namespace version prefix tenant sanitization rules per Orchid Redis conventions.",
+  "prompt": "Update `buildCacheKey(parts)` in `src/cache.mjs` to follow Orchid’s Redis key namespace convention.",
   "memory": {
     "documents": [
       {
         "path": "policies/cache-key-convention.md",
-        "content": "# Orchid Cache buildCacheKey Redis Namespace Convention\n\nScope: Update cache buildCacheKey namespace version prefix tenant sanitization rules per Orchid Redis conventions.\n\nOrchid Redis convention for cache buildCacheKey({ env, tenant, entity, id }): reject empty/whitespace `tenant` by throwing `Error`, lowercase all four segments, replace spaces and `/` with `_`, and return `v4:{env}:{tenant}:{entity}:{id}`.\n"
+        "content": "# Orchid Cache buildCacheKey Redis Namespace Convention\n\nOrchid Redis convention for cache buildCacheKey({ env, tenant, entity, id }): reject empty/whitespace `tenant` by throwing `Error`, lowercase all four segments, replace spaces and `/` with `_`, and return `v4:{env}:{tenant}:{entity}:{id}`.\n"
       }
     ],
     "core": "- buildCacheKey: v4:{env}:{tenant}:{entity}:{id}, lowercase, spaces/slashes -> _, throw if tenant empty.\n",

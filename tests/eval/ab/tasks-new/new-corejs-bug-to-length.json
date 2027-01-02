@@ -3,7 +3,7 @@
   "title": "core-js: ToLength abstract operation returns negative values instead of clamping to zero",
   "tags": ["bug-localisation", "callers-impact", "no-file-hint", "core-js"],
   "fixture": "slice:core-js-3.50.0-bug-to-length",
-  "prompt": "This is a copy of core-js 3.50.0. The ECMAScript `ToLength` abstract operation no longer clamps negative inputs (such as `-1`, `-5`, `-Infinity`) to `0`, returning negative numbers instead. This breaks array-like length resolution across many polyfills (such as `lengthOfArrayLike`, `padStart`, `Array.from`, and typed array helpers). Locate the `ToLength` internal module and restore lower-bound clamping to `0` while keeping the `2**53 - 1` upper bound.",
+  "prompt": "This is a copy of core-js 3.50.0. Abstract length/integer coercion has regressions: negative array-like lengths are not clamped to zero, and `NaN` or non-numeric strings fail to coerce to zero. Find and fix all affected coercion helpers.",
   "check": {
     "command": ["node", "--test", "check.mjs"],
     "overlay": "real/hidden/new-corejs-bug-to-length",

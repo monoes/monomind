@@ -1,7 +1,8 @@
-diff -ruN a/x b/x
---- a/components/prism-core.js	2027-01-02 12:17:12
-+++ b/components/prism-core.js	2027-01-02 12:17:12
-@@ -142,6 +142,9 @@
+diff --git a/components/prism-core.js b/components/prism-core.js
+index aaf673a63..acd3d122b 100644
+--- a/components/prism-core.js
++++ b/components/prism-core.js
+@@ -142,6 +142,9 @@ var Prism = (function (_self) {
  				switch (_.util.type(o)) {
  					case 'Object':
  						id = _.util.objId(o);
@@ -11,10 +12,21 @@ diff -ruN a/x b/x
  						clone = /** @type {Record<string, any>} */ ({});
  						visited[id] = clone;
  
-diff -ruN a/x b/x
---- a/prism.js	2027-01-02 12:17:11
-+++ b/prism.js	2027-01-02 12:17:12
-@@ -147,6 +147,9 @@
+@@ -155,6 +158,9 @@ var Prism = (function (_self) {
+ 
+ 					case 'Array':
+ 						id = _.util.objId(o);
++						if (visited[id]) {
++							return visited[id];
++						}
+ 						clone = [];
+ 						visited[id] = clone;
+ 
+diff --git a/prism.js b/prism.js
+index 3ba4fbb29..13a9c6696 100644
+--- a/prism.js
++++ b/prism.js
+@@ -147,6 +147,9 @@ var Prism = (function (_self) {
  				switch (_.util.type(o)) {
  					case 'Object':
  						id = _.util.objId(o);
@@ -22,5 +34,15 @@ diff -ruN a/x b/x
 +							return visited[id];
 +						}
  						clone = /** @type {Record<string, any>} */ ({});
+ 						visited[id] = clone;
+ 
+@@ -160,6 +163,9 @@ var Prism = (function (_self) {
+ 
+ 					case 'Array':
+ 						id = _.util.objId(o);
++						if (visited[id]) {
++							return visited[id];
++						}
+ 						clone = [];
  						visited[id] = clone;
  

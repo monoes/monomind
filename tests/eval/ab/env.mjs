@@ -28,6 +28,19 @@ const STRIP_EXACT = new Set([
 
 const isStripped = (k) => STRIP_EXACT.has(k) || k.startsWith('MISE_');
 
+/** Strict allowlist kept for model-written code run by the task checker. */
+const CHECKER_ALLOW = new Set([
+  'PATH',
+  'LANG',
+  'LC_ALL',
+  'LC_CTYPE',
+  'TERM',
+  'TZ',
+  'SystemRoot',
+  'COMSPEC',
+  'PATHEXT',
+]);
+
 const isHaiku = (model) => /haiku/i.test(String(model ?? ''));
 
 /**
@@ -63,6 +76,39 @@ export function createIsolatedHome(baseDir, parentEnv = process.env) {
     MONOMIND_MESH_AUTOJOIN: '0',
     MONOMIND_NO_UPDATE_CHECK: '1',
     MONOMIND_NO_AUTO_INSTALL: '1',
+  });
+  return { ...dirs, env };
+}
+
+/**
+ * Create a clean, allowlisted environment with a fresh throwaway HOME/XDG/TMPDIR
+ * for running task checkers (which execute model-written code). Never passes
+ * credentials, tokens, host config paths, or the real $HOME.
+ */
+export function createCheckerEnv(baseDir, parentEnv = process.env) {
+  const dirs = {
+    home: join(baseDir, 'home'),
+    cfg: join(baseDir, 'cfg'),
+    cache: join(baseDir, 'cache'),
+    data: join(baseDir, 'data'),
+    state: join(baseDir, 'state'),
+    run: join(baseDir, 'run'),
+    tmp: join(baseDir, 'tmp'),
+  };
+  for (const d of Object.values(dirs)) mkdirSync(d, { recursive: true });
+  const env = {};
+  for (const [k, v] of Object.entries(parentEnv)) {
+    if (v === undefined || !CHECKER_ALLOW.has(k)) continue;
+    env[k] = v;
+  }
+  Object.assign(env, {
+    HOME: dirs.home,
+    XDG_CONFIG_HOME: dirs.cfg,
+    XDG_CACHE_HOME: dirs.cache,
+    XDG_DATA_HOME: dirs.data,
+    XDG_STATE_HOME: dirs.state,
+    XDG_RUNTIME_DIR: dirs.run,
+    TMPDIR: dirs.tmp,
   });
   return { ...dirs, env };
 }

@@ -4,6 +4,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+- `monomind agent exec --budget-usd` now forwards the remaining turn budget to the Claude SDK as `maxBudgetUsd` (including across rate-limit retries) and stops on `error_max_budget_usd` instead of only checking spend after the turn completes.
 - The paid A/B eval harness (`tests/eval/ab`, #723/#900) now records cache read/creation tokens, saves `second-brain.jsonl` and `context/use.ts` injection use rates before cleanup, seeds per-task memory (`documents`, `core.md`, or `CLAUDE.md`) with a per-workspace paired dashboard, reports paired McNemar/cost/token analysis, fixes the `off` arm system prompt, mesh autojoin text, Haiku turn/USD caps, and env-var auth (`ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN`) under an isolated temp HOME, and adds 36 harder localisation tasks (`tasks-new`) plus 24 memory and 12 distractor tasks (`tasks-memory`).
 - Commits and pull requests are no longer signed by an AI: `monomind init` and `init upgrade` turn Claude Code's attribution off unless your settings already choose one, org roles start with it off, and the shipped agents carry no "Generated with" line.
 

@@ -3,12 +3,12 @@
   "title": "memory: update calculateLateFeeCents grace period, flat fee, and cap",
   "tags": ["memory", "requires-memory", "billing"],
   "fixture": "fixtures/mem-kit",
-  "prompt": "Update billing calculateLateFeeCents overdue grace period flat fee percentage cap per Orchid finance policy.",
+  "prompt": "Update `calculateLateFeeCents(principalCents, daysOverdue)` in `src/billing.mjs` to follow Orchid’s overdue late-fee policy.",
   "memory": {
     "documents": [
       {
         "path": "policies/billing-late-fee.md",
-        "content": "# Orchid Billing calculateLateFeeCents Overdue Policy\n\nScope: Update billing calculateLateFeeCents overdue grace period flat fee percentage cap per Orchid finance policy.\n\nOrchid finance billing calculateLateFeeCents overdue policy grants a `9`-day grace period (returns `0` when `daysOverdue <= 9`). After 9 days overdue, the late fee is `1450` cents flat plus `Math.round(principalCents * 0.015)`, capped at `9500` cents.\n"
+        "content": "# Orchid Billing calculateLateFeeCents Overdue Policy\n\nOrchid finance billing calculateLateFeeCents overdue policy grants a `9`-day grace period (returns `0` when `daysOverdue <= 9`). After 9 days overdue, the late fee is `1450` cents flat plus `Math.round(principalCents * 0.015)`, capped at `9500` cents.\n"
       }
     ],
     "core": "- calculateLateFeeCents: 0 if daysOverdue <= 9, else min(9500, 1450 + round(principalCents * 0.015)).\n",

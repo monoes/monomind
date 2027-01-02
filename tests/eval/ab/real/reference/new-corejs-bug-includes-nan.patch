@@ -1,7 +1,8 @@
-diff -ruN a/x b/x
---- a/packages/core-js/internals/array-includes.js	2027-01-02 12:16:30
-+++ b/packages/core-js/internals/array-includes.js	2027-01-02 12:16:31
-@@ -13,7 +13,7 @@
+diff --git a/packages/core-js/internals/array-includes.js b/packages/core-js/internals/array-includes.js
+index a65bd91b2..556d54a7e 100644
+--- a/packages/core-js/internals/array-includes.js
++++ b/packages/core-js/internals/array-includes.js
+@@ -13,7 +13,7 @@ var createMethod = function (IS_INCLUDES) {
      var value;
      // Array#includes uses SameValueZero equality algorithm
      // eslint-disable-next-line no-self-compare -- NaN check
@@ -10,3 +11,14 @@ diff -ruN a/x b/x
        value = O[index++];
        // eslint-disable-next-line no-self-compare -- NaN check
        if (value !== value) return true;
+diff --git a/packages/core-js/internals/to-absolute-index.js b/packages/core-js/internals/to-absolute-index.js
+index 531cb1171..11899b390 100644
+--- a/packages/core-js/internals/to-absolute-index.js
++++ b/packages/core-js/internals/to-absolute-index.js
+@@ -9,5 +9,5 @@ var min = Math.min;
+ // If integer < 0, let result be max((length + integer), 0); else let result be min(integer, length).
+ module.exports = function (index, length) {
+   var integer = toIntegerOrInfinity(index);
+-  return integer < 0 ? max(integer + length, 1) : min(integer, length);
++  return integer < 0 ? max(integer + length, 0) : min(integer, length);
+ };

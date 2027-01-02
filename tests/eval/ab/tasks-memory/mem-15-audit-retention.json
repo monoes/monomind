@@ -3,12 +3,12 @@
   "title": "memory: update retentionDaysFor category schedule",
   "tags": ["memory", "requires-memory", "audit"],
   "fixture": "fixtures/mem-kit",
-  "prompt": "Update audit retentionDaysFor retention days category schedule security billing access default per Orchid compliance.",
+  "prompt": "Update `retentionDaysFor(category)` in `src/audit.mjs` to match Orchid’s compliance retention schedule.",
   "memory": {
     "documents": [
       {
         "path": "policies/audit-retention.md",
-        "content": "# Orchid Audit retentionDaysFor Compliance Retention Schedule\n\nScope: Update audit retentionDaysFor retention days category schedule security billing access default per Orchid compliance.\n\nOrchid compliance retention schedule for audit retentionDaysFor(category): `security` = `730` days, `billing` = `2555` days, `access` = `365` days, and all other/unknown categories default to `90` days.\n"
+        "content": "# Orchid Audit retentionDaysFor Compliance Retention Schedule\n\nOrchid compliance retention schedule for audit retentionDaysFor(category): `security` = `730` days, `billing` = `2555` days, `access` = `365` days, and all other/unknown categories default to `90` days.\n"
       }
     ],
     "core": "- retentionDaysFor: security=730, billing=2555, access=365, default=90 days.\n",

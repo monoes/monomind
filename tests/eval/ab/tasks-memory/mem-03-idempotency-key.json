@@ -3,12 +3,12 @@
   "title": "memory: update validateIdempotencyKey format policy",
   "tags": ["memory", "requires-memory", "http"],
   "fixture": "fixtures/mem-kit",
-  "prompt": "Update HTTP validateIdempotencyKey prefix length format policy according to Orchid gateway rules.",
+  "prompt": "Update `validateIdempotencyKey(key)` in `src/http.mjs` to enforce Orchid’s gateway idempotency key rules.",
   "memory": {
     "documents": [
       {
         "path": "policies/http-idempotency.md",
-        "content": "# Orchid HTTP validateIdempotencyKey Gateway Rules\n\nScope: Update HTTP validateIdempotencyKey prefix length format policy according to Orchid gateway rules.\n\nOrchid gateway HTTP validateIdempotencyKey format rules require keys to start with prefix `idp_`, have total length between `16` and `64` inclusive, and contain only lowercase ASCII letters, digits, underscores, and hyphens (`/^idp_[a-z0-9_-]{12,60}$/`).\n"
+        "content": "# Orchid HTTP validateIdempotencyKey Gateway Rules\n\nOrchid gateway HTTP validateIdempotencyKey format rules require keys to start with prefix `idp_`, have total length between `16` and `64` inclusive, and contain only lowercase ASCII letters, digits, underscores, and hyphens (`/^idp_[a-z0-9_-]{12,60}$/`).\n"
       }
     ],
     "core": "- validateIdempotencyKey: must match /^idp_[a-z0-9_-]{12,60}$/ (prefix idp_, length 16..64).\n",

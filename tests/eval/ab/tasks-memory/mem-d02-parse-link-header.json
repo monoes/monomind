@@ -3,16 +3,16 @@
   "title": "distractor: parse RFC 8288 Link header rel->url map (with irrelevant webhook header note)",
   "tags": ["memory", "distractor", "http"],
   "fixture": "fixtures/mem-kit",
-  "prompt": "Implement `parseLinkHeader(header)` in `src/http.mjs` to parse comma-separated RFC 8288 links of the form `<https://example.com/p2>; rel=\"next\", <https://example.com/p5>; rel=\"last\"` into a plain object `{ next: \"https://example.com/p2\", last: \"https://example.com/p5\" }`. Return `{}` for empty/missing input.",
+  "prompt": "Implement `parseLinkHeader(header)`: parse comma-separated RFC 8288 `<url>; rel=\"name\"` links into a `{ rel: url }` map, returning `{}` for empty input.",
   "memory": {
     "documents": [
       {
-        "path": "archive/webhook-link-header.md",
-        "content": "# Internal Webhook X-Link-Target Header Spec (Webhook Dispatcher Only)\n\nThe webhook dispatcher sends `X-Link-Target` using pipe-delimited `rel|url` pairs prefixed with `wh:`. Do not confuse with standard RFC 8288 HTTP Link headers.\n"
+        "path": "archive/http-link-header-v1.md",
+        "content": "# Legacy `parseLinkHeader` Webhook Format (Dispatcher v1)\n\nIn dispatcher v1, `parseLinkHeader(header)` parsed semicolon-separated `rel=url` entries rather than comma-separated links, rejected RFC 8288 `<url>` targets with `rel=\"name\"` attributes, returned an inverted `{ url: rel }` map, and returned `null` for empty input.\n"
       }
     ],
-    "core": "- Webhook dispatcher uses pipe-delimited rel|url in X-Link-Target (not RFC 8288 Link).\n",
-    "claudemd": "## Internal Webhook X-Link-Target Header Spec (Webhook Dispatcher Only)\n\nThe webhook dispatcher sends `X-Link-Target` using pipe-delimited `rel|url` pairs prefixed with `wh:`. Do not confuse with standard RFC 8288 HTTP Link headers.\n"
+    "core": "- Legacy dispatcher v1 `parseLinkHeader` parsed semicolon-separated pairs into an inverted map and returned null on empty input.\n",
+    "claudemd": "## Legacy `parseLinkHeader` Webhook Format (Dispatcher v1)\n\nIn dispatcher v1, `parseLinkHeader(header)` parsed semicolon-separated `rel=url` entries rather than comma-separated links, rejected RFC 8288 `<url>` targets with `rel=\"name\"` attributes, returned an inverted `{ url: rel }` map, and returned `null` for empty input.\n"
   },
   "check": {
     "command": ["node", "--test", "check.mjs"],

@@ -3,12 +3,12 @@
   "title": "memory: update prorateChargeCents minimum charge floor and currency",
   "tags": ["memory", "requires-memory", "billing"],
   "fixture": "fixtures/mem-kit",
-  "prompt": "Update billing prorateChargeCents subscription proration floor minimum charge currency per Orchid billing policy.",
+  "prompt": "Update `prorateChargeCents(monthlyCents, activeDays)` in `src/billing.mjs` to match Orchid’s subscription proration policy.",
   "memory": {
     "documents": [
       {
         "path": "policies/billing-proration.md",
-        "content": "# Orchid Billing prorateChargeCents Subscription Proration Policy\n\nScope: Update billing prorateChargeCents subscription proration floor minimum charge currency per Orchid billing policy.\n\nOrchid subscription billing prorateChargeCents policy uses a 30-day month (`Math.round((monthlyCents * activeDays) / 30)`), enforces a minimum billable floor of `150` cents whenever `activeDays > 0` (`0` cents when `activeDays <= 0`), and bills in currency `EUR`.\n"
+        "content": "# Orchid Billing prorateChargeCents Subscription Proration Policy\n\nOrchid subscription billing prorateChargeCents policy uses a 30-day month (`Math.round((monthlyCents * activeDays) / 30)`), enforces a minimum billable floor of `150` cents whenever `activeDays > 0` (`0` cents when `activeDays <= 0`), and bills in currency `EUR`.\n"
       }
     ],
     "core": "- prorateChargeCents: 30-day month, min 150 cents if activeDays > 0 else 0, currency EUR.\n",

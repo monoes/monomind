@@ -1,7 +1,17 @@
-diff -ruN a/x b/x
---- a/packages/core-js/internals/array-sort.js	2027-01-02 12:16:15
-+++ b/packages/core-js/internals/array-sort.js	2027-01-02 12:16:19
-@@ -31,7 +31,7 @@
+diff --git a/packages/core-js/internals/array-sort.js b/packages/core-js/internals/array-sort.js
+index c74138d1c..c12faf1ca 100644
+--- a/packages/core-js/internals/array-sort.js
++++ b/packages/core-js/internals/array-sort.js
+@@ -14,7 +14,7 @@ var sort = function (array, comparefn) {
+     while (i < length) {
+       j = i;
+       element = array[i];
+-      while (j && comparefn(array[j - 1], element) >= 0) {
++      while (j && comparefn(array[j - 1], element) > 0) {
+         array[j] = array[--j];
+       }
+       if (j !== i++) array[j] = element;
+@@ -31,7 +31,7 @@ var sort = function (array, comparefn) {
  
      while (lindex < llength || rindex < rlength) {
        array[lindex + rindex] = (lindex < llength && rindex < rlength)

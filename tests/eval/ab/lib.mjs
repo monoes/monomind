@@ -17,17 +17,27 @@ function rng(seed) {
 }
 
 /**
- * Every (task, arm, rep) once, in a seeded random order so a slow hour or a
- * rate-limit window does not fall on one arm.
+ * Every (task, arm, rep) once, grouped into contiguous paired `(task, rep)` blocks.
+ * Both the block order and the arm order inside each block are shuffled with `seed`
+ * so slow windows do not fall on one arm, while an early budget stop loses at most
+ * one incomplete `(task, rep)` pair instead of scattering broken pairs across tasks.
  */
 export function planRuns({ tasks, arms, reps, seed = 1 }) {
-  const runs = [];
-  for (const task of tasks)
-    for (let rep = 1; rep <= reps; rep++) for (const arm of arms) runs.push({ task, arm, rep });
+  const blocks = [];
+  for (const task of tasks) for (let rep = 1; rep <= reps; rep++) blocks.push({ task, rep });
   const rand = rng(seed);
-  for (let i = runs.length - 1; i > 0; i--) {
+  for (let i = blocks.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));
-    [runs[i], runs[j]] = [runs[j], runs[i]];
+    [blocks[i], blocks[j]] = [blocks[j], blocks[i]];
+  }
+  const runs = [];
+  for (const { task, rep } of blocks) {
+    const order = [...arms];
+    for (let i = order.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+    for (const arm of order) runs.push({ task, arm, rep });
   }
   return runs;
 }
@@ -164,15 +174,17 @@ export function estimatePlan(runs, armSpecs, price) {
 
 /**
  * Hard spend cap. A run may start only if what was spent plus its estimate
- * fits; a run whose cost the runtime did not report is charged its estimate
- * (unknown is never free).
+ * fits; a run whose cost the runtime did not report is charged its fallback
+ * (the run's budget cap, so timeouts/crashes are never under-counted).
  */
 export class SpendGuard {
-  constructor(maxUsd) {
+  constructor(maxUsd, initialSpentUsd = 0) {
     if (!(maxUsd > 0) || !Number.isFinite(maxUsd))
       throw new Error('--max-usd must be a positive number');
+    if (!(initialSpentUsd >= 0) || !Number.isFinite(initialSpentUsd))
+      throw new Error('initialSpentUsd must be a non-negative number');
     this.maxUsd = maxUsd;
-    this.spentUsd = 0;
+    this.spentUsd = initialSpentUsd;
   }
   get remainingUsd() {
     return Math.max(0, this.maxUsd - this.spentUsd);
@@ -180,10 +192,11 @@ export class SpendGuard {
   canStart(estimateUsd) {
     return this.spentUsd + estimateUsd <= this.maxUsd;
   }
-  record(costUsd, estimateUsd) {
+  record(costUsd, fallbackUsd) {
     const known = typeof costUsd === 'number' && Number.isFinite(costUsd);
-    this.spentUsd += known ? costUsd : estimateUsd;
-    return { chargedUsd: known ? costUsd : estimateUsd, costKnown: known };
+    const chargedUsd = known ? costUsd : fallbackUsd;
+    this.spentUsd += chargedUsd;
+    return { chargedUsd, costKnown: known };
   }
 }
 

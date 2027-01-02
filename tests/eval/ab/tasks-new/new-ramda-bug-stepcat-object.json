@@ -3,7 +3,7 @@
   "title": "ramda: transducing [key, value] pairs into an object creates numeric keys",
   "tags": ["bug-localisation", "no-file-hint", "ramda"],
   "fixture": "slice:ramda-0.31.3-bug-stepcat-object",
-  "prompt": "This is a copy of Ramda 0.31.3 (ESM under the source directory). Using `R.into` with a plain object accumulator over key-value pair tuples is broken: `R.into({}, R.map(([k, v]) => [k, v * 2]), [[\"a\", 1], [\"b\", 2]])` produces `{ \"0\": \"b\", \"1\": 4 }` instead of `{ a: 2, b: 4 }`, while passing plain object fragments still works. Find the transducer accumulator helper and restore array-like `[key, value]` pair handling.",
+  "prompt": "This is a copy of Ramda 0.31.3 (ESM under the source directory). Transducing with `R.into` fails both when accumulating `[key, value]` pairs into an object and when accumulating strings (characters come out in reverse order). Find and fix all underlying causes.",
   "check": {
     "command": ["node", "--test", "check.mjs"],
     "overlay": "real/hidden/new-ramda-bug-stepcat-object",

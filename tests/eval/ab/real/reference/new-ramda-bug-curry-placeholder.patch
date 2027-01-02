@@ -1,7 +1,34 @@
-diff -ruN a/x b/x
---- a/source/internal/_curryN.js	2027-01-02 12:15:51
-+++ b/source/internal/_curryN.js	2027-01-02 12:15:51
-@@ -30,8 +30,9 @@
+diff --git a/source/internal/_curry2.js b/source/internal/_curry2.js
+index a3e27306c..10a1e57e7 100644
+--- a/source/internal/_curry2.js
++++ b/source/internal/_curry2.js
+@@ -23,7 +23,7 @@ export default function _curry2(fn) {
+         return _isPlaceholder(a) && _isPlaceholder(b)
+           ? f2
+           : _isPlaceholder(a)
+-            ? _curry1(function(_a) { return fn(b, _a); })
++            ? _curry1(function(_a) { return fn(_a, b); })
+             : _isPlaceholder(b)
+               ? _curry1(function(_b) { return fn(a, _b); })
+               : fn(a, b);
+diff --git a/source/internal/_curry3.js b/source/internal/_curry3.js
+index 4e5f0e9c4..df7f18634 100644
+--- a/source/internal/_curry3.js
++++ b/source/internal/_curry3.js
+@@ -34,7 +34,7 @@ export default function _curry3(fn) {
+           : _isPlaceholder(a) && _isPlaceholder(b)
+             ? _curry2(function(_a, _b) { return fn(_a, _b, c); })
+             : _isPlaceholder(a) && _isPlaceholder(c)
+-              ? _curry2(function(_a, _c) { return fn(b, _a, _c); })
++              ? _curry2(function(_a, _c) { return fn(_a, b, _c); })
+               : _isPlaceholder(b) && _isPlaceholder(c)
+                 ? _curry2(function(_b, _c) { return fn(a, _b, _c); })
+                 : _isPlaceholder(a)
+diff --git a/source/internal/_curryN.js b/source/internal/_curryN.js
+index d36bdf45b..208266003 100644
+--- a/source/internal/_curryN.js
++++ b/source/internal/_curryN.js
+@@ -30,8 +30,9 @@ export default function _curryN(length, received, fn) {
          argsIdx += 1;
        }
        combined[combinedIdx] = result;

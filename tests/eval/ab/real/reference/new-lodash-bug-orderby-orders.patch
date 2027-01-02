@@ -1,7 +1,8 @@
-diff -ruN a/x b/x
---- a/_baseOrderBy.js	2027-01-02 12:15:40
-+++ b/_baseOrderBy.js	2027-01-02 12:15:40
-@@ -42,7 +42,7 @@
+diff --git a/_baseOrderBy.js b/_baseOrderBy.js
+index 2e685ae34..775a01741 100644
+--- a/_baseOrderBy.js
++++ b/_baseOrderBy.js
+@@ -42,7 +42,7 @@ function baseOrderBy(collection, iteratees, orders) {
    });
  
    return baseSortBy(result, function(object, other) {
@@ -10,9 +11,23 @@ diff -ruN a/x b/x
    });
  }
  
-diff -ruN a/x b/x
---- a/lodash.js	2027-01-02 12:15:40
-+++ b/lodash.js	2027-01-02 12:15:40
+diff --git a/_compareMultiple.js b/_compareMultiple.js
+index f50a032f5..ad61f0fbc 100644
+--- a/_compareMultiple.js
++++ b/_compareMultiple.js
+@@ -28,7 +28,7 @@ function compareMultiple(object, other, orders) {
+         return result;
+       }
+       var order = orders[index];
+-      return result * (order == 'desc' ? 1 : 1);
++      return result * (order == 'desc' ? -1 : 1);
+     }
+   }
+   // Fixes an `Array#sort` bug in the JS engine embedded in Adobe applications
+diff --git a/lodash.js b/lodash.js
+index e52e97d1f..4131e936c 100644
+--- a/lodash.js
++++ b/lodash.js
 @@ -3785,7 +3785,7 @@
        });
  
@@ -22,3 +37,12 @@ diff -ruN a/x b/x
        });
      }
  
+@@ -4705,7 +4705,7 @@
+             return result;
+           }
+           var order = orders[index];
+-          return result * (order == 'desc' ? 1 : 1);
++          return result * (order == 'desc' ? -1 : 1);
+         }
+       }
+       // Fixes an `Array#sort` bug in the JS engine embedded in Adobe applications

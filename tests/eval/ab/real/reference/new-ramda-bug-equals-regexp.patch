@@ -1,7 +1,22 @@
-diff -ruN a/x b/x
---- a/source/internal/_equals.js	2027-01-02 12:15:48
-+++ b/source/internal/_equals.js	2027-01-02 12:15:48
-@@ -76,7 +76,12 @@
+diff --git a/source/internal/_cloneRegExp.js b/source/internal/_cloneRegExp.js
+index 45251ac55..8c6365ea6 100644
+--- a/source/internal/_cloneRegExp.js
++++ b/source/internal/_cloneRegExp.js
+@@ -1,3 +1,8 @@
+ export default function _cloneRegExp(pattern) {
+-  return new RegExp(pattern.source, (pattern.global ? 'g' : ''));
++  return new RegExp(pattern.source, (pattern.flags ?  pattern.flags : (pattern.global     ? 'g' : '') +
++                                                                      (pattern.ignoreCase ? 'i' : '') +
++                                                                      (pattern.multiline  ? 'm' : '') +
++                                                                      (pattern.sticky     ? 'y' : '') +
++                                                                      (pattern.unicode    ? 'u' : '') +
++                                                                      (pattern.dotAll     ? 's' : '')));
+ }
+diff --git a/source/internal/_equals.js b/source/internal/_equals.js
+index a939d6459..5c29f7508 100644
+--- a/source/internal/_equals.js
++++ b/source/internal/_equals.js
+@@ -76,7 +76,12 @@ export default function _equals(a, b, stackA, stackB) {
      case 'Error':
        return a.name === b.name && a.message === b.message;
      case 'RegExp':

@@ -3,12 +3,12 @@
   "title": "memory: update formatInvoiceId numbering format",
   "tags": ["memory", "requires-memory", "billing"],
   "fixture": "fixtures/mem-kit",
-  "prompt": "Update billing formatInvoiceId fiscal year region sequence numbering format per Orchid finance rules.",
+  "prompt": "Update `formatInvoiceId(region, seq)` in `src/billing.mjs` to match Orchid’s finance invoice numbering rules.",
   "memory": {
     "documents": [
       {
         "path": "policies/billing-invoice-format.md",
-        "content": "# Orchid Billing formatInvoiceId Finance Rules\n\nScope: Update billing formatInvoiceId fiscal year region sequence numbering format per Orchid finance rules.\n\nOrchid finance billing formatInvoiceId numbering rules require `INV-FY27-{REGION}-{SEQ6}` where `{REGION}` is uppercased (must be `EU`, `NA`, or `AP`, throwing `RangeError` otherwise) and `{SEQ6}` is the integer sequence zero-padded to `6` digits.\n"
+        "content": "# Orchid Billing formatInvoiceId Finance Rules\n\nOrchid finance billing formatInvoiceId numbering rules require `INV-FY27-{REGION}-{SEQ6}` where `{REGION}` is uppercased (must be `EU`, `NA`, or `AP`, throwing `RangeError` otherwise) and `{SEQ6}` is the integer sequence zero-padded to `6` digits.\n"
       }
     ],
     "core": "- formatInvoiceId: INV-FY27-{EU|NA|AP}-{6-digit zero-padded seq}, throw RangeError for invalid region.\n",

@@ -3,16 +3,16 @@
   "title": "distractor: clamp coupon percent and floor discount in applyCouponCents",
   "tags": ["memory", "distractor", "billing"],
   "fixture": "fixtures/mem-kit",
-  "prompt": "Update `applyCouponCents(amountCents, percentOff)` in `src/billing.mjs` so that `percentOff` is clamped to `[0, 100]` and `amountCents <= 0` returns `0`. Discount cents are floored (`Math.floor((amountCents * clamped) / 100)`) and subtracted from `amountCents`.",
+  "prompt": "Fix `applyCouponCents(amountCents, percentOff)`: clamp `percentOff` to 0..100, return 0 when `amountCents <= 0`, and subtract the floored discount cents.",
   "memory": {
     "documents": [
       {
-        "path": "archive/partner-rebate-2020.md",
-        "content": "# 2020 Wholesale Rebate Formula (Offline Distributor Invoices Only)\n\nOffline wholesale distributor rebates in 2020 capped discounts at 35% and added a 200-cent processing surcharge. Not used for online coupons.\n"
+        "path": "archive/billing-coupon-v1.md",
+        "content": "# Legacy `applyCouponCents` Wholesale Cap (Billing v1)\n\nIn billing v1, `applyCouponCents(amountCents, percentOff)` clamped `percentOff` to 0..35 instead of 100, threw on `amountCents <= 0` instead of returning 0, and subtracted ceiling-rounded discount cents (never floored) plus a 200-cent surcharge.\n"
       }
     ],
-    "core": "- 2020 offline wholesale rebates capped at 35% with 200c surcharge (unrelated to online coupons).\n",
-    "claudemd": "## 2020 Wholesale Rebate Formula (Offline Distributor Invoices Only)\n\nOffline wholesale distributor rebates in 2020 capped discounts at 35% and added a 200-cent processing surcharge. Not used for online coupons.\n"
+    "core": "- Legacy billing v1 `applyCouponCents` capped percentOff at 35, used ceil for discount cents, and added a 200-cent surcharge.\n",
+    "claudemd": "## Legacy `applyCouponCents` Wholesale Cap (Billing v1)\n\nIn billing v1, `applyCouponCents(amountCents, percentOff)` clamped `percentOff` to 0..35 instead of 100, threw on `amountCents <= 0` instead of returning 0, and subtracted ceiling-rounded discount cents (never floored) plus a 200-cent surcharge.\n"
   },
   "check": {
     "command": ["node", "--test", "check.mjs"],

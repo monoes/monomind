@@ -1,7 +1,17 @@
-diff -ruN a/x b/x
---- a/components/prism-core.js	2027-01-02 12:17:10
-+++ b/components/prism-core.js	2027-01-02 12:17:11
-@@ -863,7 +863,9 @@
+diff --git a/components/prism-core.js b/components/prism-core.js
+index e32bf6984..acd3d122b 100644
+--- a/components/prism-core.js
++++ b/components/prism-core.js
+@@ -84,7 +84,7 @@ var Prism = (function (_self) {
+ 		util: {
+ 			encode: function encode(tokens) {
+ 				if (tokens instanceof Token) {
+-					return new Token(tokens.type, encode(tokens.content));
++					return new Token(tokens.type, encode(tokens.content), tokens.alias);
+ 				} else if (Array.isArray(tokens)) {
+ 					return tokens.map(encode);
+ 				} else {
+@@ -863,7 +863,9 @@ var Prism = (function (_self) {
  
  		var aliases = o.alias;
  		if (aliases) {
@@ -12,10 +22,20 @@ diff -ruN a/x b/x
  				env.classes.push(aliases);
  			}
  		}
-diff -ruN a/x b/x
---- a/prism.js	2027-01-02 12:17:10
-+++ b/prism.js	2027-01-02 12:17:11
-@@ -868,7 +868,9 @@
+diff --git a/prism.js b/prism.js
+index 309aa0956..13a9c6696 100644
+--- a/prism.js
++++ b/prism.js
+@@ -89,7 +89,7 @@ var Prism = (function (_self) {
+ 		util: {
+ 			encode: function encode(tokens) {
+ 				if (tokens instanceof Token) {
+-					return new Token(tokens.type, encode(tokens.content));
++					return new Token(tokens.type, encode(tokens.content), tokens.alias);
+ 				} else if (Array.isArray(tokens)) {
+ 					return tokens.map(encode);
+ 				} else {
+@@ -868,7 +868,9 @@ var Prism = (function (_self) {
  
  		var aliases = o.alias;
  		if (aliases) {
