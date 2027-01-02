@@ -54,7 +54,9 @@ describe('toHtml (self-contained vis-network graph export)', () => {
     expect(html).toContain('ALL_NODES');
     expect(html).toContain('ALL_EDGES');
     // Edges stay visible while dragging, and no option vis-network rejects.
-    expect(html).not.toMatch(/\brendering\s*:|hide(Edges|Nodes)OnDrag/);
+    const options = html.slice(html.indexOf('BASE_OPTIONS = {')).split('\n};')[0];
+    expect(options).toContain('zoomSpeed');
+    expect(options).not.toMatch(/\brendering\s*:|hide(Edges|Nodes)OnDrag/);
   });
 
   it('escapes < as \\u003c in embedded JSON so </script> cannot break out', () => {
