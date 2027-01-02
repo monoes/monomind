@@ -19,6 +19,8 @@ export interface IndexManifest {
   scope: IndexScope;
   /** Whether tool-managed assets (.pi/, .claude agents and skills) were indexed. */
   toolAssets?: boolean;
+  /** Whether the optional TypeScript compiler resolution pass ran (#891). */
+  compilerResolution?: boolean;
   commit: string | null;
   /** Version of the symbol-id scheme; ids from different versions are not comparable. */
   identityVersion: number;
@@ -65,6 +67,7 @@ export function writeManifest(
     startedAt: number;
     scope: IndexScope;
     toolAssets: boolean;
+    compilerResolution?: boolean;
     commit: string | null;
     summarized: number;
     parseErrors: string[];
@@ -80,6 +83,7 @@ export function writeManifest(
     durationMs: Date.now() - input.startedAt,
     scope: input.scope,
     toolAssets: input.toolAssets,
+    compilerResolution: input.compilerResolution ?? false,
     commit: input.commit,
     identityVersion: SYMBOL_ID_VERSION,
     extractor: extractorFingerprint(),

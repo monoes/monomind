@@ -10,7 +10,12 @@ import { checkStaleness } from '../staleness/git-staleness.js';
 import { closeDb, openDb } from '../storage/db.js';
 import { coverageFingerprint } from '../test-impact/coverage-ingest.js';
 import { hasPendingGlobalPhases } from './global-phases.js';
-import { readIndexScope, readToolAssets, scopeForOptions } from './index-scope.js';
+import {
+  readCompilerResolution,
+  readIndexScope,
+  readToolAssets,
+  scopeForOptions,
+} from './index-scope.js';
 import { readManifest } from './manifest.js';
 import { readDefinitions } from './phases/agent-registry.js';
 import { listHiddenFiles } from './phases/scan.js';
@@ -40,6 +45,7 @@ export interface BuildInputs {
 export interface FreshnessRequest {
   codeOnly?: boolean;
   includeToolAssets?: boolean;
+  compilerResolution?: boolean;
   /** Resolved path of an explicitly requested report. */
   reportPath?: string;
 }
@@ -118,7 +124,7 @@ function matchesRequest(
   const read = coverage ? (JSON.parse(coverage) as { fingerprint: string }).fingerprint : '';
   if (read !== coverageFingerprint(root)) return false;
 
-  const { codeOnly, includeToolAssets, reportPath } = asked;
+  const { codeOnly, includeToolAssets, compilerResolution, reportPath } = asked;
   if (codeOnly !== undefined && scopeForOptions(codeOnly) !== readIndexScope(db)) return false;
   const toolAssets = readToolAssets(db) ?? false;
   if (includeToolAssets !== undefined && includeToolAssets !== toolAssets) return false;
@@ -126,13 +132,14 @@ function matchesRequest(
   const raw = readMeta(db, INPUTS_KEY);
   if (!raw) return false;
   const built = JSON.parse(raw) as BuildInputs;
+  const storedCompiler = readCompilerResolution(db) ?? Boolean(built.compilerResolution);
+  if (compilerResolution !== undefined && compilerResolution !== storedCompiler) return false;
   if (reportPath && (reportPath !== built.report || !existsSync(reportPath))) return false;
   return (
     options.maxFileSizeBytes === built.maxFileSizeBytes &&
     JSON.stringify(options.ignore) === JSON.stringify(built.ignore) &&
     // Asking for no LLM keeps what an earlier pass inferred.
     options.llmMaxSections <= built.llmMaxSections &&
-    Boolean(options.compilerResolution) === Boolean(built.compilerResolution) &&
     hiddenStamp(root, options.ignore, toolAssets) === built.hidden
   );
 }

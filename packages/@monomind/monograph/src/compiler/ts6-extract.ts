@@ -6,19 +6,21 @@
  * 5.x or 6.x in addition to TypeScript 7.1+. Fully in-memory (no temp files).
  */
 
-import { realpathSync } from 'node:fs';
-import { join } from 'node:path';
 import {
+  buildCompilerFileIndex,
   buildLineStarts,
   type CompilerEdgeSite,
   type CompilerExtraction,
+  type CompilerPathOps,
   callableTargetName,
   collectAstSites,
-  nodeLine,
-  recordResolvedCallName,
+  compilerPathKey,
+  type DeclCandidate,
+  declarationLine,
   referenceTargetName,
+  selectPreferredDeclarations,
 } from './extract-common.js';
-import type { Ts6Module, TsAstNode } from './load-typescript.js';
+import type { Ts6Module, Ts6Symbol, TsAstNode } from './load-typescript.js';
 
 interface FileLines {
   text: string;
@@ -26,7 +28,7 @@ interface FileLines {
 }
 
 function fileLinesOf(cache: Map<string, FileLines>, sf: TsAstNode): FileLines {
-  const key = sf.fileName as string;
+  const key = compilerPathKey(sf.fileName as string);
   let entry = cache.get(key);
   if (!entry) {
     const text = typeof sf.text === 'string' ? sf.text : (sf.getFullText?.() ?? '');
@@ -36,22 +38,28 @@ function fileLinesOf(cache: Map<string, FileLines>, sf: TsAstNode): FileLines {
   return entry;
 }
 
+function symbolDecls(sym: Ts6Symbol): TsAstNode[] {
+  if (sym.declarations && sym.declarations.length > 0) return sym.declarations;
+  return sym.valueDeclaration ? [sym.valueDeclaration] : [];
+}
+
+function isBindingKind(kind: number, sk: Record<string, number>): boolean {
+  return kind === sk.VariableDeclaration || kind === sk.BindingElement || kind === sk.Parameter;
+}
+
 export function extractWithTs6(
   ts: Ts6Module,
   repoPath: string,
   indexedFiles: readonly string[],
   paths: Record<string, string[]>,
+  pathOps?: CompilerPathOps,
 ): CompilerExtraction {
   const sk = ts.SyntaxKind;
-  const real = realpathSync(repoPath);
-  const byLowerAbs = new Map<string, string>();
-  const absByRel = new Map<string, string>();
-  for (const rel of indexedFiles) {
-    const abs = join(real, rel);
-    byLowerAbs.set(abs.toLowerCase(), rel);
-    absByRel.set(rel, abs);
-  }
-  const relOf = (p: string): string | undefined => byLowerAbs.get(p.toLowerCase());
+  const { tsRoot, fsPathByRel, tsPathByRel, relOf } = buildCompilerFileIndex(
+    repoPath,
+    indexedFiles,
+    pathOps,
+  );
 
   const compilerOptions: Record<string, unknown> = {
     target: ts.ScriptTarget.ES2022 ?? ts.ScriptTarget.Latest,
@@ -69,22 +77,23 @@ export function extractWithTs6(
     types: [],
   };
   if (Object.keys(paths).length > 0) {
-    compilerOptions.pathsBasePath = real;
+    compilerOptions.pathsBasePath = tsRoot;
     compilerOptions.paths = paths;
   }
 
-  const rootNames = indexedFiles.map((f) => absByRel.get(f)!);
+  const rootNames = indexedFiles.map((f) => tsPathByRel.get(f)!);
   const program = ts.createProgram(rootNames, compilerOptions);
   const checker = program.getTypeChecker();
 
   const analyzedFiles = new Set<string>();
   const calls: CompilerEdgeSite[] = [];
   const references: CompilerEdgeSite[] = [];
-  const resolvedCallNamesByFile = new Map<string, Map<number, Set<string>>>();
   const lineCache = new Map<string, FileLines>();
 
   for (const rel of indexedFiles) {
-    const source = program.getSourceFile(absByRel.get(rel)!);
+    const tsPath = tsPathByRel.get(rel)!;
+    const fsPath = fsPathByRel.get(rel)!;
+    const source = program.getSourceFile(tsPath) ?? program.getSourceFile(fsPath);
     if (!source) continue;
     analyzedFiles.add(rel);
 
@@ -102,50 +111,59 @@ export function extractWithTs6(
       if (sym.flags & ts.SymbolFlags.Alias) {
         sym = checker.getAliasedSymbol(sym);
       }
-      let decl: TsAstNode | undefined = sym.valueDeclaration ?? sym.declarations?.[0];
-      if (!decl) continue;
 
-      const boundKind = decl.kind;
-      const isBinding =
-        boundKind === sk.VariableDeclaration ||
-        boundKind === sk.BindingElement ||
-        boundKind === sk.Parameter;
-      if (isBinding) {
+      let decls = symbolDecls(sym);
+      if (decls.length === 0) continue;
+
+      if (decls.every((d) => isBindingKind(d.kind, sk))) {
         const sig = checker.getResolvedSignature(site.call);
-        decl = sig?.declaration;
-        if (!decl) continue;
+        const sigDecl = sig?.declaration;
+        if (!sigDecl) continue;
+        if (!sigDecl.body && sigDecl.name) {
+          const targetSym = checker.getSymbolAtLocation(sigDecl.name);
+          const expanded = targetSym ? symbolDecls(targetSym) : [];
+          decls = expanded.length > 0 ? expanded : [sigDecl];
+        } else {
+          decls = [sigDecl];
+        }
       }
 
-      recordResolvedCallName(resolvedCallNamesByFile, rel, site.line, site.calleeName);
+      const candidates: Array<DeclCandidate & { targetSf: TsAstNode }> = [];
+      for (const decl of decls) {
+        const targetSf = decl.getSourceFile?.();
+        const targetPath = targetSf?.fileName as string | undefined;
+        if (!targetPath) continue;
+        const toFile = relOf(targetPath);
+        if (!toFile) continue;
 
-      const targetSf = decl.getSourceFile?.();
-      const targetPath = targetSf?.fileName as string | undefined;
-      if (!targetPath) continue;
-      const toFile = relOf(targetPath);
-      if (!toFile) continue;
-
-      const targetName = callableTargetName(decl, sk);
-      if (!targetName) continue;
-      if (
-        toFile === rel &&
-        typeof site.call.pos === 'number' &&
-        typeof decl.pos === 'number' &&
-        site.call.pos >= decl.pos &&
-        site.call.end <= decl.end
-      ) {
-        continue;
+        const targetName = callableTargetName(decl, sk);
+        if (!targetName) continue;
+        if (
+          toFile === rel &&
+          typeof site.call.pos === 'number' &&
+          typeof decl.pos === 'number' &&
+          site.call.pos >= decl.pos &&
+          site.call.end <= decl.end
+        ) {
+          continue;
+        }
+        candidates.push({ toFile, decl, targetName, targetSf });
       }
 
-      const targetLines = fileLinesOf(lineCache, targetSf);
-      const toLine = nodeLine(targetLines.starts, targetLines.text, decl);
-      calls.push({
-        fromFile: rel,
-        fromLine: site.line,
-        toFile,
-        toLine,
-        targetName,
-        kind: 'call',
-      });
+      for (const { toFile, decl, targetName, targetSf } of selectPreferredDeclarations(
+        candidates,
+      )) {
+        const targetLines = fileLinesOf(lineCache, targetSf);
+        const toLine = declarationLine(targetLines.starts, targetLines.text, decl);
+        calls.push({
+          fromFile: rel,
+          fromLine: site.line,
+          toFile,
+          toLine,
+          targetName,
+          kind: 'call',
+        });
+      }
     }
 
     for (const site of refSites) {
@@ -154,40 +172,49 @@ export function extractWithTs6(
       if (sym.flags & ts.SymbolFlags.Alias) {
         sym = checker.getAliasedSymbol(sym);
       }
-      const decl: TsAstNode | undefined = sym.valueDeclaration ?? sym.declarations?.[0];
-      if (!decl) continue;
-      if (decl.kind === sk.Parameter || decl.kind === sk.BindingElement) continue;
 
-      const targetSf = decl.getSourceFile?.();
-      const targetPath = targetSf?.fileName as string | undefined;
-      if (!targetPath) continue;
-      const toFile = relOf(targetPath);
-      if (!toFile) continue;
+      const decls = symbolDecls(sym);
+      if (decls.length === 0) continue;
 
-      const targetName = referenceTargetName(decl, sk);
-      if (!targetName) continue;
-      if (
-        toFile === rel &&
-        typeof site.node.pos === 'number' &&
-        typeof decl.pos === 'number' &&
-        site.node.pos >= decl.pos &&
-        site.node.end <= decl.end
-      ) {
-        continue;
+      const candidates: Array<DeclCandidate & { targetSf: TsAstNode }> = [];
+      for (const decl of decls) {
+        if (decl.kind === sk.Parameter || decl.kind === sk.BindingElement) continue;
+        const targetSf = decl.getSourceFile?.();
+        const targetPath = targetSf?.fileName as string | undefined;
+        if (!targetPath) continue;
+        const toFile = relOf(targetPath);
+        if (!toFile) continue;
+
+        const targetName = referenceTargetName(decl, sk);
+        if (!targetName) continue;
+        if (
+          toFile === rel &&
+          typeof site.node.pos === 'number' &&
+          typeof decl.pos === 'number' &&
+          site.node.pos >= decl.pos &&
+          site.node.end <= decl.end
+        ) {
+          continue;
+        }
+        candidates.push({ toFile, decl, targetName, targetSf });
       }
 
-      const targetLines = fileLinesOf(lineCache, targetSf);
-      const toLine = nodeLine(targetLines.starts, targetLines.text, decl);
-      references.push({
-        fromFile: rel,
-        fromLine: site.line,
-        toFile,
-        toLine,
-        targetName,
-        kind: 'reference',
-      });
+      for (const { toFile, decl, targetName, targetSf } of selectPreferredDeclarations(
+        candidates,
+      )) {
+        const targetLines = fileLinesOf(lineCache, targetSf);
+        const toLine = declarationLine(targetLines.starts, targetLines.text, decl);
+        references.push({
+          fromFile: rel,
+          fromLine: site.line,
+          toFile,
+          toLine,
+          targetName,
+          kind: 'reference',
+        });
+      }
     }
   }
 
-  return { analyzedFiles, calls, references, resolvedCallNamesByFile };
+  return { analyzedFiles, calls, references };
 }

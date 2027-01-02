@@ -1,7 +1,9 @@
+import { COMPILER_CONFIDENCE_SCORE } from '../../compiler/resolve.js';
 import type { SuggestedQuestion } from '../../types.js';
 import type { PipelinePhase } from '../types.js';
 import type { CommunitiesOutput } from './communities.js';
 import type { ParseOutput } from './parse.js';
+import type { TsCompilerPhaseOutput } from './ts-compiler.js';
 
 export interface SuggestOutput {
   questions: SuggestedQuestion[];
@@ -9,10 +11,26 @@ export interface SuggestOutput {
 
 export const suggestPhase: PipelinePhase<SuggestOutput> = {
   name: 'suggest',
-  deps: ['parse', 'cross-file', 'mro', 'communities', 'god-nodes', 'surprises'],
+  deps: ['parse', 'cross-file', 'mro', 'communities', 'god-nodes', 'surprises', 'ts-compiler'],
   async execute(_ctx, deps) {
-    const { allEdges, symbolNodes } = deps.get('parse') as ParseOutput;
+    const { allEdges: rawEdges, symbolNodes } = deps.get('parse') as ParseOutput;
     const { memberships } = deps.get('communities') as CommunitiesOutput;
+    const tsOut = deps.get('ts-compiler') as TsCompilerPhaseOutput | undefined;
+    const allEdges =
+      tsOut?.ran && (tsOut.addedEdges.length > 0 || tsOut.upgradedEdgeIds.size > 0)
+        ? [
+            ...rawEdges.map((e) =>
+              tsOut.upgradedEdgeIds.has(e.id)
+                ? {
+                    ...e,
+                    confidence: 'EXTRACTED' as const,
+                    confidenceScore: COMPILER_CONFIDENCE_SCORE,
+                  }
+                : e,
+            ),
+            ...tsOut.addedEdges,
+          ]
+        : rawEdges;
     const questions: SuggestedQuestion[] = [];
 
     // Signal 1: ambiguous edges

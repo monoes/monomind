@@ -26,7 +26,12 @@ import {
   refreshDocsIncremental,
   updateSummariesForFiles,
 } from './incremental-summaries.js';
-import { readIndexScope, readToolAssets, scopeForOptions } from './index-scope.js';
+import {
+  readCompilerResolution,
+  readIndexScope,
+  readToolAssets,
+  scopeForOptions,
+} from './index-scope.js';
 import { readManifest, writeManifest } from './manifest.js';
 import {
   applyMerkleDiff,
@@ -136,7 +141,7 @@ function checkPreconditions(
   fullOptions: PipelineOptions,
   options: BuildOptions,
 ): boolean {
-  if (fullOptions.force || fullOptions.llmMaxSections > 0 || fullOptions.compilerResolution) {
+  if (fullOptions.force || fullOptions.llmMaxSections > 0) {
     return false;
   }
   if (readMeta(db, BUILD_MARKER_KEY) !== undefined) return false;
@@ -168,10 +173,15 @@ function checkPreconditions(
   if (!rawInputs) return false;
   try {
     const built = JSON.parse(rawInputs) as BuildInputs;
+    const storedCompiler = readCompilerResolution(db) ?? Boolean(built.compilerResolution);
+    if (options.compilerResolution !== undefined && options.compilerResolution !== storedCompiler) {
+      return false;
+    }
+    fullOptions.compilerResolution = options.compilerResolution ?? storedCompiler;
+    if (fullOptions.compilerResolution) return false;
     if (
       fullOptions.maxFileSizeBytes !== built.maxFileSizeBytes ||
-      JSON.stringify(fullOptions.ignore) !== JSON.stringify(built.ignore) ||
-      Boolean(fullOptions.compilerResolution) !== Boolean(built.compilerResolution)
+      JSON.stringify(fullOptions.ignore) !== JSON.stringify(built.ignore)
     ) {
       return false;
     }

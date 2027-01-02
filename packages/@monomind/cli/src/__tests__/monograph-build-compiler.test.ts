@@ -1,10 +1,12 @@
 /** `monograph build --compiler` (#891): opt-in TypeScript compiler pass. */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { closeDb, openDb } from '@monoes/monograph';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { loadAllCommands } from '../commands/index.js';
 import { buildCommand } from '../commands/monograph-build.js';
+import { CommandParser } from '../parser.js';
 import type { CommandContext } from '../types.js';
 
 const FILES: Record<string, string> = {
@@ -58,11 +60,37 @@ function compilerEdgeCount(): number {
 }
 
 describe('monomind monograph build --compiler', () => {
-  it('leaves compiler edges at 0 by default and populates them when --compiler is passed', async () => {
+  it('defaults off, persists --compiler across plain builds and edits, and turns off with --no-compiler', async () => {
     expect(await runBuild()).toEqual({ success: true });
     expect(compilerEdgeCount()).toBe(0);
 
     expect(await runBuild({ compiler: true })).toEqual({ success: true });
-    expect(compilerEdgeCount()).toBeGreaterThan(0);
+    const count = compilerEdgeCount();
+    expect(count).toBeGreaterThan(0);
+
+    // Plain build without --compiler keeps the persisted opt-in
+    expect(await runBuild()).toEqual({ success: true });
+    expect(compilerEdgeCount()).toBe(count);
+
+    // Editing a file and running a plain build still keeps compiler edges
+    const mainPath = join(root, 'src/main.ts');
+    writeFileSync(mainPath, `${readFileSync(mainPath, 'utf8')}// edit\n`);
+    expect(await runBuild()).toEqual({ success: true });
+    expect(compilerEdgeCount()).toBe(count);
+
+    // --no-compiler parses to false and disables compiler resolution
+    const parser = new CommandParser({ allowUnknownFlags: true });
+    for (const cmd of await loadAllCommands()) parser.registerCommand(cmd);
+    expect(parser.parse(['monograph', 'build']).flags.compiler).toBeUndefined();
+    expect(parser.parse(['monograph', 'build', '--no-compiler']).flags.compiler).toBe(false);
+
+    expect(await runBuild({ compiler: false })).toEqual({ success: true });
+    expect(compilerEdgeCount()).toBe(0);
+  }, 60_000);
+
+  it('documents measured peak process-tree memory and --no-compiler in option help text', () => {
+    const opt = buildCommand.options?.find((o) => o.name === 'compiler');
+    expect(opt?.description).toMatch(/2\.48\s*GB/);
+    expect(opt?.description).toContain('--no-compiler');
   });
 });

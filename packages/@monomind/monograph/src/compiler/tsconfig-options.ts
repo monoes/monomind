@@ -77,10 +77,13 @@ export function collectCompilerPaths(
   const paths = readRootPaths(root);
   const workspaceMap = buildWorkspacePackageMap(root);
 
-  for (const [pkgName, dir] of workspaceMap) {
+  for (const [pkgName, rawDir] of workspaceMap) {
+    const dir = rawDir.replace(/\\/g, '/');
     let manifest: { exports?: unknown; main?: unknown; source?: unknown } | null = null;
     try {
-      manifest = JSON.parse(readFileSync(join(root, dir, 'package.json'), 'utf8')) as {
+      manifest = JSON.parse(
+        readFileSync(join(root, dir.split('/').join(sep), 'package.json'), 'utf8'),
+      ) as {
         exports?: unknown;
         main?: unknown;
         source?: unknown;

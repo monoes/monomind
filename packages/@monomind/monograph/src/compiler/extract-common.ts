@@ -1,8 +1,10 @@
 /**
- * Shared AST helpers and extraction output contract for the TS 7 and TS 6
- * compiler-backed extractors (#891).
+ * Shared AST helpers, path normalization, and extraction output contract for
+ * the TS 7 and TS 6 compiler-backed extractors (#891).
  */
 
+import { realpathSync } from 'node:fs';
+import { join } from 'node:path';
 import type { TsAstNode } from './load-typescript.js';
 
 export interface CompilerEdgeSite {
@@ -21,13 +23,64 @@ export interface CompilerExtraction {
   analyzedFiles: Set<string>;
   calls: CompilerEdgeSite[];
   references: CompilerEdgeSite[];
-  /**
-   * For each analyzed file and 1-based line, callee names whose symbol the type
-   * checker definitively resolved (including external/stdlib declarations like
-   * `Array.prototype.push`). Used to identify provably false heuristic calls
-   * without touching unresolved `any`-typed calls.
-   */
-  resolvedCallNamesByFile: Map<string, Map<number, Set<string>>>;
+}
+
+export interface CompilerPathOps {
+  join?: (...paths: string[]) => string;
+  realpath?: (path: string) => string;
+}
+
+export interface CompilerFileIndex {
+  real: string;
+  tsRoot: string;
+  fsPathByRel: Map<string, string>;
+  tsPathByRel: Map<string, string>;
+  relOf: (compilerPath: string) => string | undefined;
+}
+
+/** Normalize any OS path (including Windows backslashes) to TypeScript's `/`-separated form. */
+export function normalizeCompilerPath(filePath: string): string {
+  return filePath.replace(/\\/g, '/');
+}
+
+/** Case-insensitive, `/`-normalized lookup key for matching TypeScript paths across OSes. */
+export function compilerPathKey(filePath: string): string {
+  return normalizeCompilerPath(filePath).toLowerCase();
+}
+
+/**
+ * Build bidirectional maps between repo-relative POSIX paths, native filesystem
+ * paths, and TypeScript's `/`-normalized paths so Windows backslashes always
+ * match TypeScript's `SourceFile.fileName` and `Ts7NodeHandle.path`.
+ */
+export function buildCompilerFileIndex(
+  repoPath: string,
+  indexedFiles: readonly string[],
+  pathOps?: CompilerPathOps,
+): CompilerFileIndex {
+  const joinFn = pathOps?.join ?? join;
+  const realpathFn = pathOps?.realpath ?? realpathSync;
+  const real = realpathFn(repoPath);
+  const tsRoot = normalizeCompilerPath(real);
+  const byKey = new Map<string, string>();
+  const fsPathByRel = new Map<string, string>();
+  const tsPathByRel = new Map<string, string>();
+
+  for (const rel of indexedFiles) {
+    const fsPath = joinFn(real, rel);
+    const tsPath = normalizeCompilerPath(fsPath);
+    byKey.set(compilerPathKey(fsPath), rel);
+    fsPathByRel.set(rel, fsPath);
+    tsPathByRel.set(rel, tsPath);
+  }
+
+  return {
+    real,
+    tsRoot,
+    fsPathByRel,
+    tsPathByRel,
+    relOf: (compilerPath: string) => byKey.get(compilerPathKey(compilerPath)),
+  };
 }
 
 /** Precompute 0-based byte/char start offset of every line for O(log L) lookups. */
@@ -77,6 +130,59 @@ export function nodeLine(starts: number[], text: string, node: TsAstNode): numbe
     break;
   }
   return lineOfOffset(starts, pos);
+}
+
+/**
+ * 1-based line of a declaration's symbol name when available, falling back to
+ * the declaration start. Anchoring on `decl.name` skips leading `@decorator`
+ * modifiers that TypeScript attaches to the declaration node while tree-sitter
+ * places them as preceding siblings.
+ */
+export function declarationLine(starts: number[], text: string, decl: TsAstNode): number {
+  const anchor = decl?.name && typeof decl.name.pos === 'number' ? decl.name : decl;
+  return nodeLine(starts, text, anchor);
+}
+
+export interface DeclCandidate {
+  toFile: string;
+  decl: TsAstNode;
+  targetName: string;
+}
+
+/**
+ * Select the graph-facing declarations from all declarations of a resolved
+ * TypeScript symbol:
+ *  - Union receivers (`FileStore | MemStore`) have declarations in distinct
+ *    enclosing scopes (different `toFile` or `parent.pos`) — keep ALL of them.
+ *  - Overloaded functions, methods, and constructors share `(toFile, parent.pos, kind, name)`
+ *    — prefer the implementation declaration (`decl.body != null`) over overload
+ *    signatures, falling back to the first declaration for body-less signatures
+ *    (interfaces / ambient declarations).
+ */
+export function selectPreferredDeclarations<T extends DeclCandidate>(
+  candidates: readonly T[],
+): T[] {
+  if (candidates.length <= 1) return [...candidates];
+
+  const groups = new Map<string, T[]>();
+  for (const c of candidates) {
+    const parentPos = typeof c.decl?.parent?.pos === 'number' ? c.decl.parent.pos : -1;
+    const key = `${c.toFile}\0${parentPos}\0${c.decl?.kind ?? -1}\0${c.targetName}`;
+    const list = groups.get(key);
+    if (list) list.push(c);
+    else groups.set(key, [c]);
+  }
+
+  const selected: T[] = [];
+  for (const list of groups.values()) {
+    const withBody = list.filter((c) => c.decl?.body != null);
+    if (withBody.length > 0) {
+      selected.push(...withBody);
+    } else if (list.length > 0) {
+      selected.push(list[0]!);
+    }
+  }
+  return selected;
 }
 
 /** Unwrap parentheses, `!`, `as`, and `satisfies` around a call target expression. */
@@ -141,25 +247,6 @@ export function referenceTargetName(decl: TsAstNode, sk: Record<string, number>)
     default:
       return null;
   }
-}
-
-export function recordResolvedCallName(
-  byFile: Map<string, Map<number, Set<string>>>,
-  file: string,
-  line: number,
-  name: string,
-): void {
-  let byLine = byFile.get(file);
-  if (!byLine) {
-    byLine = new Map();
-    byFile.set(file, byLine);
-  }
-  let names = byLine.get(line);
-  if (!names) {
-    names = new Set();
-    byLine.set(line, names);
-  }
-  names.add(name);
 }
 
 export interface CollectedSites {

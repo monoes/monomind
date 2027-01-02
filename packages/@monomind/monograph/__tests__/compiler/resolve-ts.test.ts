@@ -406,8 +406,8 @@ describe('resolveWithTypeScript', () => {
     expect(warnings.length).toBeGreaterThan(0);
   });
 
-  it('replaces a provably false heuristic CALLS edge when compiler resolves callee elsewhere', async () => {
-    // Seed a false AMBIGUOUS heuristic edge run -> Mailbox.push (simulating name-only guess)
+  it('keeps unconfirmed heuristic CALLS edges without deleting them', async () => {
+    // Seed an AMBIGUOUS heuristic edge run -> Mailbox.push (name-only guess)
     const runNode = db.prepare(`SELECT id FROM nodes WHERE name = 'run' AND label = 'Function'`).get() as {
       id: string;
     };
@@ -420,11 +420,18 @@ describe('resolveWithTypeScript', () => {
     ).run(runNode.id, pushNode.id);
 
     const report = await resolveWithTypeScript(db, root);
-    expect(report.replacedHeuristic).toBeGreaterThanOrEqual(1);
+    expect(report.replacedHeuristic).toBe(0);
+    expect(report.unconfirmed).toBeGreaterThanOrEqual(1);
     const remaining = db
-      .prepare(`SELECT id FROM edges WHERE source_id = ? AND target_id = ? AND relation = 'CALLS'`)
-      .all(runNode.id, pushNode.id);
-    expect(remaining).toHaveLength(0);
+      .prepare(`SELECT id, evidence, reason FROM edges WHERE source_id = ? AND target_id = ? AND relation = 'CALLS'`)
+      .all(runNode.id, pushNode.id) as Array<{ id: string; evidence: string | null; reason: string }>;
+    expect(remaining).toHaveLength(1);
+    expect(
+      edgeSourceOf({
+        evidence: remaining[0]!.evidence ? JSON.parse(remaining[0]!.evidence) : undefined,
+        reason: remaining[0]!.reason,
+      }),
+    ).toBe('heuristic');
   });
 });
 

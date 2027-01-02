@@ -32,7 +32,7 @@ export const monographBuildTool: MCPTool = {
       compilerResolution: {
         type: 'boolean',
         description:
-          'Run optional TypeScript compiler pass to confirm/enrich TS/JS CALLS and REFERENCES edges (opt-in)',
+          'Run optional TypeScript compiler pass to confirm and add TS/JS CALLS/REFERENCES edges without deleting heuristic edges (opt-in; remembered per project, pass false to turn off; ~2.48 GB peak process-tree memory vs ~1.05 GB off on this repo including the native TS child)',
       },
     },
   },

@@ -1,10 +1,11 @@
 /**
  * Optional TypeScript compiler-backed edge resolution pass (#891).
  *
- * Runs after tree-sitter parsing and heuristic scope resolution to confirm,
- * enrich, or replace heuristic `CALLS` and `REFERENCES` edges for TS/JS files
- * using the TypeScript type checker API (`typescript/sync` for TS 7.1+ or
- * classic `typescript` for TS 5.x/6.x).
+ * Runs after tree-sitter parsing and heuristic scope resolution (and before
+ * derived phases such as communities, processes, god nodes, and suggestions)
+ * to confirm and enrich `CALLS` and `REFERENCES` edges for TS/JS files using
+ * the TypeScript type checker API (`typescript/sync` for TS 7.1+ or classic
+ * `typescript` for TS 5.x/6.x).
  *
  * Design invariants:
  *  - Opt-in only; default builds never load TypeScript.
@@ -14,9 +15,8 @@
  *    the zero-migration convention established by `src/scip/import.ts`.
  *  - Existing `CALLS`/`REFERENCES` edges are loaded once in bulk so the DB pass
  *    stays O(E) even inside an uncommitted build transaction without ANALYZE stats.
- *  - Only provably false `AMBIGUOUS`/`INFERRED` heuristic `CALLS` edges (where
- *    the compiler resolved the callee name inside the caller to a different
- *    declaration or stdlib) are removed; unresolved `any`-typed calls stay.
+ *  - Add and confirm only: heuristic edges are never deleted; unconfirmed ones
+ *    stay untouched with heuristic provenance and are counted in `unconfirmed`.
  */
 
 import type Database from 'better-sqlite3';
@@ -26,7 +26,7 @@ import type { CompilerEdgeSite, CompilerExtraction } from './extract-common.js';
 import { loadTypeScript, type TypeScriptLoader } from './load-typescript.js';
 import { extractWithTs6 } from './ts6-extract.js';
 import { extractWithTs7 } from './ts7-extract.js';
-import { collectCompilerPaths, isTsJsSource, isTypeScriptSource } from './tsconfig-options.js';
+import { collectCompilerPaths, isTsJsSource } from './tsconfig-options.js';
 
 /** `evidence` entry kind marking an edge created or confirmed by the TS compiler. */
 export const COMPILER_EVIDENCE_KIND = 'compiler';
@@ -40,8 +40,6 @@ export const COMPILER_CONFIDENCE_SCORE = 0.95;
 export interface TsCompilerOptions {
   /** Raise confidence of existing confirmed edges to EXTRACTED 0.95. Default true. */
   upgrade?: boolean;
-  /** Remove provably false AMBIGUOUS/INFERRED heuristic CALLS edges in TS files. Default true. */
-  replaceHeuristic?: boolean;
   /** Count what would change and write nothing. Default false. */
   dryRun?: boolean;
   /** Optional warning sink (non-fatal diagnostics). */
@@ -62,9 +60,11 @@ export interface TsCompilerReport {
   addedCalls: number;
   addedReferences: number;
   replacedPrior: number;
+  /** Always 0: heuristic edges are never deleted (kept for report compatibility). */
   replacedHeuristic: number;
   unconfirmed: number;
   durationMs: number;
+  /** Node process RSS in bytes (excludes any out-of-process TS 7 native child). */
   rssBytes: number;
 }
 
@@ -101,13 +101,11 @@ const SYMBOL_LABEL_SQL = [...SYMBOL_NODE_LABELS].map((l) => `'${l}'`).join(',');
 
 function loadGraphNodes(db: Database.Database): {
   byFile: Map<string, GraphNode[]>;
-  byId: Map<string, GraphNode>;
   fileNode: Map<string, string>;
   fileOfNodeId: Map<string, string>;
   tsJsFiles: string[];
 } {
   const byFile = new Map<string, GraphNode[]>();
-  const byId = new Map<string, GraphNode>();
   const fileNode = new Map<string, string>();
   const fileOfNodeId = new Map<string, string>();
   const tsJsFiles: string[] = [];
@@ -135,13 +133,12 @@ function loadGraphNodes(db: Database.Database): {
       start: r.start_line,
       end: r.end_line ?? r.start_line,
     };
-    byId.set(r.id, node);
     const list = byFile.get(r.file_path);
     if (list) list.push(node);
     else byFile.set(r.file_path, [node]);
   }
   tsJsFiles.sort();
-  return { byFile, byId, fileNode, fileOfNodeId, tsJsFiles };
+  return { byFile, fileNode, fileOfNodeId, tsJsFiles };
 }
 
 /** Smallest node spanning `line` (1-based) passing `accept`; later start breaks ties. */
@@ -211,7 +208,7 @@ function mapSitesToPairs(
   for (const site of sites) {
     const fileId = fileNode.get(site.fromFile);
     if (!fileId) continue;
-    // Match strictly by symbol name on the defining line (never fall back to an enclosing symbol).
+    // Match strictly by symbol name on the declaration's name line (never fall back to an enclosing symbol).
     const target = innermost(
       byFile.get(site.toFile),
       site.toLine,
@@ -232,28 +229,6 @@ function mapSitesToPairs(
     }
   }
   return pairs;
-}
-
-function callerHasResolvedName(
-  resolvedByFile: Map<string, Map<number, Set<string>>>,
-  sourceNode: GraphNode | undefined,
-  sourceFile: string,
-  targetName: string,
-): boolean {
-  const byLine = resolvedByFile.get(sourceFile);
-  if (!byLine) return false;
-  if (!sourceNode) {
-    for (const names of byLine.values()) {
-      if (names.has(targetName)) return true;
-    }
-    return false;
-  }
-  for (const [line, names] of byLine) {
-    if (line >= sourceNode.start && line <= sourceNode.end && names.has(targetName)) {
-      return true;
-    }
-  }
-  return false;
 }
 
 const isCompilerReason = (r: string | null): boolean =>
@@ -277,7 +252,7 @@ export async function resolveWithTypeScript(
   }
 
   const tool = `typescript ${loaded.version}`;
-  const { byFile, byId, fileNode, fileOfNodeId, tsJsFiles } = loadGraphNodes(db);
+  const { byFile, fileNode, fileOfNodeId, tsJsFiles } = loadGraphNodes(db);
   if (tsJsFiles.length === 0) {
     return emptyReport(true, tool, startedAt);
   }
@@ -306,7 +281,6 @@ export async function resolveWithTypeScript(
   report.referencesFound = refPairs.size;
 
   const upgrade = options.upgrade ?? true;
-  const replaceHeuristic = options.replaceHeuristic ?? true;
   const dryRun = options.dryRun === true;
 
   db.transaction(() => {
@@ -447,34 +421,10 @@ export async function resolveWithTypeScript(
       insertEdges(db, freshEdges);
     }
 
-    // 4. Replace provably false AMBIGUOUS/INFERRED heuristic CALLS edges and count unconfirmed.
+    // 4. Count unconfirmed heuristic edges without deleting them.
     let unconfirmed = 0;
     for (const row of heuristicAnalyzedRows) {
-      if (confirmedEdgeIds.has(row.id)) continue;
-
-      const srcFile = fileOfNodeId.get(row.source_id)!;
-      const tgtFile = fileOfNodeId.get(row.target_id)!;
-      const targetNode = byId.get(row.target_id);
-      const canReplace =
-        replaceHeuristic &&
-        row.relation === 'CALLS' &&
-        row.confidence !== 'EXTRACTED' &&
-        targetNode !== undefined &&
-        isTypeScriptSource(srcFile) &&
-        isTypeScriptSource(tgtFile) &&
-        callerHasResolvedName(
-          extraction.resolvedCallNamesByFile,
-          byId.get(row.source_id),
-          srcFile,
-          targetNode.name,
-        );
-
-      if (canReplace) {
-        report.replacedHeuristic++;
-        if (!dryRun) deleteEdge.run(row.id);
-      } else {
-        unconfirmed++;
-      }
+      if (!confirmedEdgeIds.has(row.id)) unconfirmed++;
     }
     report.unconfirmed = unconfirmed;
   })();

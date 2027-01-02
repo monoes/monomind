@@ -50,6 +50,27 @@ export function writeToolAssets(db: MonographDb, on: boolean): void {
   );
 }
 
+const COMPILER_RESOLUTION_KEY = 'compiler_resolution';
+
+/** Whether the project opted in to TypeScript compiler resolution, or null if never recorded. */
+export function readCompilerResolution(db: MonographDb): boolean | null {
+  try {
+    const row = db
+      .prepare('SELECT value FROM index_meta WHERE key = ?')
+      .get(COMPILER_RESOLUTION_KEY) as { value: string } | undefined;
+    return row ? row.value === '1' : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeCompilerResolution(db: MonographDb, on: boolean): void {
+  db.prepare('INSERT OR REPLACE INTO index_meta VALUES (?, ?)').run(
+    COMPILER_RESOLUTION_KEY,
+    on ? '1' : '0',
+  );
+}
+
 export function writeIndexScope(db: MonographDb, scope: IndexScope): void {
   db.prepare('INSERT OR REPLACE INTO index_meta VALUES (?, ?)').run(INDEX_SCOPE_KEY, scope);
 }

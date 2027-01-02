@@ -9,7 +9,7 @@ import {
 } from '../utils/native-binding.js';
 import { formatErrorWithCause } from '../utils/native-error.js';
 import { isOffline, offlineErrorMessage } from '../utils/offline.mjs';
-import { readStoredScope, walkDocs } from './monograph-shared.js';
+import { readStoredCompilerResolution, readStoredScope, walkDocs } from './monograph-shared.js';
 import { printStats } from './monograph-stats.js';
 
 // ── build subcommand ──────────────────────────────────────────────────────────
@@ -52,7 +52,7 @@ export const buildCommand: Command = {
       name: 'compiler',
       type: 'boolean',
       description:
-        'Run optional TypeScript compiler pass after tree-sitter to confirm, enrich, or replace heuristic TS/JS CALLS/REFERENCES edges (requires typescript; opt-in)',
+        'Run optional TypeScript compiler pass after tree-sitter to confirm and add TS/JS CALLS/REFERENCES edges without deleting heuristic edges (requires typescript; off by default; remembered per project, --no-compiler turns it off; ~2.48 GB peak process-tree memory vs ~1.05 GB off on this repo including the native TS child, wall time ~43s vs ~24s)',
     },
     {
       name: 'report-path',
@@ -80,7 +80,7 @@ export const buildCommand: Command = {
     const codeOnlyFlag =
       typeof ctx.flags['code-only'] === 'boolean' ? ctx.flags['code-only'] : undefined;
     const force = ctx.flags.force === true;
-    const compilerResolution = ctx.flags.compiler === true;
+    const compilerFlag = typeof ctx.flags.compiler === 'boolean' ? ctx.flags.compiler : undefined;
     const reportPath = (ctx.flags['report-path'] as string | undefined) || undefined;
     const toolAssets =
       typeof ctx.flags['tool-assets'] === 'boolean' ? ctx.flags['tool-assets'] : undefined;
@@ -105,13 +105,19 @@ export const buildCommand: Command = {
         ? ' (stored scope; --no-code-only indexes documents)'
         : '';
 
+    const compilerEnabled = compilerFlag ?? (await readStoredCompilerResolution(root)) === true;
+    const compilerKept =
+      compilerEnabled && compilerFlag === undefined
+        ? ' (stored setting; --no-compiler turns it off)'
+        : ' (opt-in)';
+
     output.writeln();
     output.writeln(output.bold('Monograph — Knowledge Graph Build'));
     output.writeln(output.dim('─'.repeat(60)));
     output.writeln(`  Path    : ${root}`);
     output.writeln(`  Mode    : ${codeOnly ? 'Code only' : 'Code + Documents + PDFs'}${kept}`);
-    if (compilerResolution) {
-      output.writeln('  Compiler: TypeScript API (opt-in)');
+    if (compilerEnabled) {
+      output.writeln(`  Compiler: TypeScript API${compilerKept}`);
     }
     if (llmMaxSections > 0) {
       output.writeln(`  Claude  : Enriching up to ${llmMaxSections} sections`);
@@ -146,7 +152,7 @@ export const buildCommand: Command = {
         sync: true,
         force,
         includeToolAssets: toolAssets,
-        compilerResolution,
+        compilerResolution: compilerFlag,
         llmMaxSections,
         reportPath,
         onProgress: (p: { phase: string; message?: string }) => {
