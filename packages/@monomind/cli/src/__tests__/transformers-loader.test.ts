@@ -148,6 +148,7 @@ describe('transformers 4.4.0 tokenizer_config.json cache marker migration', () =
     expect(existsSync(join(empty, MARKER))).toBe(false);
   });
 
+  // reason: root writes into a read-only directory, so the case cannot be set up
   it.skipIf(process.getuid?.() === 0)(
     'ignores missing or read-only cache directories without throwing',
     () => {
