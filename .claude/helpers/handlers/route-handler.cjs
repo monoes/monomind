@@ -320,6 +320,9 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
         // coverage floors (#900). The keyword fallback has no such score and
         // keeps its own floor.
         var sbFused = sbGate.fusedGate(sbConf);
+        // Opt-in (off by default): restore keyword-mode and local-fallback injection.
+        var sbAllowKeyword = sbGate.keywordFallback();
+        var sbSemanticNotice = null;
         // Set when the server judged each hit against the injection floors.
         var sbJudged = false;
         var sbHasFloor = typeof sbConf.relevanceFloor === 'number';
@@ -391,27 +394,37 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
               sbSkip = 'timeout';
             } else {
               sbServerAnswered = true;
-              if (sbData && sbData.method !== 'semantic'
-                  && Object.prototype.hasOwnProperty.call(SB_FALLBACK_REASONS, sbData.fallbackReason)) {
-                sbWhy = SB_FALLBACK_REASONS[sbData.fallbackReason];
-              }
-              // Filtered here too: a server from an older version ignores the request.
-              sbHits = sbResults.filter(function(r) { return sbCaptures || !sbBlock.isCapture(r); }).map(function(r) {
-                var src = (r.tags || []).find(function(t) { return t.indexOf('src:') === 0; });
-                var stale = (r.tags || []).indexOf('stale:unreadable') !== -1;
-                var value = stale ? String(r.content || '').replace(/^\[stale: [^\]\n]*\]\s*/, '') : r.content;
-                return { key: r.key, value: value, stale: stale, score: r.score, relevance: r.relevance, relevanceBy: r.relevanceBy, global: !!r.global, kind: sbBlock.kindOf(r), metadata: src ? { filePath: src.slice(4) } : {} };
-              });
-              // A server without the fused gate judged them by its other floors.
-              if (sbFused !== undefined && sbHits.length) {
-                sbHits = sbHits.filter(function(h) { return h.relevanceBy === 'fused'; });
-                if (!sbHits.length) sbSkip = 'server-without-fused-gate';
-              }
-              // A server from before #900 serves hits without their evidence.
-              sbJudged = sbHits.length > 0 && sbHits.every(function(h) { return typeof h.relevance === 'number'; });
               sbMethod = sbData && sbData.method === 'semantic' ? 'semantic' : 'keyword';
               sbCorpus = 'second-brain';
-              if (!sbHits.length && !sbSkip) sbSkip = 'empty';
+              if (sbMethod !== 'semantic' && !sbAllowKeyword) {
+                // Inject nothing when the search could not run semantically unless
+                // MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK=1 restores keyword mode.
+                sbHits = [];
+                sbSemanticNotice = sbGate.semanticUnavailableNotice(sbData);
+                sbSkip = (sbSemanticNotice && sbSemanticNotice.skipReason)
+                  || (sbData && sbData.fallbackReason)
+                  || (sbResults.length ? 'keyword-disabled' : 'empty');
+              } else {
+                if (sbMethod !== 'semantic'
+                    && Object.prototype.hasOwnProperty.call(SB_FALLBACK_REASONS, sbData.fallbackReason)) {
+                  sbWhy = SB_FALLBACK_REASONS[sbData.fallbackReason];
+                }
+                // Filtered here too: a server from an older version ignores the request.
+                sbHits = sbResults.filter(function(r) { return sbCaptures || !sbBlock.isCapture(r); }).map(function(r) {
+                  var src = (r.tags || []).find(function(t) { return t.indexOf('src:') === 0; });
+                  var stale = (r.tags || []).indexOf('stale:unreadable') !== -1;
+                  var value = stale ? String(r.content || '').replace(/^\[stale: [^\]\n]*\]\s*/, '') : r.content;
+                  return { key: r.key, value: value, stale: stale, score: r.score, relevance: r.relevance, relevanceBy: r.relevanceBy, global: !!r.global, kind: sbBlock.kindOf(r), metadata: src ? { filePath: src.slice(4) } : {} };
+                });
+                // A server without the fused gate judged them by its other floors.
+                if (sbFused !== undefined && sbHits.length) {
+                  sbHits = sbHits.filter(function(h) { return h.relevanceBy === 'fused'; });
+                  if (!sbHits.length) sbSkip = 'server-without-fused-gate';
+                }
+                // A server from before #900 serves hits without their evidence.
+                sbJudged = sbHits.length > 0 && sbHits.every(function(h) { return typeof h.relevance === 'number'; });
+                if (!sbHits.length && !sbSkip) sbSkip = 'empty';
+              }
             }
           } else {
             sbSkip = sbResp.status === 401 || sbResp.status === 403 ? 'auth' : 'http-' + sbResp.status;
@@ -420,7 +433,7 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
           if (!sbSkip) sbSkip = (sbSignal && sbSignal.aborted) || (e && e.name === 'TimeoutError') ? 'timeout' : 'unreachable';
         }
 
-        if (!sbServerAnswered) {
+        if (!sbServerAnswered && sbAllowKeyword) {
           // Scored by absolute coverage of the prompt's substantive words, so
           // a few common words cannot lift the best chunk to 1.0 (#900).
           var sbSearch = hCtx._buildKnowledgeSearchFn(sbKnowledgeDir);
@@ -547,10 +560,14 @@ async function _injectSecondBrain(hCtx, CWD, hookInput, prompt) {
           }) + '\n', 'utf-8');
         } catch (_) { /* telemetry never blocks */ }
 
-        if (sbHeld) {
+        if (sbHeld || sbArm === 'off') {
           /* held out: nothing is printed, not even a notice */
         } else if (sbText) {
           sbLog(sbText);
+        } else if (sbSemanticNotice) {
+          if (!_HOOK_QUIET && noticeOncePerSession(CWD, sbSession, sbSemanticNotice.key)) {
+            advisoryLog(sbSemanticNotice.message);
+          }
         } else {
           // Ran but found nothing: distinguishable from "never looked" — but
           // only when the real document store was searched. A miss over the

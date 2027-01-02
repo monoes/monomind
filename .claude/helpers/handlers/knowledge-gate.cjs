@@ -58,6 +58,52 @@ function fusedGate(conf) {
   return fromValue(conf && conf.fusedGate);
 }
 
+/**
+ * Opt-in restore of keyword-only Second Brain prompt injection (#900). Off by
+ * default: keyword mode delivered 0/24 required notes and 12/12 conflicting
+ * rules. Set MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK=1 (or `on` / `true`) to
+ * restore keyword-mode and local-fallback injection.
+ */
+function keywordFallback() {
+  const env = String(process.env.MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK || '').trim().toLowerCase();
+  return env === '1' || env === 'on' || env === 'true';
+}
+
+/**
+ * Once-per-session advisory when the document store could not run semantically.
+ * Returns null when semantic search actually ran (e.g. no-semantic-matches or
+ * empty store) so no setup/download message is printed.
+ */
+function semanticUnavailableNotice(data) {
+  if (!data || data.method === 'semantic') return null;
+  const reason = data.fallbackReason;
+  if (reason === 'no-embedding-model' || (!reason && data.method === 'keyword')) {
+    return {
+      key: 'sb-no-embeddings',
+      skipReason: 'no-embedding-model',
+      message:
+        '[SECOND BRAIN] semantic injection disabled: no embedding model — run `monomind download-embeddings` to enable it (or set MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK=1 for keyword fallback)',
+    };
+  }
+  if (reason === 'other-model-vectors') {
+    return {
+      key: 'sb-other-model-vectors',
+      skipReason: 'other-model-vectors',
+      message:
+        '[SECOND BRAIN] semantic injection disabled: entries were embedded with another model — run `monomind memory backfill` (or set MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK=1 for keyword fallback)',
+    };
+  }
+  if (reason === 'embedding-failed') {
+    return {
+      key: 'sb-embedding-failed',
+      skipReason: 'embedding-failed',
+      message:
+        '[SECOND BRAIN] semantic injection disabled: embedding generation failed (or set MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK=1 for keyword fallback)',
+    };
+  }
+  return null;
+}
+
 /** `hits` without those already injected in this session. */
 function unseen(cwd, sessionId, hits) {
   const fresh = sessionSeen.unseen(cwd, 'second-brain', sessionId, hits.map(function(h) { return String(h.key); }));
@@ -79,6 +125,8 @@ module.exports = {
   fromInstructionFile: fromInstructionFile,
   arm: arm,
   fusedGate: fusedGate,
+  keywordFallback: keywordFallback,
+  semanticUnavailableNotice: semanticUnavailableNotice,
   unseen: unseen,
   remember: remember,
   tokens: tokens,

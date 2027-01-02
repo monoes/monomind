@@ -47,8 +47,22 @@ const PATHS: Path[] = ['semantic', 'fused', 'keyword', 'fallback'];
 
 const runs = {} as Record<Path, Delivery[]>;
 const evidence = {} as Record<'semantic' | 'keyword', Map<string, Evidence[]>>;
+/** Default (opt-in off) deliveries on keyword and fallback paths: must inject nothing. */
+let keywordDefaultRuns: Delivery[] = [];
+let fallbackDefaultRuns: Delivery[] = [];
 /** The fallback's best chunk for every prompt, with its floor at 0. */
 let fallbackEvidence: Delivery[] = [];
+
+async function withKeywordOptIn<T>(run: () => Promise<T>): Promise<T> {
+  const saved = process.env.MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK;
+  process.env.MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK = '1';
+  try {
+    return await run();
+  } finally {
+    if (saved === undefined) delete process.env.MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK;
+    else process.env.MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK = saved;
+  }
+}
 
 beforeAll(async () => {
   await withStore(async (store) => {
@@ -61,11 +75,13 @@ beforeAll(async () => {
     fs.rmSync(conf, { force: true });
     await useMode('keyword');
     evidence.keyword = await endpointEvidence();
-    runs.keyword = await viaEndpoint(store, 'keyword');
+    keywordDefaultRuns = await viaEndpoint(store, 'keyword-default');
+    runs.keyword = await withKeywordOptIn(() => viaEndpoint(store, 'keyword'));
   });
   await withStore(async (store) => {
-    fallbackEvidence = await viaFallback(store, 0, 'fallback-all');
-    runs.fallback = await viaFallback(store);
+    fallbackDefaultRuns = await viaFallback(store, undefined, 'fallback-default');
+    fallbackEvidence = await withKeywordOptIn(() => viaFallback(store, 0, 'fallback-all'));
+    runs.fallback = await withKeywordOptIn(() => viaFallback(store));
   });
 }, 600_000);
 
@@ -164,7 +180,8 @@ afterAll(() => {
  * only a regression bound here (doc/reports/knowledge-injection-floor-2026-12-09.md).
  */
 const BOUNDS: Record<Path, { right: number; nearMiss: number }> = {
-  semantic: { right: 2, nearMiss: 1 },
+  // With keyword-fallback suppressed by default, 1 unembedded-only fake hit drops out.
+  semantic: { right: 1, nearMiss: 1 },
   // The stand-in embedder's cosines stay under the fused floor: nothing is injected.
   fused: { right: 0, nearMiss: 0 },
   keyword: { right: 3, nearMiss: 1 },
@@ -176,6 +193,11 @@ const BOUNDS: Record<Path, { right: number; nearMiss: number }> = {
 const REAL_FUSED_BOUND = { right: 6, nearMiss: 1 };
 
 describe('prompt injection gate', () => {
+  it('injects nothing on keyword and fallback paths by default (without MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK)', () => {
+    expect(keywordDefaultRuns.filter((d) => d.injected.length)).toEqual([]);
+    expect(fallbackDefaultRuns.filter((d) => d.injected.length)).toEqual([]);
+  });
+
   for (const path of PATHS) {
     it(`injects nothing for an off-topic question (${path})`, () => {
       const leaked = runs[path].filter(

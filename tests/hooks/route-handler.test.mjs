@@ -28,6 +28,7 @@ const require = createRequire(import.meta.url);
 const RH_PATH = path.resolve(__dirname, '../../.claude/helpers/handlers/route-handler.cjs');
 
 const _savedHookQuiet = process.env.MONOMIND_HOOK_QUIET;
+const _savedKeywordFallback = process.env.MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK;
 
 function loadRH() {
   delete require.cache[RH_PATH];
@@ -58,6 +59,7 @@ let tmpDir;
 
 beforeEach(() => {
   delete process.env.MONOMIND_HOOK_QUIET;
+  delete process.env.MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK;
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-test-'));
 });
 
@@ -65,6 +67,9 @@ afterEach(async () => {
   await closeListeners();
   if (_savedHookQuiet !== undefined) process.env.MONOMIND_HOOK_QUIET = _savedHookQuiet;
   else delete process.env.MONOMIND_HOOK_QUIET;
+  if (_savedKeywordFallback !== undefined)
+    process.env.MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK = _savedKeywordFallback;
+  else delete process.env.MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK;
   fs.rmSync(tmpDir, { recursive: true, force: true });
   vi.restoreAllMocks();
 });
@@ -722,7 +727,29 @@ describe('route-handler second-brain gate', () => {
       expect(out).toContain('[SECOND BRAIN] 2 relevant excerpt(s)');
     });
 
-    it('leaves out the instruction files on the keyword fallback', async () => {
+    it('skips the local keyword fallback by default when no dashboard answers', async () => {
+      deadServer(tmpDir);
+      writeKnowledge(tmpDir, 'chunks.jsonl');
+      const fallback = vi.fn(async () => [
+        {
+          key: 'c',
+          value: 'authentication rotation policy',
+          score: 0.95,
+          metadata: { filePath: '/p/policy.md' },
+        },
+      ]);
+      const lines = [];
+      vi.spyOn(console, 'log').mockImplementation((...a) => lines.push(a.join(' ')));
+      await loadRH().handle(
+        makeHCtx({ prompt: PROMPT, router: router(), _buildKnowledgeSearchFn: () => fallback }),
+      );
+      expect(fallback).not.toHaveBeenCalled();
+      expect(lines.join('\n')).not.toContain('relevant excerpt');
+      expect(lastTelemetry(tmpDir)).toMatchObject({ injected: false, hits: 0 });
+    });
+
+    it('restores the local keyword fallback when MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK=1 and skips instruction files', async () => {
+      process.env.MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK = '1';
       deadServer(tmpDir);
       writeKnowledge(tmpDir, 'chunks.jsonl');
       const fallback = vi.fn(async () => [
@@ -799,7 +826,109 @@ describe('route-handler second-brain gate', () => {
     expect(out).not.toContain('section: 12 of');
   });
 
-  it('says why the document store answered with keyword matching (#894)', async () => {
+  it('injects nothing when the server cannot run semantically and says once per session how to download the model', async () => {
+    writeControl(tmpDir, { url: 'http://127.0.0.1:4242', pid: process.pid });
+    writeKnowledge(tmpDir, 'doc-metadata.jsonl');
+    const fetchSpy = serve([hit('a', 0.95)], {
+      method: 'keyword',
+      fallbackReason: 'no-embedding-model',
+    });
+    await provingDashboard(fetchSpy);
+    const submit = async (sessionId) => {
+      const lines = [];
+      const spy = vi.spyOn(console, 'log').mockImplementation((...a) => lines.push(a.join(' ')));
+      await loadRH().handle(
+        makeHCtx({
+          prompt: PROMPT,
+          hookInput: { session_id: sessionId },
+          router: router(),
+          _buildKnowledgeSearchFn: searchFn(),
+        }),
+      );
+      spy.mockRestore();
+      return lines.join('\n');
+    };
+
+    const first = await submit('sess-no-emb');
+    expect(first).not.toContain('relevant excerpt');
+    expect(first).not.toContain('excerpt a');
+    expect(first).toContain('monomind download-embeddings');
+    expect(lastTelemetry(tmpDir)).toMatchObject({
+      injected: false,
+      hits: 0,
+      skip_reason: 'no-embedding-model',
+    });
+
+    // Second prompt in the same session stays quiet (no repeated download notice).
+    const second = await submit('sess-no-emb');
+    expect(second).not.toContain('relevant excerpt');
+    expect(second).not.toContain('download-embeddings');
+    expect(second).not.toContain('[SECOND BRAIN]');
+
+    // A new session gets the notice once.
+    const otherSession = await submit('sess-no-emb-2');
+    expect(otherSession).toContain('monomind download-embeddings');
+    expect(otherSession).not.toContain('relevant excerpt');
+  });
+
+  it('does not burn the download-embeddings notice while MONOMIND_HOOK_QUIET=1', async () => {
+    writeControl(tmpDir, { url: 'http://127.0.0.1:4242', pid: process.pid });
+    writeKnowledge(tmpDir, 'doc-metadata.jsonl');
+    await provingDashboard(
+      serve([hit('a', 0.95)], { method: 'keyword', fallbackReason: 'no-embedding-model' }),
+    );
+    const submit = async () => {
+      const lines = [];
+      const spy = vi.spyOn(console, 'log').mockImplementation((...a) => lines.push(a.join(' ')));
+      await loadRH().handle(
+        makeHCtx({
+          prompt: PROMPT,
+          hookInput: { session_id: 'sess-quiet-emb' },
+          router: router(),
+          _buildKnowledgeSearchFn: searchFn(),
+        }),
+      );
+      spy.mockRestore();
+      return lines.join('\n');
+    };
+    process.env.MONOMIND_HOOK_QUIET = '1';
+    expect(await submit()).not.toContain('[SECOND BRAIN]');
+    delete process.env.MONOMIND_HOOK_QUIET;
+    expect(await submit()).toContain('monomind download-embeddings');
+    expect(await submit()).not.toContain('download-embeddings');
+  });
+
+  it('injects nothing on keyword-fallback with no-semantic-matches without printing a download notice', async () => {
+    writeControl(tmpDir, { url: 'http://127.0.0.1:4242', pid: process.pid });
+    writeKnowledge(tmpDir, 'doc-metadata.jsonl');
+    await provingDashboard(
+      serve([hit('a', 0.95)], {
+        method: 'keyword-fallback',
+        fallbackReason: 'no-semantic-matches',
+      }),
+    );
+    const lines = [];
+    vi.spyOn(console, 'log').mockImplementation((...a) => lines.push(a.join(' ')));
+    await loadRH().handle(
+      makeHCtx({
+        prompt: PROMPT,
+        hookInput: { session_id: 'sess-no-sem-match' },
+        router: router(),
+        _buildKnowledgeSearchFn: searchFn(),
+      }),
+    );
+    const out = lines.join('\n');
+    expect(out).not.toContain('relevant excerpt');
+    expect(out).not.toContain('download-embeddings');
+    expect(lastTelemetry(tmpDir)).toMatchObject({
+      injected: false,
+      hits: 0,
+      skip_reason: 'no-semantic-matches',
+    });
+  });
+
+  it('says why the document store answered with keyword matching when MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK=1 (#894)', async () => {
+    process.env.MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK = '1';
     writeControl(tmpDir, { url: 'http://127.0.0.1:4242', pid: process.pid });
     writeKnowledge(tmpDir, 'doc-metadata.jsonl');
     const out = await runCaptured(
@@ -808,7 +937,8 @@ describe('route-handler second-brain gate', () => {
     expect(out).toContain('(keyword: no embedding model, run `monomind download-embeddings`)');
   });
 
-  it('adds the reason to a no-match answer too (#894)', async () => {
+  it('adds the reason to a no-match answer when MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK=1 (#894)', async () => {
+    process.env.MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK = '1';
     writeControl(tmpDir, { url: 'http://127.0.0.1:4242', pid: process.pid });
     writeKnowledge(tmpDir, 'doc-metadata.jsonl');
     const out = await runCaptured(

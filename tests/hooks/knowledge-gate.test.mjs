@@ -109,6 +109,27 @@ describe('fusedGate', () => {
   });
 });
 
+describe('keywordFallback', () => {
+  it('is off by default and enabled only by MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK', () => {
+    vi.stubEnv('MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK', '');
+    expect(gate.keywordFallback()).toBe(false);
+    vi.stubEnv('MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK', '0');
+    expect(gate.keywordFallback()).toBe(false);
+    vi.stubEnv('MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK', 'off');
+    expect(gate.keywordFallback()).toBe(false);
+    vi.stubEnv('MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK', 'false');
+    expect(gate.keywordFallback()).toBe(false);
+    vi.stubEnv('MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK', 'yes');
+    expect(gate.keywordFallback()).toBe(false);
+    vi.stubEnv('MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK', '1');
+    expect(gate.keywordFallback()).toBe(true);
+    vi.stubEnv('MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK', 'ON');
+    expect(gate.keywordFallback()).toBe(true);
+    vi.stubEnv('MONOMIND_SECOND_BRAIN_KEYWORD_FALLBACK', ' true ');
+    expect(gate.keywordFallback()).toBe(true);
+  });
+});
+
 describe('unseen and remember', () => {
   const hits = (...keys) => keys.map((key) => ({ key }));
 
