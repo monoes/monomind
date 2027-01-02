@@ -1,6 +1,7 @@
 ---
 name: pair:modes
 description: Pair programming collaboration modes — driver, navigator, TDD, review, and debug modes with effective prompts for each
+pick: low
 ---
 
 # Pair Programming Modes

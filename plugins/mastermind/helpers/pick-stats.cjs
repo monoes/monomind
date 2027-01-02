@@ -446,7 +446,9 @@ function applyPriors(ranked, stats) {
     .map(function (r, i) {
       var base = Number.isFinite(r.score) ? r.score : 0;
       var prior = base > 0 ? priorFactor(entryFor(stats, r)) : 1;
-      return { r: Object.assign({}, r, { baseScore: base, prior: prior, score: Math.round(base * prior * 1000) / 1000 }), i: i };
+      var copy = Object.assign({}, r, { baseScore: base, prior: prior, score: Math.round(base * prior * 1000) / 1000 });
+      if (r._singleTerm) Object.defineProperty(copy, '_singleTerm', { value: true });
+      return { r: copy, i: i };
     })
     .sort(function (x, y) { return y.r.score - x.r.score || x.i - y.i; })
     .map(function (x) { return x.r; });

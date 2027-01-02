@@ -1,5 +1,6 @@
 ---
 description: "Repeat a prompt or slash command on a schedule (default every 15 min, 10 times); the loop wrapper for all commands."
+pick: never
 ---
 
 ## Argument Parsing

@@ -1,5 +1,6 @@
 ---
 description: Show current budget status — today, month, limits, autotuned flag
+pick: never
 ---
 
 ```bash

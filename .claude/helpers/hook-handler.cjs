@@ -498,8 +498,10 @@ const handlers = {
 
     try {
     var cmd = (hCtx.toolInput && (hCtx.toolInput.command || hCtx.toolInput.cmd)) || '';
-    var isGrep = /\b(?:grep|rg|ag)\b/.test(cmd);
-    var isFind = /\b(?:find|fd)\b/.test(cmd) && !isGrep;
+    var searchSegHelper = require('./utils/bash-search-segment.cjs');
+    var searchSeg = searchSegHelper.extractSearchSegment(cmd);
+    var isGrep = !!(searchSeg && searchSeg.kind === 'grep');
+    var isFind = !!(searchSeg && searchSeg.kind === 'find');
     if (isGrep || isFind) {
       var sessIdGate = String((hCtx.hookInput && (hCtx.hookInput.sessionId || hCtx.hookInput.session_id)) || '');
       // QUIET silences terminal output; the nudge is model-visible additionalContext, shown once per session.
@@ -510,21 +512,9 @@ const handlers = {
       if (_isGraphFresh()) {
         try {
           if (isGrep) {
-            // Extract pattern from grep/rg/ag — find the first quoted string that
-            // looks like a search pattern (not a flag value like "*.ts" or "!dir")
-            var grepCmd = cmd.match(/\b(grep|rg|ag)\b/)[1];
-            var cmdAfterTool = cmd.slice(cmd.indexOf(grepCmd) + grepCmd.length);
-            var allQuoted = [];
-            var _qre = /["']([^"']{3,80})["']/g;
-            var _qm;
-            while ((_qm = _qre.exec(cmdAfterTool)) !== null) allQuoted.push(_qm[1]);
-            // Pick the first quoted string that looks like identifier/symbol, not a glob/path
-            var pattern = allQuoted.find(function(q) { return /[a-zA-Z]/.test(q) && !/^[!*.]/.test(q) && !/[*?{}]/.test(q); });
-            // Fallback: unquoted bare identifier after flags
-            if (!pattern) {
-              var _um = cmdAfterTool.match(/(?:^|\s)(?!-)([a-zA-Z_$][a-zA-Z0-9_$-]*[a-zA-Z0-9])(?:\s|$)/);
-              if (_um) pattern = _um[1];
-            }
+            // Extract pattern ONLY from grep/rg/ag/git-grep's own pipeline segment
+            // so downstream stages (`| head`, `| tail`, `&& echo ...`) never leak.
+            var pattern = searchSegHelper.extractGrepPattern(searchSeg);
             if (pattern && pattern.length >= 3 && pattern.length <= 80) {
               var db = _openMonographDb();
               if (db) {
@@ -679,9 +669,8 @@ const handlers = {
             if (!graphAssisted) {
               var db10 = _openMonographDb();
               if (db10) {
-                var dirMatch10 = cmdAfterTool.match(/\b(src|packages(?:\/[a-zA-Z0-9_@/-]*)?)\//);
-                if (dirMatch10) {
-                  var dirPath10 = dirMatch10[1].replace(/\/$/, '');
+                var dirPath10 = searchSegHelper.extractGrepDirScope(searchSeg);
+                if (dirPath10) {
                   var drow10 = db10.prepare(
                     'SELECT COUNT(*) AS c FROM nodes WHERE label = \'File\' AND file_path LIKE ? LIMIT 1'
                   ).get('%' + dirPath10 + '/%');
@@ -694,47 +683,47 @@ const handlers = {
             }
           } else {
             // find/fd -name "foo.ts" — check if the filename exists in File nodes
-            var fm = cmd.match(/-name\s+["']([^"'*?]+\.[a-z]+)["']/);
-            if (fm && fm[1]) {
+            var findFile = searchSegHelper.extractFindName(searchSeg);
+            if (findFile) {
               var db = _openMonographDb();
               if (db) {
                 var row = db.prepare(
                   'SELECT n.id, n.name, n.file_path FROM nodes n WHERE n.name = ? AND n.label = \'File\'' + _HINT_TEST_LAST + ' LIMIT 1'
-                ).get(fm[1]);
+                ).get(findFile);
                 if (row) {
                   graphAssisted = true;
-                  _pushHint('[MONOGRAPH_HINT] file ' + fm[1] + ' → ' + row.file_path, db, row);
+                  _pushHint('[MONOGRAPH_HINT] file ' + findFile + ' → ' + row.file_path, db, row);
                 }
               }
             }
             // find -name "*worker*" — extract core word from wildcard patterns
             if (!graphAssisted) {
-              var wm = cmd.match(/-name\s+["'][*]?([a-zA-Z][a-zA-Z0-9_-]{3,})[*]?(?:\.[a-z]+)?["']/);
-              if (wm && wm[1]) {
+              var findCore = searchSegHelper.extractFindWildcardCore(searchSeg);
+              if (findCore) {
                 var db = _openMonographDb();
                 if (db) {
                   var wrow = db.prepare(
                     'SELECT n.id, n.name, n.file_path FROM nodes n WHERE n.name LIKE ? AND n.label = \'File\' AND n.file_path NOT LIKE \'%.md\'' + _HINT_TEST_LAST + ' LIMIT 1'
-                  ).get('%' + wm[1] + '%');
+                  ).get('%' + findCore + '%');
                   if (wrow) {
                     graphAssisted = true;
-                    _pushHint('[MONOGRAPH_HINT] file *' + wm[1] + '* → ' + wrow.file_path, db, wrow);
+                    _pushHint('[MONOGRAPH_HINT] file *' + findCore + '* → ' + wrow.file_path, db, wrow);
                   }
                 }
               }
             }
             // find with -type f in a known directory scope
             if (!graphAssisted) {
-              var fdm = cmd.match(/\bfind\s+(\S*(?:src|packages|lib|app)[a-zA-Z0-9_@/-]*)/);
-              if (fdm && fdm[1]) {
+              var findDir = searchSegHelper.extractFindDirScope(searchSeg);
+              if (findDir) {
                 var db = _openMonographDb();
                 if (db) {
                   var fdrow = db.prepare(
                     'SELECT COUNT(*) AS c FROM nodes WHERE label = \'File\' AND file_path LIKE ? LIMIT 1'
-                  ).get(fdm[1].replace(/\/$/, '') + '/%');
+                  ).get(findDir.replace(/\/$/, '') + '/%');
                   if (fdrow && fdrow.c > 0) {
                     graphAssisted = true;
-                    _hookContext.push('[MONOGRAPH_HINT] find scope ' + fdm[1] + ' has ' + fdrow.c + ' indexed files');
+                    _hookContext.push('[MONOGRAPH_HINT] find scope ' + findDir + ' has ' + fdrow.c + ' indexed files');
                   }
                 }
               }

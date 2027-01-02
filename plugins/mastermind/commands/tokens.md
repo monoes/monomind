@@ -1,6 +1,7 @@
 ---
 name: tokens
 description: Show the Monomind token usage dashboard — reports spend and call counts for today, week, 30days, or month
+pick: never
 ---
 
 Show the Monomind token usage dashboard for the requested period.

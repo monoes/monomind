@@ -1,6 +1,7 @@
 ---
 name: pair:session
 description: Pair programming session lifecycle — pre-session setup, context setting, mid-session quality checks, breakpoints, end-of-session recording, and multi-session continuity
+pick: low
 ---
 
 # Pair Programming Session Lifecycle

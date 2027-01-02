@@ -115,6 +115,7 @@ function rankAgents(jp, prompt, agents, stats) {
     seen.add(key);
     var cand = { id: item.id, name: item.name, score: r.score };
     if (r.prior !== undefined) { cand.baseScore = r.baseScore; cand.prior = r.prior; }
+    if (r._singleTerm) Object.defineProperty(cand, '_singleTerm', { value: true });
     out.push(cand);
   }
   return out;
@@ -130,7 +131,9 @@ function rankSkills(jp, prompt, skills) {
   return (Array.isArray(ranked) ? ranked : [])
     .filter(function (s) { return s && Number.isFinite(s.score) && s.score > 0; })
     .map(function (s) {
-      return { skill: s.id, invoke: s.invoke || s.id, description: s.description || '', score: s.score, source: s.source };
+      var m = { skill: s.id, invoke: s.invoke || s.id, description: s.description || '', score: s.score, source: s.source };
+      if (s._singleTerm) Object.defineProperty(m, '_singleTerm', { value: true });
+      return m;
     });
 }
 

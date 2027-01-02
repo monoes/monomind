@@ -1,6 +1,7 @@
 ---
 name: ts
 description: Toggle the Monomind statusline panel between full (multi-line dashboard) and compact (single-line) mode
+pick: never
 ---
 
 Toggle the Monomind statusline panel between full (multi-line dashboard) and compact (single-line) mode.

@@ -810,11 +810,36 @@ module.exports = {
           try {
             var mtimeMs = fs.statSync(metricsFilePath).mtimeMs;
             var markerFile = path.join(monomindDir(CWD), 'banner-shown-' + tag + '.json');
+            var sessions = Object.create(null);
             if (fs.existsSync(markerFile)) {
               var markerData = JSON.parse(fs.readFileSync(markerFile, 'utf-8'));
-              if (markerData && markerData.sessionId === bannerSessId && markerData.mtimeMs === mtimeMs) return false;
+              if (markerData && markerData.sessions && typeof markerData.sessions === 'object') {
+                var existingKeys = Object.keys(markerData.sessions);
+                for (var ek = 0; ek < existingKeys.length; ek++) {
+                  var k = existingKeys[ek];
+                  if (typeof markerData.sessions[k] === 'number') sessions[k] = markerData.sessions[k];
+                }
+              } else if (markerData && typeof markerData.sessionId === 'string' && typeof markerData.mtimeMs === 'number') {
+                sessions[markerData.sessionId] = markerData.mtimeMs;
+              }
             }
-            fs.writeFileSync(markerFile, JSON.stringify({ sessionId: bannerSessId, mtimeMs: mtimeMs, shownAt: new Date().toISOString() }));
+            if (sessions[bannerSessId] === mtimeMs) return false;
+            delete sessions[bannerSessId];
+            sessions[bannerSessId] = mtimeMs;
+            var keys = Object.keys(sessions);
+            if (keys.length > 50) {
+              var trimmed = Object.create(null);
+              for (var ki = keys.length - 50; ki < keys.length; ki++) {
+                trimmed[keys[ki]] = sessions[keys[ki]];
+              }
+              sessions = trimmed;
+            }
+            fs.writeFileSync(markerFile, JSON.stringify({
+              sessionId: bannerSessId,
+              mtimeMs: mtimeMs,
+              sessions: sessions,
+              shownAt: new Date().toISOString(),
+            }));
             return true;
           } catch (e) { return true; /* unreadable state — show rather than suppress */ }
         };
@@ -834,7 +859,9 @@ module.exports = {
           if (secData && secData.findings && secData.findings.length > 0) {
             var serious = secData.findings.filter(function (f) { return f && (f.severity === 'high' || f.severity === 'medium'); });
             if (serious.length > 0) {
-              advisoryLog('[SECURITY] ' + serious.length + ' finding(s) from background scan. Review .monomind/metrics/security-audit.json');
+              if (bannerShownOnce('security', secAuditFile)) {
+                advisoryLog('[SECURITY] ' + serious.length + ' finding(s) from background scan. Review .monomind/metrics/security-audit.json');
+              }
             } else if (bannerShownOnce('audit', secAuditFile)) {
               advisoryLog('[AUDIT] ' + secData.findings.length + ' low-severity note(s) (architecture heuristics, not vulnerabilities) — .monomind/metrics/security-audit.json');
             }

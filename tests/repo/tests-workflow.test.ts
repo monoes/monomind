@@ -92,6 +92,31 @@ describe('tests.yml workflow', () => {
       expect(job['runs-on'] ?? '', `job ${id}`).not.toMatch(/^macos/);
     }
   });
+
+  it('runs typecheck and root tests before the version-bump check, which still fails the job', () => {
+    const steps = doc.jobs.root?.steps ?? [];
+    const idx = (name: string) => steps.findIndex((s) => s.name === name);
+    const versionIdx = idx('Check publish versions and workspace pins');
+    expect(versionIdx).toBeGreaterThan(-1);
+    expect(idx('Typecheck')).toBeGreaterThan(-1);
+    expect(idx('Run root tests')).toBeGreaterThan(-1);
+    expect(idx('Run semantic eval assertions')).toBeGreaterThan(-1);
+    expect(versionIdx).toBeGreaterThan(idx('Typecheck'));
+    expect(versionIdx).toBeGreaterThan(idx('Run root tests'));
+    expect(versionIdx).toBeGreaterThan(idx('Run semantic eval assertions'));
+    const versionStep = steps[versionIdx] as {
+      'continue-on-error'?: unknown;
+      run?: string;
+      env?: Record<string, string>;
+    };
+    const rootTestsStep = steps[idx('Run root tests')] as {
+      env?: Record<string, string>;
+    };
+    expect(rootTestsStep.env?.MONOMIND_ALLOW_STALE_PACKAGES).toBe('1');
+    expect(versionStep.run).toContain('check:versions');
+    expect(versionStep['continue-on-error']).toBeUndefined();
+    expect(versionStep.env?.MONOMIND_ALLOW_STALE_PACKAGES).toBeUndefined();
+  });
 });
 
 describe('macos-seatbelt.yml workflow', () => {

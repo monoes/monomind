@@ -452,6 +452,17 @@ module.exports = {
       } catch (e2) { /* non-fatal */ }
     }
 
+    // One-time semantic memory setup hint when the local embedding model is
+    // missing (no auto-download). Not quiet-gated because init defaults
+    // MONOMIND_HOOK_QUIET=1 and the marker ensures it prints at most once.
+    try {
+      var memSetupHint = require('../utils/embedding-setup-hint.cjs').semanticMemorySetupHint(CWD, {
+        helpersDir: helpersDir,
+        source: hookInput && hookInput.source,
+      });
+      if (memSetupHint) console.log(memSetupHint);
+    } catch (e) { /* non-fatal */ }
+
     // Portable cross-host core memory block (.monomind/memory/core.md, strictly capped at 2048 B).
     // Not gated by QUIET: this is the shared cross-host project memory injected at SessionStart.
     try {
