@@ -1,5 +1,6 @@
 // #655: the coder-mode pin as the SDK actually receives it, including a resumed
 // run, ambient global effort `max`, and a skill asking for another model.
+import { NO_AI_ATTRIBUTION } from '../../src/init/settings-generator.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ClaudeAgentRunner } from '../../src/orgrt/agent-runner-claude.js';
 
@@ -53,12 +54,12 @@ describe('coder pin reaches the SDK query', () => {
     process.env.CLAUDE_CODE_EFFORT_LEVEL = 'low';
     const o = await run({ settingSources: ['user'] });
     expect(o.env.CLAUDE_CODE_EFFORT_LEVEL).toBe('low'); // ambient, untouched
-    expect(o.settings).toBeUndefined();
+    expect(o.settings).toEqual({ attribution: NO_AI_ATTRIBUTION });
   });
 
   it('a non-coder run is not pinned', async () => {
     const o = await run({ model: 'claude-sonnet-5-5', effort: 'medium' });
-    expect(o.settings).toBeUndefined();
+    expect(o.settings).toEqual({ attribution: NO_AI_ATTRIBUTION });
     expect(o.env.CLAUDE_CODE_SUBAGENT_MODEL).toBeUndefined();
   });
 });

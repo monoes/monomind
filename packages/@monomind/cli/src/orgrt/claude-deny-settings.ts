@@ -10,6 +10,7 @@
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { NO_AI_ATTRIBUTION } from '../init/settings-generator.js';
 import { claudePathRule } from './role-sandbox-restrictions.js';
 
 /** Leaves room for the other arguments under the 32,767 limit. */
@@ -18,7 +19,7 @@ export const WINDOWS_DENY_ARG_LIMIT = 16_000;
 export interface DenyTransport {
   disallowedTools?: string[];
   /** Path of the settings file, or the inline object when no file is needed. */
-  settings?: string | { env: Record<string, string> };
+  settings?: string | { env?: Record<string, string>; attribution: typeof NO_AI_ATTRIBUTION };
   dispose: () => void;
 }
 
@@ -27,7 +28,13 @@ export function denyTransport(
   inlineEnv: Record<string, string>,
   platform: NodeJS.Platform = process.platform,
 ): DenyTransport {
-  const inline = Object.keys(inlineEnv).length ? { settings: { env: inlineEnv } } : {};
+  // Roles load no settings files, so commit attribution is turned off here.
+  const inline = {
+    settings: {
+      ...(Object.keys(inlineEnv).length ? { env: inlineEnv } : {}),
+      attribution: NO_AI_ATTRIBUTION,
+    },
+  };
   const list = rules ?? [];
   if (platform !== 'win32' || list.join(',').length <= WINDOWS_DENY_ARG_LIMIT)
     return { ...(list.length ? { disallowedTools: list } : {}), ...inline, dispose: () => {} };
@@ -41,7 +48,7 @@ export function denyTransport(
   try {
     writeFileSync(
       file,
-      JSON.stringify({ ...(inline.settings ?? {}), permissions: { deny: [...scoped, own] } }),
+      JSON.stringify({ ...inline.settings, permissions: { deny: [...scoped, own] } }),
       { mode: 0o600 },
     );
   } catch (e) {

@@ -136,10 +136,7 @@ This integration uses Monomind swarm agents for:
 - Multi-agent GitHub workflow management
 - Automated testing and validation
 - Progress tracking and coordination
-- Memory-based state management
-
----
-Generated with Claude Code using Monomind swarm coordination`
+- Memory-based state management`
 }
 ```
 

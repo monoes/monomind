@@ -1,5 +1,6 @@
 // #857 §2: first-party Claude turns point every model alias at the newest of its
 // family; third-party endpoints and operator values are left alone.
+import { NO_AI_ATTRIBUTION } from '../../src/init/settings-generator.js';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -175,7 +176,7 @@ describe('the claude runner', () => {
     const { options, result } = await run({});
     expect(options.env).toMatchObject(NEWEST);
     expect(options.env).not.toHaveProperty(KEY('fable'));
-    expect(options.settings).toBeUndefined();
+    expect(options.settings).toEqual({ attribution: NO_AI_ATTRIBUTION });
     expect(result.helper_model).toBe(NEWEST[KEY('haiku')]);
   });
 

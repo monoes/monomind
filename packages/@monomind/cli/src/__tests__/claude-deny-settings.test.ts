@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { NO_AI_ATTRIBUTION } from '../init/settings-generator.js';
 import { denyTransport, WINDOWS_DENY_ARG_LIMIT } from '../orgrt/claude-deny-settings.js';
 import { claudePathRule } from '../orgrt/role-sandbox-restrictions.js';
 
@@ -14,7 +15,7 @@ describe('denyTransport', () => {
     });
     const linux = denyTransport(long, { K: 'v' }, 'linux');
     expect(linux.disallowedTools).toEqual(long);
-    expect(linux.settings).toEqual({ env: { K: 'v' } });
+    expect(linux.settings).toEqual({ env: { K: 'v' }, attribution: NO_AI_ATTRIBUTION });
   });
   it('a long Windows list moves the path rules to a settings file and drops none', () => {
     const t = denyTransport(['AskUserQuestion', ...long], { K: 'v' }, 'win32');
@@ -28,10 +29,10 @@ describe('denyTransport', () => {
     t.dispose();
     expect(existsSync(file)).toBe(false);
   });
-  it('no rules: nothing is sent', () => {
+  it('no rules: only the attribution setting is sent', () => {
     const t = denyTransport(undefined, {}, 'win32');
     expect(t.disallowedTools).toBeUndefined();
-    expect(t.settings).toBeUndefined();
+    expect(t.settings).toEqual({ attribution: NO_AI_ATTRIBUTION });
   });
 });
 

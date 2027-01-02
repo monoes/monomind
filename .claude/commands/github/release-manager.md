@@ -167,10 +167,7 @@ This release was coordinated using Monomind swarm agents:
 - **Deployment Analyst**: Release deployment validation
 
 ### Ready for Deployment
-This release is production-ready with comprehensive validation and testing.
-
----
-Generated with Claude Code using Monomind swarm coordination`
+This release is production-ready with comprehensive validation and testing.`
 }
 ```
 

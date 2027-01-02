@@ -53,6 +53,12 @@ export const MONOMIND_DENY_RULES: readonly string[] = [
 ];
 
 /**
+ * Claude Code signs commits and pull requests as co-author unless told not to.
+ * The author is the user; these values also work on versions without `false`.
+ */
+export const NO_AI_ATTRIBUTION = { commit: '', pr: '', sessionUrl: false } as const;
+
+/**
  * Generate the complete settings.json content
  */
 export function generateSettings(options: InitOptions): object {
@@ -67,6 +73,8 @@ export function generateSettings(options: InitOptions): object {
   if (options.statusline.enabled) {
     settings.statusLine = generateStatusLineConfig(options);
   }
+
+  settings.attribution = { ...NO_AI_ATTRIBUTION };
 
   // Add permissions (MONOMIND_ALLOW_RULES and MONOMIND_DENY_RULES above)
   settings.permissions = {

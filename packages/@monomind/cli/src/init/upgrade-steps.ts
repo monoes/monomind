@@ -21,6 +21,7 @@ import {
   generateSettings,
   MONOMIND_ALLOW_RULES,
   MONOMIND_DENY_RULES,
+  NO_AI_ATTRIBUTION,
 } from './settings-generator.js';
 import { generateStatusLineConfig } from './settings-generator-hooks.js';
 import { GENERATED_HELPERS, MAX_EXEC_FILE_BYTES } from './shared.js';
@@ -211,6 +212,13 @@ export function addMonomindPermissionRules(settings: Record<string, unknown>): s
   return added;
 }
 
+/** Turn AI attribution off, unless the file already says what the user wants. */
+export function addMonomindAttribution(settings: Record<string, unknown>): string[] {
+  if ('attribution' in settings || 'includeCoAuthoredBy' in settings) return [];
+  settings.attribution = { ...NO_AI_ATTRIBUTION };
+  return ['attribution (no AI co-author on commits or PRs)'];
+}
+
 /**
  * `init upgrade` step: append the monomind allow and deny rules an existing
  * `.claude/settings.json` lacks, backing the file up into the run's backup
@@ -239,6 +247,7 @@ export function addAllowRulesToSettings(
     );
     return;
   }
+  added.push(...addMonomindAttribution(settings as Record<string, unknown>));
   if (added.length === 0) return;
   backup(settingsPath, targetDir, false, guard.backupDir);
   atomicWriteFile(settingsPath, JSON.stringify(settings, null, 2));

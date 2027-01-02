@@ -20,6 +20,7 @@ export function securityRulesLight(): string {
   return `## Security Rules
 
 - NEVER hardcode or commit API keys, secrets or .env files: git history keeps them
+- The commit author is the user. Add no \`Co-Authored-By\` or "Generated with" line for an AI unless the user asks for one.
 - Validate user input at system boundaries and sanitize file paths (directory traversal)
 - Run \`npx monomind security scan\` after security-related changes`;
 }
@@ -46,6 +47,7 @@ export function securitySection(): string {
   return `## Security Protocol
 
 - NEVER hardcode or commit API keys, secrets or .env files: git history keeps them
+- The commit author is the user. Add no \`Co-Authored-By\` or "Generated with" line for an AI unless the user asks for one.
 - Validate all user input at system boundaries using Zod schemas
 - Sanitize file paths to prevent directory traversal attacks
 - Use parameterized queries; concatenated SQL strings allow injection
