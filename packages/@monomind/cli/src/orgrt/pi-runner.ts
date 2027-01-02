@@ -50,7 +50,7 @@ import { PiRpcAgentRunner } from './pi-rpc-runner.js';
 import type { SpawnPiRpc } from './pi-rpc-runner-io.js';
 import { PiRunTracker, PiTextStream, PiTurnBudget } from './pi-runner-state.js';
 import type { TurnOutcome } from './pi-runner-stream.js';
-import { STARTUP_GRACE_MS, streamTurn, turnError } from './pi-runner-stream.js';
+import { STARTUP_GRACE_MS, streamTurn, TURN_TIMEOUT_MS, turnError } from './pi-runner-stream.js';
 import { withVendorRetries } from './provider-limit.js';
 import {
   buildToolProtocol,
@@ -76,8 +76,13 @@ export class PiAgentRunner implements AgentRunner {
   async *run(args: AgentRunArgs): AsyncIterable<AgentMessage> {
     // Pictures go over pi's RPC mode: its prompt command takes image parts and
     // `get_state` says whether the model takes them (`--mode json` has neither).
+    // Keep JSON-mode limits (2h per round, no 10m silence kill) and skip the
+    // `pi auth check` pre-check that picture-less turns do not run.
     if (args.images?.length) {
-      yield* new PiRpcAgentRunner(this.piBin, this.rpcSpawn).run(args);
+      yield* new PiRpcAgentRunner(this.piBin, this.rpcSpawn, {
+        skipAuthPrecheck: true,
+        turnTimeoutMs: TURN_TIMEOUT_MS,
+      }).run(args);
       return;
     }
     const bin = realBinary(this.piBin || process.env.PI_CLI_BIN || 'pi');

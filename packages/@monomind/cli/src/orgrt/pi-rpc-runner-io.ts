@@ -75,6 +75,17 @@ export type SpawnPiRpc = (
   runArgs: Pick<AgentRunArgs, 'access' | 'onProcessSpawned'>,
 ) => PiRpcProcess;
 
+/** Options for PiRpcAgentRunner when another runner (e.g. PiAgentRunner)
+ *  delegates a turn to RPC mode and wants its own guardrails preserved. */
+export interface PiRpcRunnerOptions {
+  /** Skip `pi auth check` before spawning (matches `--mode json`, where pi
+   *  itself resolves auth including extensions). */
+  skipAuthPrecheck?: boolean;
+  /** Per-round turn timeout in ms; replaces the 10-minute silence watchdog
+   *  (matches `--mode json`'s 2-hour per-round limit). */
+  turnTimeoutMs?: number;
+}
+
 /** Spawns through the process-group helper, so under `--access full` the
  *  returned `kill` (the watchdogs, the caller's abort, the final cleanup)
  *  signals pi's whole process tree, like the `--mode json` runner. */

@@ -14,8 +14,8 @@
     block so vision models can still find the file on disk. Only the attached files are read and no
     tool or access is added. When the active model cannot take images (or cannot be determined) or
     the image file is corrupt/unreadable, no image part is sent and the turn proceeds with the file
-    path as before. On opencode without `--model`, the active model is resolved from the resumed
-    session, default agent, and `config.model` without pinning `body.model`. Other files are listed
+    path as before. On opencode without `--model`, the active model is resolved from the default
+    agent, resumed session, and `config.model` without pinning `body.model`. Other files are listed
     as before.
   - rev 38 (2026-12-26): **`--stdin-cancel`, and `model-blocked`** — new capability
     `exec-stdin-cancel`: `agent exec --stdin-cancel` reads a `cancel` frame from a piped stdin

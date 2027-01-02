@@ -75,30 +75,15 @@ function parseModelRef(raw: unknown): ModelRef | undefined {
 }
 
 /** Resolve the model opencode will use for this turn without pinning it:
- *  explicit `--model`, else resumed session's last message model, else the
- *  default agent's model (config or `app.agents()`), else `config.model`. */
+ *  explicit `--model`, else the default agent's model (config or
+ *  `app.agents()`), else the resumed session's last message model, else
+ *  `config.model`. */
 async function resolveOpencodeModel(
   client: any,
   opts: { model?: string; resumedSessionId?: string },
 ): Promise<ModelRef | undefined> {
   const explicit = parseModelRef(opts.model);
   if (explicit) return explicit;
-
-  if (opts.resumedSessionId && typeof client.session?.messages === 'function') {
-    try {
-      const res = await client.session.messages({ path: { id: opts.resumedSessionId } });
-      const list: any[] = res?.data ?? res ?? [];
-      if (Array.isArray(list)) {
-        for (let i = list.length - 1; i >= 0; i--) {
-          const info = list[i]?.info;
-          const ref = parseModelRef(info?.model) ?? parseModelRef(info);
-          if (ref) return ref;
-        }
-      }
-    } catch {
-      /* fall through to agent / config model */
-    }
-  }
 
   let cfg: any;
   try {
@@ -123,6 +108,22 @@ async function resolveOpencodeModel(
         const agent = agents.find((a) => a?.name === agentName);
         const agentModel = parseModelRef(agent?.model);
         if (agentModel) return agentModel;
+      }
+    } catch {
+      /* fall through to session / config model */
+    }
+  }
+
+  if (opts.resumedSessionId && typeof client.session?.messages === 'function') {
+    try {
+      const res = await client.session.messages({ path: { id: opts.resumedSessionId } });
+      const list: any[] = res?.data ?? res ?? [];
+      if (Array.isArray(list)) {
+        for (let i = list.length - 1; i >= 0; i--) {
+          const info = list[i]?.info;
+          const ref = parseModelRef(info?.model) ?? parseModelRef(info);
+          if (ref) return ref;
+        }
       }
     } catch {
       /* fall through to config.model */
