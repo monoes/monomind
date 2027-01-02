@@ -12,9 +12,12 @@ import {
   checkClaudeAuth,
   checkGhAuth,
   checkGitCleanTree,
+  checkGitPush,
   checkNodeVersion,
+  checkReleaseLock,
   formatPreflightReport,
   MIN_HOME_FREE_BYTES,
+  resolveExecCommand,
   runReleasePreflight,
   // @ts-expect-error plain .mjs script without types
 } from '../../scripts/release-preflight.mjs';
@@ -151,6 +154,87 @@ describe('release-preflight pure checks', () => {
     const err = checkClaudeAuth({ status: 1, output: 'not logged in' });
     expect(err.status).toBe('FAIL');
   });
+
+  it('passes release-lock only on exit 0 and fails on exit 2, exit 3, or crash/timeout', () => {
+    expect(checkReleaseLock({ status: 0, stdout: 'free\n', stderr: '' }).status).toBe('PASS');
+    const held = checkReleaseLock({ status: 3, stdout: 'held by run-1\n', stderr: '' });
+    expect(held.status).toBe('FAIL');
+    expect(held.detail).toContain('held');
+
+    const gitErr = checkReleaseLock({
+      status: 2,
+      stdout: '',
+      stderr: 'release-lock: not a git repository\n',
+    });
+    expect(gitErr.status).toBe('FAIL');
+    expect(gitErr.detail).toContain('not a git repository');
+
+    const timedOut = checkReleaseLock({
+      status: null,
+      stdout: '',
+      stderr: '',
+      error: 'Command timed out',
+    });
+    expect(timedOut.status).toBe('FAIL');
+    expect(timedOut.detail).toContain('Command timed out');
+  });
+
+  it('surfaces git push rejection past the To <remote> line and leads with git fetch for stale origin/main', () => {
+    expect(checkGitPush({ status: 0, stdout: '', stderr: 'Everything up-to-date\n' }).status).toBe(
+      'PASS',
+    );
+    const stale = checkGitPush({
+      status: 1,
+      stdout: '',
+      stderr: [
+        'To https://github.com/monoes/monomind.git',
+        ' ! [rejected]        origin/main -> main (non-fast-forward)',
+        "error: failed to push some refs to 'https://github.com/monoes/monomind.git'",
+      ].join('\n'),
+    });
+    expect(stale.status).toBe('FAIL');
+    expect(stale.detail).toContain('non-fast-forward');
+    expect(stale.detail).not.toBe(
+      'git push --dry-run failed (To https://github.com/monoes/monomind.git)',
+    );
+    expect(stale.remedy).toMatch(/^Run `git fetch origin`/);
+
+    const authErr = checkGitPush({
+      status: 128,
+      stdout: '',
+      stderr: 'To https://github.com/monoes/monomind.git\nremote: Permission denied to foo.\n',
+    });
+    expect(authErr.status).toBe('FAIL');
+    expect(authErr.detail).toContain('Permission denied');
+    expect(authErr.remedy).toMatch(/auth/i);
+  });
+
+  it('routes Windows .cmd shims (npm, pnpm, claude) through cmd.exe /d /c while leaving git, node, and POSIX direct', () => {
+    expect(resolveExecCommand('npm', ['--version'], { platform: 'win32', env: {} })).toEqual([
+      'cmd.exe',
+      ['/d', '/c', 'npm', '--version'],
+    ]);
+    expect(
+      resolveExecCommand('pnpm', ['--version'], {
+        platform: 'win32',
+        env: { ComSpec: 'C:\\Windows\\System32\\cmd.exe' },
+      }),
+    ).toEqual(['C:\\Windows\\System32\\cmd.exe', ['/d', '/c', 'pnpm', '--version']]);
+    expect(
+      resolveExecCommand('claude', ['auth', 'status'], { platform: 'win32', env: {} }),
+    ).toEqual(['cmd.exe', ['/d', '/c', 'claude', 'auth', 'status']]);
+    expect(
+      resolveExecCommand('git', ['-C', 'C:\\my repo', 'status'], { platform: 'win32', env: {} }),
+    ).toEqual(['git', ['-C', 'C:\\my repo', 'status']]);
+    expect(resolveExecCommand('npm', ['--version'], { platform: 'darwin', env: {} })).toEqual([
+      'npm',
+      ['--version'],
+    ]);
+    expect(resolveExecCommand('pnpm', ['--version'], { platform: 'linux', env: {} })).toEqual([
+      'pnpm',
+      ['--version'],
+    ]);
+  });
 });
 
 describe('runReleasePreflight', () => {
@@ -204,6 +288,23 @@ describe('runReleasePreflight', () => {
     );
     const report = formatPreflightReport(res);
     expect(report).toContain('FAIL');
+  });
+
+  it('fails release-lock when release-lock.mjs exits 2 instead of passing', async () => {
+    const run = passingRunCmd({
+      'release-lock.mjs status': {
+        status: 2,
+        stdout: '',
+        stderr: 'release-lock: not a git repository\n',
+      },
+    });
+    const res = await runReleasePreflight(
+      baseDeps({ runCmd: async (cmd: string, args: string[]) => run(cmd, args) }),
+    );
+    expect(res.ok).toBe(false);
+    const lock = res.checks.find((c: { name: string }) => c.name === 'release-lock');
+    expect(lock?.status).toBe('FAIL');
+    expect(lock?.detail).toContain('not a git repository');
   });
 
   it('treats npm whoami failure and NODE_USE_ENV_PROXY as non-fatal warnings', async () => {

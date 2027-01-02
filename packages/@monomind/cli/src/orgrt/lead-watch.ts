@@ -25,7 +25,7 @@
  * a notice (acknowledge), or when it is reassigned. A role hung in one long
  * Bash call emits no events and is exactly the silent case.
  *
- * Config: run_config.lead_watch = { not_started_s?: 90, silent_s?: 180 };
+ * Config: run_config.lead_watch = { not_started_s?: 90, silent_s?: 180, tool_silent_s?: 900 };
  * `false` turns it off. The decision is a pure function of a snapshot
  * (`LeadWatch.tick`), so it is table-testable without a daemon.
  */
@@ -89,9 +89,9 @@ export interface RoleSnapshot {
   restarting?: boolean;
   /** Sections orgs (P3.16c): a consumer whose only open work is waiting for documents; never silent. Absent otherwise. */
   awaitingDocuments?: boolean;
-  /** Awake timestamp when the oldest still-running tool call started, if any. */
+  /** Awake timestamp when the most recent still-running tool call started, if any. */
   runningToolSince?: number;
-  /** Name of the oldest still-running tool call, if any. */
+  /** Name of the most recent still-running tool call, if any. */
   runningToolName?: string;
   openTasks: WatchedTask[];
 }
@@ -234,7 +234,6 @@ export class LeadWatch {
         this.cfg.toolSilentMs ?? DEFAULT_TOOL_SILENT_S * 1000,
       );
       if (hasRunningTool && now - this.awake(r.runningToolSince!) < toolCeiling) continue;
-      const limit = hasRunningTool ? toolCeiling : baseLimit;
       seen.add(r.id);
       let ep = this.episodes.get(r.id);
       if (ep && ep.kind !== kind) ep = undefined;
@@ -245,7 +244,7 @@ export class LeadWatch {
       for (const t of open) ep.told.add(t.id);
       ep.notices++;
       ep.at = stamp;
-      ep.nextAt = stamp + limit * 2 ** ep.notices;
+      ep.nextAt = stamp + baseLimit * 2 ** ep.notices;
       const ids = open.map((t) => t.id);
       if (r.restarting) ep.restartSaid = true;
       out.push({
@@ -347,7 +346,7 @@ function snapshot(
     const parent = leadFor(running.def, id, boss);
     const leadRt = running.agents.get(parent) ?? running.agents.get(boss);
     const lead = running.agents.get(parent) ? parent : boss;
-    const runningTool = isStarted(id) ? inFlight?.oldest(id) : undefined;
+    const runningTool = isStarted(id) ? inFlight?.newest(id) : undefined;
     return [
       {
         id,

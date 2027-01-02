@@ -37,38 +37,52 @@ const pass = (g, n, d) => check(g, n, 'PASS', d);
 const warn = (g, n, d, r) => check(g, n, 'WARN', d, r);
 const fail = (g, n, d, r) => check(g, n, 'FAIL', d, r);
 
-const firstLine = (text) =>
+const linesOf = (text) =>
   `${text ?? ''}`
     .split(/\r?\n/)
     .map((l) => l.trim())
-    .find(Boolean);
-
+    .filter(Boolean);
+const firstLine = (text) => linesOf(text)[0];
 const failWhy = (res) => res.error || firstLine(res.stderr || res.stdout) || `exit ${res.status}`;
+const WIN32_SHIM_CMDS = new Set(['npm', 'pnpm', 'claude']);
+
+/** Route Windows `.cmd` shims (`npm`, `pnpm`, `claude`) through `cmd.exe /d /c` without `shell: true`. */
+export function resolveExecCommand(
+  cmd,
+  args,
+  { platform = process.platform, env = process.env } = {},
+) {
+  if (platform === 'win32' && WIN32_SHIM_CMDS.has(cmd))
+    return [env.ComSpec || env.COMSPEC || 'cmd.exe', ['/d', '/c', cmd, ...args]];
+  return [cmd, args];
+}
 
 /** Run a command non-interactively with no shell, bounded by CMD_TIMEOUT_MS. */
 function defaultRunCmd(cmd, args, opts = {}) {
+  const env = { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', ...(opts.env ?? process.env) };
+  const [execCmd, execArgs] = resolveExecCommand(cmd, args, {
+    platform: opts.platform ?? process.platform,
+    env,
+  });
+  const execOpts = {
+    cwd: opts.cwd,
+    env,
+    timeout: opts.timeout ?? CMD_TIMEOUT_MS,
+    encoding: 'utf8',
+    maxBuffer: 1024 * 1024,
+    windowsHide: true,
+  };
   return new Promise((res) => {
-    const child = execFile(
-      cmd,
-      args,
-      {
-        cwd: opts.cwd,
-        env: { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', ...(opts.env ?? process.env) },
-        timeout: opts.timeout ?? CMD_TIMEOUT_MS,
-        encoding: 'utf8',
-        maxBuffer: 1024 * 1024,
-      },
-      (err, stdout, stderr) => {
-        if (!err) return res({ status: 0, stdout: stdout ?? '', stderr: stderr ?? '' });
-        const status = typeof err.code === 'number' ? err.code : null;
-        res({
-          status,
-          stdout: stdout ?? '',
-          stderr: stderr ?? '',
-          error: status === null ? err.message : undefined,
-        });
-      },
-    );
+    const child = execFile(execCmd, execArgs, execOpts, (err, stdout, stderr) => {
+      if (!err) return res({ status: 0, stdout: stdout ?? '', stderr: stderr ?? '' });
+      const status = typeof err.code === 'number' ? err.code : null;
+      res({
+        status,
+        stdout: stdout ?? '',
+        stderr: stderr ?? '',
+        error: status === null ? err.message : undefined,
+      });
+    });
     child.stdin?.end();
   });
 }
@@ -76,20 +90,14 @@ function defaultRunCmd(cmd, args, opts = {}) {
 /** Check `node --version` major >= MIN_NODE_MAJOR. */
 export function checkNodeVersion(version = process.version) {
   const m = /^v?(\d+)\./.exec(`${version ?? ''}`.trim());
+  const bad = (d, r) => fail('tools', 'node', d, r);
   if (!m)
-    return fail(
-      'tools',
-      'node',
+    return bad(
       `unrecognized node version "${version ?? ''}"`,
       `Install Node >= ${MIN_NODE_MAJOR}.`,
     );
   if (Number(m[1]) < MIN_NODE_MAJOR)
-    return fail(
-      'tools',
-      'node',
-      `node ${version} (< ${MIN_NODE_MAJOR})`,
-      `Switch to Node >= ${MIN_NODE_MAJOR}.`,
-    );
+    return bad(`node ${version} (< ${MIN_NODE_MAJOR})`, `Switch to Node >= ${MIN_NODE_MAJOR}.`);
   return pass('tools', 'node', `node ${version}`);
 }
 
@@ -102,68 +110,95 @@ export function checkGitCleanTree({ statusOut, branch, error }) {
       `git status failed: ${error}`,
       'Run from a valid git checkout.',
     );
-  const lines = `${statusOut ?? ''}`
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-  if (lines.length > 0)
+  const lines = linesOf(statusOut);
+  if (lines.length > 0) {
+    const d = `${lines.length} modified tracked file(s) in working tree`;
     return fail(
       'tree',
       'git-clean',
-      `${lines.length} modified tracked file(s) in working tree`,
+      d,
       'Commit or stash tracked changes before starting the release org.',
     );
+  }
   const b = `${branch ?? ''}`.trim();
-  if (b && b !== 'main')
+  if (b && b !== 'main') {
+    const d = `clean tracked tree on branch "${b}" (not main; LOCAL MAIN SYNC expects main)`;
     return warn(
       'tree',
       'git-clean',
-      `clean tracked tree on branch "${b}" (not main; LOCAL MAIN SYNC expects main)`,
+      d,
       'Switch to main or pass an explicit target to the release org.',
     );
+  }
   return pass('tree', 'git-clean', b ? `clean tracked tree on ${b}` : 'clean tracked tree');
 }
 
 /** Check `gh auth status`, required scopes, and Linux GH_TOKEN guidance (never prints tokens). */
 export function checkGhAuth({ status, output, error, platform = process.platform, env = {} }) {
   const text = `${output ?? ''}`;
+  const ghFail = (d, r) => fail('credentials', 'gh-auth', d, r);
   if (error || status !== 0) {
-    const remedy =
+    const why = error || firstLine(text) || `exit ${status}`;
+    const r =
       platform === 'linux'
         ? 'Run `gh auth login`, `gh auth setup-git`, and `export GH_TOKEN="$(gh auth token)"` before starting the org.'
         : 'Run `gh auth login` (with repo and workflow scopes).';
-    return check(
-      'credentials',
-      'gh-auth',
-      'FAIL',
-      `gh not authenticated (${error || firstLine(text) || `exit ${status}`})`,
-      remedy,
-    );
+    return ghFail(`gh not authenticated (${why})`, r);
   }
   const scopeMatch = /Token scopes:\s*(.+)/i.exec(text);
   if (scopeMatch) {
     const scopes = scopeMatch[1].toLowerCase();
     const missing = ['repo', 'workflow'].filter((s) => !new RegExp(`\\b${s}\\b`).test(scopes));
     if (missing.length > 0) {
-      return check(
-        'credentials',
-        'gh-auth',
-        'FAIL',
-        `gh token missing scope(s): ${missing.join(', ')}`,
-        `Run \`gh auth refresh -s ${missing.join(',')}\`${platform === 'linux' ? ' and re-export GH_TOKEN' : ''}.`,
-      );
+      const r = `Run \`gh auth refresh -s ${missing.join(',')}\`${platform === 'linux' ? ' and re-export GH_TOKEN' : ''}.`;
+      return ghFail(`gh token missing scope(s): ${missing.join(', ')}`, r);
     }
   }
   if (platform === 'linux' && !env.GH_TOKEN) {
-    return check(
-      'credentials',
-      'gh-auth',
-      'WARN',
-      'gh logged in, but GH_TOKEN is unset on Linux (hidden inside authority mask, #854)',
-      'Run `gh auth setup-git` once and `export GH_TOKEN="$(gh auth token)"` before starting `monomind org run release`.',
-    );
+    const d = 'gh logged in, but GH_TOKEN is unset on Linux (hidden inside authority mask, #854)';
+    const r =
+      'Run `gh auth setup-git` once and `export GH_TOKEN="$(gh auth token)"` before starting `monomind org run release`.';
+    return warn('credentials', 'gh-auth', d, r);
   }
-  return check('credentials', 'gh-auth', 'PASS', 'gh authenticated with required scopes');
+  return pass('credentials', 'gh-auth', 'gh authenticated with required scopes');
+}
+
+/** Check `git push --dry-run` result, surfacing the rejection line past `To <remote>`. */
+export function checkGitPush(res) {
+  if (!res.error && res.status === 0)
+    return pass('credentials', 'git-push', 'origin push --dry-run ok');
+  const combined = `${res.stderr ?? ''}\n${res.stdout ?? ''}`;
+  const lines = linesOf(combined);
+  const raw =
+    res.error ||
+    lines.find((l) => /^!\s+\[|^fatal:|^remote:|^error:/i.test(l)) ||
+    lines.find((l) => !/^To\s+\S/.test(l)) ||
+    lines[0] ||
+    `exit ${res.status}`;
+  const isStaleRef =
+    /non-fast-forward|fetch first|behind its remote|src refspec .* does not match/i.test(combined);
+  const remedy = isStaleRef
+    ? 'Run `git fetch origin` to update stale `origin/main` and re-run preflight.'
+    : 'Check git remote auth (`gh auth setup-git` or SSH keys) and `git fetch origin`.';
+  return fail(
+    'credentials',
+    'git-push',
+    `git push --dry-run failed (${raw.replace(/\s+/g, ' ')})`,
+    remedy,
+  );
+}
+
+/** Check `scripts/release-lock.mjs status` (only exit 0 passes; 3 = held; anything else = failed). */
+export function checkReleaseLock(res) {
+  if (!res.error && res.status === 0) return pass('tree', 'release-lock', 'no release lock held');
+  if (!res.error && res.status === 3) {
+    const holder = firstLine(res.stdout || res.stderr) || 'active run';
+    const r =
+      'Wait for the active release run to finish, or check `node scripts/release-lock.mjs status`.';
+    return fail('tree', 'release-lock', `release lock is held (${holder})`, r);
+  }
+  const r = 'Run `node scripts/release-lock.mjs status` to diagnose why the lock check failed.';
+  return fail('tree', 'release-lock', `release lock check failed (${failWhy(res)})`, r);
 }
 
 /** Check `claude auth status` output without leaking credentials. */
@@ -173,7 +208,7 @@ export function checkClaudeAuth({ status, output, error }) {
   if (!error) {
     try {
       const parsed = JSON.parse(text);
-      if (parsed && parsed.loggedIn === false)
+      if (parsed?.loggedIn === false)
         return fail(
           'credentials',
           'claude-auth',
@@ -187,13 +222,10 @@ export function checkClaudeAuth({ status, output, error }) {
         return fail('credentials', 'claude-auth', 'claude is not logged in', remedy);
     }
   }
-  if (error || status !== 0)
-    return fail(
-      'credentials',
-      'claude-auth',
-      `claude auth check failed (${error || firstLine(text) || `exit ${status}`})`,
-      remedy,
-    );
+  if (error || status !== 0) {
+    const why = error || firstLine(text) || `exit ${status}`;
+    return fail('credentials', 'claude-auth', `claude auth check failed (${why})`, remedy);
+  }
   return pass('credentials', 'claude-auth', 'claude logged in');
 }
 
@@ -227,47 +259,57 @@ function checkDiskTarget({ name, path, minBytes, readBytes }) {
     error = err?.message || String(err);
   }
   const problem = findTmpFreeSpaceProblem({ availableBytes: avail, error, path, minBytes });
-  if (problem) {
-    return check(
-      'disk',
-      name,
-      'FAIL',
-      problem,
-      `Free disk space on ${path} before starting the release org.`,
+  return problem
+    ? fail('disk', name, problem, `Free disk space on ${path} before starting the release org.`)
+    : pass('disk', name, `${path}: ${(avail / 1024 ** 3).toFixed(1)} GiB free`);
+}
+
+function checkGitIdentity(gName, gEmail, lName) {
+  const id = (d, r) => warn('credentials', 'git-identity', d, r);
+  if (!gName || !gEmail)
+    return id(
+      'global git user.name or user.email is unset',
+      'Configure global git user.name and user.email.',
     );
+  if (lName) {
+    const d = `repo-local git user.name is set ("${lName}"); release org expects it unset`;
+    return id(d, 'Run `git config --local --unset user.name` (and `user.email` if set).');
   }
-  return check('disk', name, 'PASS', `${path}: ${(avail / 1024 ** 3).toFixed(1)} GiB free`);
+  return pass('credentials', 'git-identity', `global ${gName} <${gEmail}>, no repo-local override`);
 }
 
 function binaryCheck(name, res) {
-  return res.status === 0
-    ? check('tools', name, 'PASS', firstLine(res.stdout || res.stderr) || `${name} ok`)
-    : check(
-        'tools',
-        name,
-        'FAIL',
-        `${name} unavailable (${failWhy(res)})`,
-        `Install ${name} and ensure it is on PATH.`,
-      );
+  if (res.status === 0)
+    return pass('tools', name, firstLine(res.stdout || res.stderr) || `${name} ok`);
+  return fail(
+    'tools',
+    name,
+    `${name} unavailable (${failWhy(res)})`,
+    `Install ${name} and ensure it is on PATH.`,
+  );
 }
 
 /** Run every release preflight check concurrently and return a structured result. */
-export async function runReleasePreflight(overrides = {}) {
+export async function runReleasePreflight({
+  repoRoot = defaultRepoRoot,
+  home = homedir(),
+  platform = process.platform,
+  env = process.env,
+  nodeVersion = process.version,
+  runCmd = defaultRunCmd,
+  readAvailableBytes: readBytes = readAvailableBytes,
+  checkWritable = checkWritableTarget,
+  sdkPin = () => claudeSdkPin(repoRoot),
+  findSdkProblem = findClaudeSdkProblem,
+} = {}) {
   const started = Date.now();
-  const repoRoot = overrides.repoRoot ?? defaultRepoRoot;
-  const home = overrides.home ?? homedir();
-  const platform = overrides.platform ?? process.platform;
-  const env = overrides.env ?? process.env;
-  const nodeVersion = overrides.nodeVersion ?? process.version;
-  const runCmd = overrides.runCmd ?? defaultRunCmd;
-  const readBytes = overrides.readAvailableBytes ?? readAvailableBytes;
-  const checkWritable = overrides.checkWritable ?? checkWritableTarget;
-  const sdkPin = overrides.sdkPin ?? (() => claudeSdkPin(repoRoot));
-  const findSdkProblem = overrides.findSdkProblem ?? findClaudeSdkProblem;
-  const execOpts = { cwd: repoRoot, env };
+  const execOpts = { cwd: repoRoot, env, platform };
   const run = (cmd, args) => runCmd(cmd, args, execOpts);
   const cliBins = ['npm', 'git', 'gh', 'curl'];
 
+  const script = (name, ...args) =>
+    run(process.execPath, [join(repoRoot, 'scripts', name), ...args]);
+  const git = (...args) => run('git', ['-C', repoRoot, ...args]);
   const [
     pnpmRes,
     binRes,
@@ -286,19 +328,15 @@ export async function runReleasePreflight(overrides = {}) {
   ] = await Promise.all([
     run('pnpm', ['--version']),
     Promise.all(cliBins.map((b) => run(b, ['--version']))),
-    run(process.execPath, [
-      join(repoRoot, 'scripts', 'generate-claude-trees.mjs'),
-      '--probe',
-      '--host-only',
-    ]),
-    run('git', ['-C', repoRoot, 'status', '--porcelain', '--untracked-files=no']),
-    run('git', ['-C', repoRoot, 'symbolic-ref', '--short', 'HEAD']),
-    run(process.execPath, [join(repoRoot, 'scripts', 'release-lock.mjs'), 'status']),
+    script('generate-claude-trees.mjs', '--probe', '--host-only'),
+    git('status', '--porcelain', '--untracked-files=no'),
+    git('symbolic-ref', '--short', 'HEAD'),
+    script('release-lock.mjs', 'status'),
     run('gh', ['auth', 'status']),
-    run('git', ['-C', repoRoot, 'push', '--dry-run', 'origin', 'origin/main:refs/heads/main']),
+    git('push', '--dry-run', 'origin', 'origin/main:refs/heads/main'),
     run('git', ['config', '--global', '--get', 'user.name']),
     run('git', ['config', '--global', '--get', 'user.email']),
-    run('git', ['-C', repoRoot, 'config', '--local', '--get', 'user.name']),
+    git('config', '--local', '--get', 'user.name'),
     run('npm', ['ping']),
     run('npm', ['whoami']),
     run('claude', ['auth', 'status']),
@@ -318,10 +356,10 @@ export async function runReleasePreflight(overrides = {}) {
     ...(platform === 'win32' ? [] : ['/var/tmp/mrg-tmp']),
   ];
   const badScratch = scratchTargets.map((p) => checkWritable(p)).filter((r) => !r.ok);
-  const gName = gitNameRes.stdout.trim();
-  const gEmail = gitEmailRes.stdout.trim();
+  const [gName, gEmail] = [gitNameRes.stdout.trim(), gitEmailRes.stdout.trim()];
   const lName = gitLocalNameRes.status === 0 ? gitLocalNameRes.stdout.trim() : '';
-
+  const out = (r) => `${r.stdout}\n${r.stderr}`;
+  const npmUser = npmWhoamiRes.status === 0 ? npmWhoamiRes.stdout.trim() : '';
   const checks = [
     // 1. TOOLS (reusing scripts/check-release-deps.mjs)
     checkNodeVersion(nodeVersion),
@@ -369,38 +407,13 @@ export async function runReleasePreflight(overrides = {}) {
     // 3. CREDENTIALS
     checkGhAuth({
       status: ghAuthRes.status,
-      output: `${ghAuthRes.stdout}\n${ghAuthRes.stderr}`,
+      output: out(ghAuthRes),
       error: ghAuthRes.error,
       platform,
       env,
     }),
-    gitPushRes.status === 0
-      ? pass('credentials', 'git-push', 'origin push --dry-run ok')
-      : fail(
-          'credentials',
-          'git-push',
-          `git push --dry-run failed (${failWhy(gitPushRes)})`,
-          'Check git remote auth (`gh auth setup-git` or SSH keys) and `git fetch origin`.',
-        ),
-    !gName || !gEmail
-      ? warn(
-          'credentials',
-          'git-identity',
-          'global git user.name or user.email is unset',
-          'Configure global git user.name and user.email.',
-        )
-      : lName
-        ? warn(
-            'credentials',
-            'git-identity',
-            `repo-local git user.name is set ("${lName}"); release org expects it unset`,
-            'Run `git config --local --unset user.name` (and `user.email` if set).',
-          )
-        : pass(
-            'credentials',
-            'git-identity',
-            `global ${gName} <${gEmail}>, no repo-local override`,
-          ),
+    checkGitPush(gitPushRes),
+    checkGitIdentity(gName, gEmail, lName),
     npmPingRes.status === 0
       ? pass('credentials', 'npm-ping', 'npm registry reachable')
       : fail(
@@ -409,8 +422,8 @@ export async function runReleasePreflight(overrides = {}) {
           `npm ping failed (${failWhy(npmPingRes)})`,
           'Check network connectivity and npm registry configuration.',
         ),
-    npmWhoamiRes.status === 0 && npmWhoamiRes.stdout.trim()
-      ? pass('credentials', 'npm-whoami', `logged in as ${npmWhoamiRes.stdout.trim()}`)
+    npmUser
+      ? pass('credentials', 'npm-whoami', `logged in as ${npmUser}`)
       : warn(
           'credentials',
           'npm-whoami',
@@ -419,7 +432,7 @@ export async function runReleasePreflight(overrides = {}) {
         ),
     checkClaudeAuth({
       status: claudeAuthRes.status,
-      output: `${claudeAuthRes.stdout}\n${claudeAuthRes.stderr}`,
+      output: out(claudeAuthRes),
       error: claudeAuthRes.error,
     }),
 
@@ -429,14 +442,7 @@ export async function runReleasePreflight(overrides = {}) {
       branch: gitBranchRes.status === 0 ? gitBranchRes.stdout : '',
       error: gitStatusRes.status === 0 ? undefined : failWhy(gitStatusRes),
     }),
-    lockRes.status === 3
-      ? fail(
-          'tree',
-          'release-lock',
-          `release lock is held (${firstLine(lockRes.stdout || lockRes.stderr) || 'active run'})`,
-          'Wait for the active release run to finish, or check `node scripts/release-lock.mjs status`.',
-        )
-      : pass('tree', 'release-lock', 'no release lock held'),
+    checkReleaseLock(lockRes),
   ];
 
   const failures = checks.filter((c) => c.status === 'FAIL');
@@ -457,16 +463,17 @@ export function formatPreflightReport(result) {
   );
   const actionable = [...result.failures, ...result.warnings].filter((c) => c.remedy);
   if (actionable.length > 0) {
-    lines.push('', 'Remedies:');
-    for (const c of actionable) lines.push(`  - ${c.name} (${c.status}): ${c.remedy}`);
+    lines.push(
+      '',
+      'Remedies:',
+      ...actionable.map((c) => `  - ${c.name} (${c.status}): ${c.remedy}`),
+    );
   }
   const secs = (result.durationMs / 1000).toFixed(1);
-  lines.push(
-    '',
-    result.ok
-      ? `✓ release preflight passed (${result.checks.length} checks, ${result.warnings.length} warning(s), ${secs}s)`
-      : `✗ release preflight failed (${result.failures.length} failure(s), ${result.warnings.length} warning(s), ${secs}s)`,
-  );
+  const summary = result.ok
+    ? `✓ release preflight passed (${result.checks.length} checks, ${result.warnings.length} warning(s), ${secs}s)`
+    : `✗ release preflight failed (${result.failures.length} failure(s), ${result.warnings.length} warning(s), ${secs}s)`;
+  lines.push('', summary);
   return lines.join('\n');
 }
 

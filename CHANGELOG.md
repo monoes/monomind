@@ -4,6 +4,8 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
+- Org `lead_watch` now backs off hung-tool reminders using `silent_s` (keeping `tool_silent_s` only for the first notice) and tracks the newest in-flight tool call so a long outer call does not trigger false alerts during a newer inner tool call (documented in `doc/concepts/org-runtime.md`), and `scripts/release-preflight.mjs` passes the release-lock check only on exit `0`, surfaces `git push --dry-run` rejection lines past `To <remote>` (leading with `git fetch origin` for stale `origin/main`), and launches Windows `.cmd` shims (`npm`, `pnpm`, `claude`) via `cmd.exe /d /c`.
+
 - Org `lead_watch` suppresses `silent` alerts while a role's correlated tool call is still running up to a 15-minute hard ceiling (configurable via `run_config.lead_watch.tool_silent_s`, leaving existing `silent_s` behaviour unchanged when no tool is running), and `scripts/release-preflight.mjs` runs fast read-only checks for disk space, credentials, tools (reusing `scripts/check-release-deps.mjs`), release lock, and a clean tree before starting the release org.
 
 - The paid A/B eval runner (`tests/eval/ab/run.mjs`) now refuses `--execute` for `mem-on` unless Second Brain delivery is semantic (printing the exact `node packages/@monomind/cli/bin/cli.js download-embeddings` command), marks failed, quota-limited, and budget-squeezed turns so they are excluded from results and retried on resume while still counting their spend, reserves each turn's cap on disk before spawn and settles after so interrupts cannot lose spend, and charges at least the run cap when a failed turn reports only partial usage.

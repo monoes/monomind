@@ -3,7 +3,9 @@
  * Tracks correlated in-flight tool calls per role from OrgBus events so
  * lead-watch does not fire false "silent" alerts while a long tool call
  * (build, test suite) is actively running, while still knowing how long the
- * oldest call has been running so a hard ceiling catches hung tools.
+ * most recent still-running call has been active so a hard ceiling catches
+ * hung tools without letting a long outer call (e.g. Agent) or parallel call
+ * trigger a false alert during a newer inner tool call.
  *
  * Conservative by construction: only calls with a real correlation id
  * (`tool` allow + `call_id`, or `tool_activity` start + non-synthetic id) are
@@ -89,6 +91,17 @@ export class InFlightToolTracker {
     let best: InFlightTool | undefined;
     for (const entry of map.values()) {
       if (!best || entry.since < best.since) best = entry;
+    }
+    return best;
+  }
+
+  /** The most recently started still-running tool call for `role`, or undefined if none. */
+  newest(role: string): InFlightTool | undefined {
+    const map = this.byRole.get(role);
+    if (!map || map.size === 0) return undefined;
+    let best: InFlightTool | undefined;
+    for (const entry of map.values()) {
+      if (!best || entry.since >= best.since) best = entry;
     }
     return best;
   }

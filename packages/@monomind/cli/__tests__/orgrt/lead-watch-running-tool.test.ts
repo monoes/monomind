@@ -94,6 +94,25 @@ describe('LeadWatch (pure): running tool suppression and hard ceiling', () => {
     expect(n.text).not.toContain('still running');
   });
 
+  it('backs off hung-tool reminders using silentMs rather than toolSilentMs', () => {
+    const w = new LeadWatch(CFG);
+    const running = role({ lastActivity: 0, runningToolSince: 0, runningToolName: 'Bash' });
+    // First notice fires at the 900s tool ceiling
+    const firstAt = DEFAULT_TOOL_SILENT_S * 1000 + 1_000;
+    expect(w.tick([running], firstAt)).toHaveLength(1);
+    // Second notice backs off by 2 * silentMs (360s), NOT 2 * toolSilentMs (1800s)
+    expect(w.tick([running], firstAt + 2 * CFG.silentMs - 1_000)).toEqual([]);
+    const secondAt = firstAt + 2 * CFG.silentMs + 1_000;
+    expect(w.tick([running], secondAt)).toHaveLength(1);
+    // Third notice backs off by 4 * silentMs (720s) and is the last notice
+    expect(w.tick([running], secondAt + 4 * CFG.silentMs - 1_000)).toEqual([]);
+    const thirdAt = secondAt + 4 * CFG.silentMs + 1_000;
+    const third = w.tick([running], thirdAt);
+    expect(third).toHaveLength(1);
+    expect(third[0].text).toContain('last notice');
+    expect(w.tick([running], 1e9)).toEqual([]);
+  });
+
   it('uses oldest running tool against ceiling when another tool recently produced activity', () => {
     const w = new LeadWatch(CFG);
     // Tool A started at 10s (hung), tool B finished at 500s -> lastActivity = 500s
@@ -186,6 +205,24 @@ describe('InFlightToolTracker', () => {
     );
     tr.observe(ev({ type: 'status', from: 'builder', reason: 'session-error' }) as any, 600);
     expect(tr.oldest('builder')).toBeUndefined();
+  });
+
+  it('returns the newest still-running tool so a long outer call does not mask a newer inner call', () => {
+    const tr = new InFlightToolTracker();
+    tr.observe(
+      ev({ type: 'tool', from: 'builder', tool: 'Agent', decision: 'allow', data: { call_id: 'c-agent' } }) as any,
+      0,
+    );
+    tr.observe(
+      ev({ type: 'tool', from: 'builder', tool: 'Bash', decision: 'allow', data: { call_id: 'c-bash' } }) as any,
+      960_000,
+    );
+    expect(tr.newest('builder')).toEqual({ since: 960_000, tool: 'Bash' });
+    // Once the inner Bash call finishes, the outer Agent call is once again the only in-flight call
+    tr.observe(ev({ type: 'tool_result', from: 'builder', data: { call_id: 'c-bash', ok: true } }) as any, 1_260_000);
+    expect(tr.newest('builder')).toEqual({ since: 0, tool: 'Agent' });
+    tr.observe(ev({ type: 'tool_result', from: 'builder', data: { call_id: 'c-agent', ok: true } }) as any, 1_300_000);
+    expect(tr.newest('builder')).toBeUndefined();
   });
 });
 
@@ -280,5 +317,49 @@ describe('lead watch (daemon, scripted): running tool call', () => {
     expect(t.notices()).toHaveLength(1); // still suppressed under ceiling
     expect(await t.waitFor(() => t.notices().length >= 2, 5_000)).toBe(true);
     expect(t.notices()[1].data).toMatchObject({ role: 'builder', kind: 'silent' });
+  }, 30_000);
+
+  it('does not alert when a newer inner Bash call starts under an outer Agent call already past tool_silent_s', async () => {
+    const t = await boot({ not_started_s: 60, silent_s: 0.3, tool_silent_s: 0.9 });
+    await t.d.deliver('alpha', 'boss', 'builder', 'hi', 'hello');
+    expect(
+      await t.waitFor(() =>
+        t.running.busEvents().some((e) => e.from === 'builder' && e.type === 'usage'),
+      ),
+    ).toBe(true);
+    dagCreateTask(t.d, 'alpha', 'boss', 'BUILD r1', 'builder', []);
+    // Outer Agent call starts and stays open past tool_silent_s while subagent stays active
+    t.running.bus.emit({
+      type: 'tool',
+      from: 'builder',
+      tool: 'Agent',
+      decision: 'allow',
+      data: { call_id: 'call-agent-outer' },
+    });
+    for (let i = 0; i < 7; i++) {
+      await t.sleep(150);
+      t.running.bus.emit({ type: 'text', from: 'builder', msg: `subagent step ${i}` });
+    }
+    expect(t.notices()).toHaveLength(0);
+
+    // Subagent starts a newer Bash call; Agent is already > 0.9s old, Bash just started
+    t.running.bus.emit({
+      type: 'tool',
+      from: 'builder',
+      tool: 'Bash',
+      decision: 'allow',
+      data: { call_id: 'call-bash-inner' },
+    });
+    // Past silent_s (0.3s) while Bash is well under tool_silent_s (0.9s): no false Agent alert
+    await t.sleep(500);
+    expect(t.notices()).toHaveLength(0);
+
+    // If Bash itself hangs past tool_silent_s (0.9s), the alert fires and names Bash (not Agent)
+    const bossPush = vi.spyOn(t.running.agents.get('boss')!.mailbox, 'push');
+    expect(await t.waitFor(() => t.notices().length >= 1, 5_000)).toBe(true);
+    expect(t.notices()[0].data).toMatchObject({ role: 'builder', kind: 'silent' });
+    const watchMsg = bossPush.mock.calls.map(([msg]) => String(msg)).find((m) => m.includes('[watch]'));
+    expect(watchMsg).toContain('tool "Bash" still running');
+    expect(watchMsg).not.toContain('tool "Agent" still running');
   }, 30_000);
 });
