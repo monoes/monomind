@@ -33,29 +33,31 @@ export interface DoctorResult {
 
 // ─── Individual checks ────────────────────────────────────────────────────────
 
-// i-090 / #959: the floor is 22.22.0, matching engines.node in package.json.
-export function checkNodeVersion(version: string = process.version): DoctorCheck {
+// i-090 / #959: better-sqlite3 13.x requires N-API >= 10 (Node 22.14+, 23.6+, 24+);
+// recommend >= 22.22.0 matching engines.node in package.json.
+export function checkNodeVersion(version?: string, napiVersion?: string | number): DoctorCheck {
   const requiredLabel = MIN_NODE_VERSION;
-  const check = checkNodeEngineFloor(version);
+  const check = checkNodeEngineFloor(version, napiVersion);
+  const label = check.current;
   if (check.ok) {
     return {
       name: 'Node version',
       status: 'ok',
-      message: `${version} (>= ${requiredLabel} required)`,
+      message: `${label} (>= ${requiredLabel} required)`,
     };
   }
-  const major = Number.parseInt(version.replace(/^v/, '').split('.')[0], 10);
+  const major = Number.parseInt(label.replace(/^v/, '').split('.')[0], 10);
   if (major >= 18) {
     return {
       name: 'Node version',
       status: 'warn',
-      message: `${version} (>= ${requiredLabel} required)`,
+      message: `${label} (>= ${requiredLabel} required)`,
     };
   }
   return {
     name: 'Node version',
     status: 'error',
-    message: `${version} — Node >= ${requiredLabel} is required`,
+    message: `${label} — Node >= ${requiredLabel} is required`,
   };
 }
 

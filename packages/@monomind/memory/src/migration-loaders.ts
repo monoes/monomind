@@ -10,7 +10,7 @@
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import type { MemoryMigrator } from './migration.js';
-import { checkNodeEngineFloor } from './node-version.js';
+import { checkNodeEngineFloor, MIN_NAPI_VERSION, NODE_VERSION_FIX } from './node-version.js';
 import { swarmDir } from './setup-dir.js';
 
 /**
@@ -61,8 +61,9 @@ export const migrationLoaderMethods = {
 
     const nodeCheck = checkNodeEngineFloor();
     if (!nodeCheck.ok) {
+      const napiDetail = nodeCheck.napi !== undefined ? `, Node-API ${nodeCheck.napi}` : '';
       throw new Error(
-        `Cannot read SQLite source "${dbPath}": Node.js ${nodeCheck.range} is required for better-sqlite3 (current: ${nodeCheck.current})`,
+        `Cannot read SQLite source "${dbPath}": Node.js ${nodeCheck.range} (Node-API >=${MIN_NAPI_VERSION}) is required for better-sqlite3 (current: ${nodeCheck.current}${napiDetail}). Upgrade Node.js (e.g. \`${NODE_VERSION_FIX}\`)`,
       );
     }
 

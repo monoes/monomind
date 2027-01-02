@@ -412,15 +412,21 @@ describe('graphOffNoticeOnce', () => {
   });
 });
 
-describe('Node engines floor guard (#959)', () => {
-  it('accepts >=22.22.0 including 24.21.0 and 25.9.0 and rejects below floor', () => {
+describe('Node N-API >= 10 guard (#959)', () => {
+  it('accepts N-API 10 Node versions (22.14+, 22.20.0, 22.22.0, 23.6+, 24+, 25+) and rejects N-API < 10 (20.19.0, 22.12.0, 22.13.1, 23.5.0)', () => {
     const mod = loadMod();
+    expect(mod.meetsNodeFloor('v22.14.0')).toBe(true);
+    expect(mod.meetsNodeFloor('v22.20.0')).toBe(true);
     expect(mod.meetsNodeFloor('v22.22.0')).toBe(true);
+    expect(mod.meetsNodeFloor('v23.6.0')).toBe(true);
     expect(mod.meetsNodeFloor('v24.21.0')).toBe(true);
     expect(mod.meetsNodeFloor('v25.9.0')).toBe(true);
-    expect(mod.meetsNodeFloor('v22.21.9')).toBe(false);
+    expect(mod.meetsNodeFloor('v22.13.1')).toBe(false);
     expect(mod.meetsNodeFloor('v22.12.0')).toBe(false);
+    expect(mod.meetsNodeFloor('v23.5.0')).toBe(false);
     expect(mod.meetsNodeFloor('v20.19.0')).toBe(false);
+    expect(mod.meetsNodeFloor('v22.20.0', '10')).toBe(true);
+    expect(mod.meetsNodeFloor('v23.5.0', '9')).toBe(false);
   });
 
   it('refuses to dlopen better-sqlite3 and reports Node >=22.22.0 in checkNative, startRebuild, diagnose, and graphOffNoticeOnce', () => {
@@ -430,50 +436,55 @@ describe('Node engines floor guard (#959)', () => {
     const entry = fakeMonograph(fakePkg);
     const resolved = { entry, pkgDir: fakePkg, version: '4.0.0', source: 'local' };
 
-    const native = mod.checkNative(resolved, project, 'v22.12.0');
-    expect(native.ok).toBe(false);
-    expect(native.reason).toBe('node-version');
-    expect(native.error).toContain('22.22.0');
-    expect(native.error).toContain('v22.12.0');
-    expect(native.fix).toContain('22.22');
+    for (const ver of ['v22.12.0', 'v23.5.0']) {
+      const native = mod.checkNative(resolved, project, ver);
+      expect(native.ok).toBe(false);
+      expect(native.reason).toBe('node-version');
+      expect(native.error).toContain('22.22.0');
+      expect(native.error).toContain(ver);
+      expect(native.fix).toContain('22.22');
 
-    const started = mod.startRebuild(project, { resolved, nodeVersion: 'v22.12.0' });
-    expect(started.mode).toBe('none');
-    expect(mod.readRebuildStatus(project)).toMatchObject({ ok: false, reason: 'node-version' });
+      const started = mod.startRebuild(project, { resolved, nodeVersion: ver });
+      expect(started.mode).toBe('none');
+      expect(mod.readRebuildStatus(project)).toMatchObject({ ok: false, reason: 'node-version' });
 
-    const diag = mod.diagnose(project, { ...NOWHERE, nodeVersion: 'v22.12.0' });
-    expect(diag.canRebuild).toBe(false);
-    expect(diag.problem).toContain('22.22.0');
-    expect(diag.problem).toContain('v22.12.0');
-    expect(mod.sessionWarning(diag)).toContain('22.22.0');
+      const diag = mod.diagnose(project, { ...NOWHERE, nodeVersion: ver });
+      expect(diag.canRebuild).toBe(false);
+      expect(diag.problem).toContain('22.22.0');
+      expect(diag.problem).toContain(ver);
+      expect(mod.sessionWarning(diag)).toContain('22.22.0');
+    }
 
     const notice = mod.graphOffNoticeOnce(project, null, 'v22.12.0');
     expect(notice).toContain('22.22.0');
     expect(notice).toContain('v22.12.0');
   });
 
-  it('monograph-freshen.cjs exits cleanly with a Node version warning under Node v22.12.0', () => {
+  it('monograph-freshen.cjs exits cleanly with a Node version warning under N-API < 10 (v22.12.0, v23.5.0)', () => {
     staleGraphRepo(project, 2);
-    const shimPath = path.join(tmp, 'ver-22-12.cjs');
-    fs.writeFileSync(
-      shimPath,
-      "Object.defineProperty(process, 'version', { value: 'v22.12.0', configurable: true });\n" +
-        "Object.defineProperty(process.versions, 'node', { value: '22.12.0', configurable: true });\n",
-    );
     const freshenPath = path.resolve(__dirname, '../../.claude/helpers/monograph-freshen.cjs');
-    const res = require('node:child_process').spawnSync(
-      process.execPath,
-      ['-r', shimPath, freshenPath],
-      {
-        cwd: project,
-        env: { ...process.env, CLAUDE_PROJECT_DIR: project },
-        encoding: 'utf-8',
-      },
-    );
-    expect(res.signal).toBeNull();
-    expect(res.status).toBe(0);
-    expect(res.stdout).toContain('[MONOGRAPH_WARN]');
-    expect(res.stdout).toContain('22.22.0');
-    expect(res.stdout).toContain('v22.12.0');
+    for (const ver of ['22.12.0', '23.5.0']) {
+      const shimPath = path.join(tmp, `ver-${ver}.cjs`);
+      fs.writeFileSync(
+        shimPath,
+        `Object.defineProperty(process, 'version', { value: 'v${ver}', configurable: true });\n` +
+          `Object.defineProperty(process.versions, 'node', { value: '${ver}', configurable: true });\n` +
+          `Object.defineProperty(process.versions, 'napi', { value: '9', configurable: true });\n`,
+      );
+      const res = require('node:child_process').spawnSync(
+        process.execPath,
+        ['-r', shimPath, freshenPath],
+        {
+          cwd: project,
+          env: { ...process.env, CLAUDE_PROJECT_DIR: project },
+          encoding: 'utf-8',
+        },
+      );
+      expect(res.signal).toBeNull();
+      expect(res.status).toBe(0);
+      expect(res.stdout).toContain('[MONOGRAPH_WARN]');
+      expect(res.stdout).toContain('22.22.0');
+      expect(res.stdout).toContain(`v${ver}`);
+    }
   });
 });

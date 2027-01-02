@@ -1,10 +1,11 @@
 /**
- * Runtime Node.js engines-floor check (#959).
+ * Runtime Node.js N-API / native SQLite compatibility check (#959).
  *
  * `better-sqlite3` 13.x ships N-API 10 prebuilds that segfault (exit 139) on
- * Node versions below the declared `engines.node` floor (`>=22.22.0`).
- * Zero-dependency ESM so `bin/cli.js`, `bin/mcp-server.js`, `src/ui/*.mjs`,
- * and `src/**` can all import it without pulling in native modules.
+ * Node runtimes with `Number(process.versions.napi) < 10` (Node <22.14,
+ * 23.0–23.5, 20.x, etc.), while Node 22.14+, 23.6+, and 24+ load it cleanly.
+ * Zero-dependency ESM so `bin/cli.js`, `src/ui/*.mjs`, and `src/**` can all
+ * import it without pulling in native modules.
  */
 
 import { existsSync, readFileSync } from 'node:fs';
@@ -13,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 
 const DEFAULT_RANGE = '>=22.22.0';
 const DEFAULT_REQUIRED = '22.22.0';
+export const MIN_NAPI_VERSION = 10;
 
 function readEnginesRange() {
   try {
@@ -60,32 +62,37 @@ function parseFloorFromRange(range) {
   return { major, minor, patch, label: `${major}.${minor}.${patch}` };
 }
 
+function versionHasNapi10(version) {
+  const parsed = parseNodeVersion(version);
+  if (!parsed) return true;
+  return (
+    parsed.major > 23 ||
+    (parsed.major === 23 && parsed.minor >= 6) ||
+    (parsed.major === 22 && parsed.minor >= 14)
+  );
+}
+
 const DEFAULT_FLOOR = parseFloorFromRange(NODE_ENGINES_RANGE);
 export const MIN_NODE_VERSION = DEFAULT_FLOOR.label;
 export const NODE_VERSION_FIX = `nvm install ${DEFAULT_FLOOR.major}.${DEFAULT_FLOOR.minor} && nvm use ${DEFAULT_FLOOR.major}.${DEFAULT_FLOOR.minor}`;
 
-export function checkNodeEngineFloor(version = process.version, range = NODE_ENGINES_RANGE) {
+export function checkNodeEngineFloor(version, range = NODE_ENGINES_RANGE, napiVersion) {
   const floor = parseFloorFromRange(range);
-  const parsed = parseNodeVersion(version);
   const normalizedRange = `>=${floor.label}`;
-  if (!parsed) {
-    return {
-      ok: true,
-      current: String(version || ''),
-      required: floor.label,
-      range: normalizedRange,
-    };
-  }
-  const ok =
-    parsed.major > floor.major ||
-    (parsed.major === floor.major &&
-      (parsed.minor > floor.minor ||
-        (parsed.minor === floor.minor && parsed.patch >= floor.patch)));
+  const useRuntime = version === undefined && napiVersion === undefined;
+  const current = String(version !== undefined ? version : process.version || '');
+  const rawNapi =
+    napiVersion !== undefined ? napiVersion : useRuntime ? process.versions?.napi : undefined;
+  const parsedNapi = rawNapi !== undefined ? Number(rawNapi) : Number.NaN;
+  const ok = Number.isFinite(parsedNapi)
+    ? parsedNapi >= MIN_NAPI_VERSION
+    : versionHasNapi10(current);
   return {
     ok,
-    current: String(version),
+    current,
     required: floor.label,
     range: normalizedRange,
+    napi: Number.isFinite(parsedNapi) ? parsedNapi : undefined,
   };
 }
 
@@ -93,14 +100,16 @@ export function formatNodeVersionMessage(check, context = '') {
   const floor = parseFloorFromRange(check.range);
   const fix = `nvm install ${floor.major}.${floor.minor} && nvm use ${floor.major}.${floor.minor}`;
   const scope = context ? ` ${context}` : '';
-  return `Node.js ${check.range} is required${scope} (current: ${check.current}). Upgrade Node.js (e.g. \`${fix}\`).`;
+  const napiPart = check.napi !== undefined ? `, Node-API ${check.napi}` : '';
+  return `Node.js ${check.range} (Node-API >=${MIN_NAPI_VERSION}) is required${scope} (current: ${check.current}${napiPart}). Upgrade Node.js (e.g. \`${fix}\`).`;
 }
 
 export function assertNodeFloorForNativeSqlite(
   context = 'for better-sqlite3',
-  version = process.version,
+  version,
+  napiVersion,
 ) {
-  const check = checkNodeEngineFloor(version);
+  const check = checkNodeEngineFloor(version, NODE_ENGINES_RANGE, napiVersion);
   if (!check.ok) {
     const err = new Error(formatNodeVersionMessage(check, context));
     err.code = 'ERR_NODE_VERSION_UNSUPPORTED';

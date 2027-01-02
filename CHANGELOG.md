@@ -4,7 +4,7 @@ All notable changes to Monomind (`monomind` umbrella + `@monoes/monomindcli`).
 
 ## [Unreleased]
 
-- On Node versions below the `>=22.22.0` engines floor, entry points that load `better-sqlite3` (`monograph` subcommands, the MCP server, `doctor`, `init`, and hooks) now report the required Node version and exit cleanly or degrade to existing fallbacks (`sql.js`, `patterns.json`) instead of segfaulting, while commands that do not load the native module keep running.
+- On Node runtimes with Node-API below 10 (such as Node 20.x, 22.0–22.13, and 23.0–23.5), entry points that load `better-sqlite3` (`monograph`/`kg` subcommands, `doctor`, `init`, hooks, and native SQLite memory/mesh loaders) now report the Node version requirement and exit cleanly or degrade to existing fallbacks instead of segfaulting, while Node 22.14+ / 23.6+ / 24+, the MCP server, and commands that do not load the native module keep running.
 - Commits and pull requests are no longer signed by an AI: `monomind init` and `init upgrade` turn Claude Code's attribution off unless your settings already choose one, org roles start with it off, and the shipped agents carry no "Generated with" line.
 
 - Org `org_learn`, `kgPromote`, and `org memory promote`/`rollback` are restricted to the coordinator role (or the operator CLI), while `org_remember` stays available to every role and `org_recall`, `org memory search`, and org-scoped `memory_kg_search` display each authoring role's declared capabilities beside its name (including `access: full, git: push` when `policy.access` is `full`).

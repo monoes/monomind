@@ -76,16 +76,6 @@ if (isPlainVersionInvocation) {
   const { getUpdateTagline } = await import('../dist/src/update/index.js');
   process.stdout.write(`monomind v${version}${getUpdateTagline(version)}\n`);
 } else if (isMCPMode) {
-  const { checkNodeEngineFloor, formatNodeVersionMessage } = await import(
-    '../dist/src/utils/node-version.mjs'
-  );
-  const nodeCheck = checkNodeEngineFloor();
-  if (!nodeCheck.ok) {
-    console.error(
-      `[monomind-mcp] ${formatNodeVersionMessage(nodeCheck, 'to run the MCP server (requires native module better-sqlite3)')}`,
-    );
-    process.exit(1);
-  }
   // Run MCP server mode
   const { handleMCPMessage, sanitizeJsonRpcMessage } = await import('../dist/src/mcp-stdio-handler.js');
 

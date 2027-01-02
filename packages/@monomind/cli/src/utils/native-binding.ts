@@ -17,7 +17,12 @@ import { spawnSync } from 'node:child_process';
 import { accessSync, constants } from 'node:fs';
 import { createRequire } from 'node:module';
 import { delimiter, dirname } from 'node:path';
-import { checkNodeEngineFloor, NODE_ENGINES_RANGE, NODE_VERSION_FIX } from './node-version.mjs';
+import {
+  checkNodeEngineFloor,
+  MIN_NAPI_VERSION,
+  NODE_ENGINES_RANGE,
+  NODE_VERSION_FIX,
+} from './node-version.mjs';
 
 export type NativeBindingStatus =
   'ok' | 'abi-mismatch' | 'missing-binary' | 'node-version' | 'load-error';
@@ -54,10 +59,15 @@ export interface NativeBindingDiagnosis {
 export interface RuntimeInfo {
   nodeVersion: string;
   runtimeAbi: string;
+  napiVersion?: string;
 }
 
 function currentRuntime(): RuntimeInfo {
-  return { nodeVersion: process.version, runtimeAbi: process.versions.modules };
+  return {
+    nodeVersion: process.version,
+    runtimeAbi: process.versions.modules,
+    napiVersion: process.versions.napi,
+  };
 }
 
 /**
@@ -146,21 +156,22 @@ export function diagnoseNativeLoadError(
     (resolvedModulePath ? deriveRebuildTarget(resolvedModulePath) : null) ??
     undefined;
 
-  const nodeCheck = checkNodeEngineFloor(runtime.nodeVersion);
+  const nodeCheck = checkNodeEngineFloor(runtime.nodeVersion, undefined, runtime.napiVersion);
   if (
     !nodeCheck.ok &&
     /SIGSEGV|SIGILL|SIGBUS|exit(?:ed)? with status (?:null|139)|Node\.js >=|requires Node/i.test(
       raw,
     )
   ) {
+    const napiDetail = nodeCheck.napi !== undefined ? `, Node-API ${nodeCheck.napi}` : '';
     return {
       ...base,
       status: 'node-version',
       binaryPath,
       target,
       summary:
-        `\`${module}\` requires Node ${nodeCheck.range}, but this process is Node ` +
-        `${runtime.nodeVersion} (loading it on older Node releases crashes with a segfault)`,
+        `\`${module}\` requires Node ${nodeCheck.range} (Node-API >=${MIN_NAPI_VERSION}), but this process is Node ` +
+        `${runtime.nodeVersion}${napiDetail} (loading it on Node-API < ${MIN_NAPI_VERSION} crashes with a segfault)`,
       fix: NODE_VERSION_FIX,
     };
   }
@@ -297,14 +308,15 @@ export function probeMonographSqliteBinding(
 ): NativeBindingDiagnosis {
   const module = 'better-sqlite3';
   const base = { module, nodeVersion: runtime.nodeVersion, runtimeAbi: runtime.runtimeAbi };
-  const nodeCheck = checkNodeEngineFloor(runtime.nodeVersion);
+  const nodeCheck = checkNodeEngineFloor(runtime.nodeVersion, undefined, runtime.napiVersion);
   if (!nodeCheck.ok) {
+    const napiDetail = nodeCheck.napi !== undefined ? `, Node-API ${nodeCheck.napi}` : '';
     return {
       ...base,
       status: 'node-version',
       summary:
-        `\`${module}\` requires Node ${nodeCheck.range}, but this process is Node ` +
-        `${runtime.nodeVersion} (loading it on older Node releases crashes with a segfault)`,
+        `\`${module}\` requires Node ${nodeCheck.range} (Node-API >=${MIN_NAPI_VERSION}), but this process is Node ` +
+        `${runtime.nodeVersion}${napiDetail} (loading it on Node-API < ${MIN_NAPI_VERSION} crashes with a segfault)`,
       fix: NODE_VERSION_FIX,
     };
   }
@@ -360,7 +372,7 @@ export function planAutoRebuild(
   if (diag.status === 'node-version') {
     return {
       attempt: false,
-      reason: `Node ${diag.nodeVersion} is below ${NODE_ENGINES_RANGE}; upgrade Node rather than rebuilding`,
+      reason: `Node ${diag.nodeVersion} lacks Node-API >=${MIN_NAPI_VERSION} (recommended ${NODE_ENGINES_RANGE}); upgrade Node rather than rebuilding`,
     };
   }
   if (opts.disabled) return { attempt: false, reason: 'MONOMIND_NO_NATIVE_REBUILD is set' };

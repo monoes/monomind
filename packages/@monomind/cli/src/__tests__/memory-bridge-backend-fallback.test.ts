@@ -6,7 +6,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { openBackendWithFallback } from '../memory/memory-bridge-backend.js';
 
-function fakeModule(nativeError: unknown) {
+function fakeModule(nativeError: unknown, sqlJsError?: unknown) {
   const sqlJs = vi.fn();
   class SQLiteBackend {
     async initialize() {
@@ -17,7 +17,9 @@ function fakeModule(nativeError: unknown) {
     constructor() {
       sqlJs();
     }
-    async initialize() {}
+    async initialize() {
+      if (sqlJsError) throw sqlJsError;
+    }
   }
   return { mod: { SQLiteBackend, SqlJsBackend }, sqlJs };
 }
@@ -37,6 +39,29 @@ describe('openBackendWithFallback', () => {
     const backend = await openBackendWithFallback(mod, {});
     expect(backend).toBeInstanceOf(mod.SqlJsBackend);
     expect(sqlJs).toHaveBeenCalledTimes(1);
+  });
+
+  it('surfaces the Node.js reason when native failed on unsupported Node and sql.js refuses a WAL store (#959)', async () => {
+    const nativeErr = Object.assign(
+      new Error(
+        'SQLiteBackend cannot load better-sqlite3: Node.js >=22.22.0 (Node-API >=10) is required for better-sqlite3 (current: v22.12.0, Node-API 9)',
+      ),
+      { code: 'MEMORY_NATIVE_UNAVAILABLE', reason: 'node-version' },
+    );
+    const walErr = Object.assign(
+      new Error(
+        'SqlJsBackend cannot safely open /tmp/memory.db: it is in WAL journal mode. Opening it with sql.js would lose data written by the native backend; install better-sqlite3 (or rebuild it) instead.',
+      ),
+      { code: 'SQLJS_UNSAFE_DATABASE' },
+    );
+    const { mod } = fakeModule(nativeErr, walErr);
+    await expect(openBackendWithFallback(mod, {})).rejects.toMatchObject({
+      code: 'SQLJS_UNSAFE_DATABASE',
+      message: expect.stringMatching(/Node\.js.*22\.22\.0.*v22\.12\.0/),
+    });
+    await expect(openBackendWithFallback(mod, {})).rejects.not.toThrow(
+      /install better-sqlite3 \(or rebuild it\)/i,
+    );
   });
 
   it.each([
