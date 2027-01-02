@@ -32,6 +32,8 @@ export interface BuildInputs {
   report: string;
   /** Stamp of the indexed files git does not list; empty when there are none. */
   hidden: string;
+  /** Whether the optional TypeScript compiler pass ran for this build (#891). */
+  compilerResolution?: boolean;
 }
 
 /** The settings a caller stated, as opposed to the resolved ones. */
@@ -69,9 +71,22 @@ export function captureBuildInputs(
   options: PipelineOptions,
   reportPath: string,
 ): BuildInputs {
-  const { maxFileSizeBytes, ignore, llmMaxSections, includeToolAssets = false } = options;
+  const {
+    maxFileSizeBytes,
+    ignore,
+    llmMaxSections,
+    includeToolAssets = false,
+    compilerResolution = false,
+  } = options;
   const hidden = hiddenStamp(root, ignore, includeToolAssets);
-  return { maxFileSizeBytes, ignore, llmMaxSections, report: reportPath, hidden };
+  return {
+    maxFileSizeBytes,
+    ignore,
+    llmMaxSections,
+    report: reportPath,
+    hidden,
+    compilerResolution,
+  };
 }
 
 export function writeBuildInputs(db: ReturnType<typeof openDb>, inputs: BuildInputs): void {
@@ -117,6 +132,7 @@ function matchesRequest(
     JSON.stringify(options.ignore) === JSON.stringify(built.ignore) &&
     // Asking for no LLM keeps what an earlier pass inferred.
     options.llmMaxSections <= built.llmMaxSections &&
+    Boolean(options.compilerResolution) === Boolean(built.compilerResolution) &&
     hiddenStamp(root, options.ignore, toolAssets) === built.hidden
   );
 }

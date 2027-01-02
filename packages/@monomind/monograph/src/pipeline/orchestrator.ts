@@ -4,6 +4,7 @@ import { join, relative, resolve, sep } from 'node:path';
 import Graph from 'graphology';
 import { analyzeChurn } from '../analysis/churn.js';
 import { ExtractionCache } from '../cache/extraction-cache.js';
+import { resolveWithTypeScript } from '../compiler/resolve.js';
 import { generateGraphReport } from '../reporting/graph-report.js';
 import { monomindDir } from '../setup-dir.js';
 import { recordRefreshFailure } from '../staleness/refresh-status.js';
@@ -329,6 +330,21 @@ async function buildAsyncLocked(
     ]);
 
     const outputs = await runner.run(ctx);
+    if (fullOptions.compilerResolution) {
+      ctx.onProgress({ phase: 'ts-compiler', message: 'running TypeScript compiler pass' });
+      const tsReport = await resolveWithTypeScript(db, ctx.repoPath, {
+        onWarning: (msg) => ctx.onProgress({ phase: 'warning', message: msg }),
+      });
+      if (tsReport.addedCalls > 0 || tsReport.upgraded > 0 || tsReport.replacedHeuristic > 0) {
+        await testsEdgesPhase.execute(ctx, outputs);
+      }
+      ctx.onProgress({
+        phase: 'ts-compiler',
+        message: tsReport.available
+          ? `confirmed ${tsReport.confirmed}, added ${tsReport.addedCalls} calls / ${tsReport.addedReferences} refs, replaced ${tsReport.replacedHeuristic} heuristic in ${(tsReport.durationMs / 1000).toFixed(1)}s`
+          : `skipped (${tsReport.unavailableReason ?? 'typescript unavailable'})`,
+      });
+    }
     finishGraph();
 
     // MONO-2: surface parse-time errors (malformed files, failed grammar loads,

@@ -7,17 +7,22 @@ import { packageOf } from './workspace.js';
 export const callKey = (c: CallKey): string => `${c.from} -> ${c.to}#${c.name}`;
 
 /**
- * Which edges `graphCalls` takes: all of them, only those a SCIP import
- * confirmed (`evidence` of kind `scip`, #891), or only those it did not, which
- * the compiler-backed index has no match for.
+ * Which edges `graphCalls` takes: all of them, those confirmed/added by the TS
+ * compiler (`kind: 'compiler'`), those confirmed/added by a SCIP import
+ * (`kind: 'scip'`), either compiler-backed source (`confirmed`), or only
+ * unconfirmed heuristic edges (#891).
  */
-export type EdgeSource = 'all' | 'scip' | 'unconfirmed';
+export type EdgeSource = 'all' | 'compiler' | 'scip' | 'confirmed' | 'unconfirmed';
 
+const COMPILER_MARK = `e.evidence LIKE '%"kind":"compiler"%'`;
 const SCIP_MARK = `e.evidence LIKE '%"kind":"scip"%'`;
+const CONFIRMED_MARK = `(${COMPILER_MARK} OR ${SCIP_MARK})`;
 const SOURCE_SQL: Record<EdgeSource, string> = {
   all: '1',
+  compiler: COMPILER_MARK,
   scip: SCIP_MARK,
-  unconfirmed: `(e.evidence IS NULL OR NOT ${SCIP_MARK})`,
+  confirmed: CONFIRMED_MARK,
+  unconfirmed: `(e.evidence IS NULL OR NOT ${CONFIRMED_MARK})`,
 };
 
 /**

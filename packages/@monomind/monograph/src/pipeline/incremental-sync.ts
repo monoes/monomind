@@ -136,7 +136,9 @@ function checkPreconditions(
   fullOptions: PipelineOptions,
   options: BuildOptions,
 ): boolean {
-  if (fullOptions.force || fullOptions.llmMaxSections > 0) return false;
+  if (fullOptions.force || fullOptions.llmMaxSections > 0 || fullOptions.compilerResolution) {
+    return false;
+  }
   if (readMeta(db, BUILD_MARKER_KEY) !== undefined) return false;
   if (!merkleHasTree(db)) return false;
   // No body index, or one from before postings could be deleted: a full build remakes it.
@@ -168,7 +170,8 @@ function checkPreconditions(
     const built = JSON.parse(rawInputs) as BuildInputs;
     if (
       fullOptions.maxFileSizeBytes !== built.maxFileSizeBytes ||
-      JSON.stringify(fullOptions.ignore) !== JSON.stringify(built.ignore)
+      JSON.stringify(fullOptions.ignore) !== JSON.stringify(built.ignore) ||
+      Boolean(fullOptions.compilerResolution) !== Boolean(built.compilerResolution)
     ) {
       return false;
     }

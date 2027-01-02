@@ -29,6 +29,11 @@ export const monographBuildTool: MCPTool = {
         type: 'boolean',
         description: 'Index .pi/.claude assets (opt-in)',
       },
+      compilerResolution: {
+        type: 'boolean',
+        description:
+          'Run optional TypeScript compiler pass to confirm/enrich TS/JS CALLS and REFERENCES edges (opt-in)',
+      },
     },
   },
   handler: async (input) => {
@@ -42,6 +47,7 @@ export const monographBuildTool: MCPTool = {
           codeOnly: input.codeOnly as boolean | undefined,
           force: (input.force as boolean | undefined) ?? false,
           includeToolAssets: input.toolAssets as boolean | undefined,
+          compilerResolution: input.compilerResolution as boolean | undefined,
         },
         (p) => progress.push(p),
       );

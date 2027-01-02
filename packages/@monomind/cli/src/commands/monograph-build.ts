@@ -49,6 +49,12 @@ export const buildCommand: Command = {
         'Also index tool-managed assets (.pi/ and the Agent/Skill definitions under .claude/). Off by default; the choice is remembered for this project (--no-tool-assets turns it off)',
     },
     {
+      name: 'compiler',
+      type: 'boolean',
+      description:
+        'Run optional TypeScript compiler pass after tree-sitter to confirm, enrich, or replace heuristic TS/JS CALLS/REFERENCES edges (requires typescript; opt-in)',
+    },
+    {
       name: 'report-path',
       type: 'string',
       description:
@@ -74,6 +80,7 @@ export const buildCommand: Command = {
     const codeOnlyFlag =
       typeof ctx.flags['code-only'] === 'boolean' ? ctx.flags['code-only'] : undefined;
     const force = ctx.flags.force === true;
+    const compilerResolution = ctx.flags.compiler === true;
     const reportPath = (ctx.flags['report-path'] as string | undefined) || undefined;
     const toolAssets =
       typeof ctx.flags['tool-assets'] === 'boolean' ? ctx.flags['tool-assets'] : undefined;
@@ -103,6 +110,9 @@ export const buildCommand: Command = {
     output.writeln(output.dim('─'.repeat(60)));
     output.writeln(`  Path    : ${root}`);
     output.writeln(`  Mode    : ${codeOnly ? 'Code only' : 'Code + Documents + PDFs'}${kept}`);
+    if (compilerResolution) {
+      output.writeln('  Compiler: TypeScript API (opt-in)');
+    }
     if (llmMaxSections > 0) {
       output.writeln(`  Claude  : Enriching up to ${llmMaxSections} sections`);
     }
@@ -136,6 +146,7 @@ export const buildCommand: Command = {
         sync: true,
         force,
         includeToolAssets: toolAssets,
+        compilerResolution,
         llmMaxSections,
         reportPath,
         onProgress: (p: { phase: string; message?: string }) => {

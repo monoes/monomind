@@ -26,6 +26,11 @@ export interface PipelineOptions {
    * nodes and none of it is the user's code.
    */
   includeToolAssets?: boolean;
+  /**
+   * Run the optional TypeScript compiler pass after tree-sitter to confirm, enrich,
+   * or replace heuristic TS/JS CALLS/REFERENCES edges (#891). Off by default.
+   */
+  compilerResolution?: boolean;
 }
 
 export const DEFAULT_OPTIONS: PipelineOptions = {
@@ -37,6 +42,7 @@ export const DEFAULT_OPTIONS: PipelineOptions = {
   llmMaxSections: 0,
   force: false,
   includeToolAssets: false,
+  compilerResolution: false,
 };
 
 export interface PipelinePhase<TOutput> {
