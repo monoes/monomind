@@ -1,0 +1,22 @@
+diff -ruN a/x b/x
+--- a/src/format.mjs	2027-01-02 12:21:36
++++ b/src/format.mjs	2027-01-02 12:21:36
+@@ -8,7 +8,17 @@
+ }
+ 
+ export function formatMoney(cents, currency) {
+-  return `${(cents / 100).toFixed(2)} ${currency}`;
++  const neg = cents < 0 ? '-' : '';
++  const abs = Math.abs(Math.round(cents));
++  const whole = String(Math.floor(abs / 100));
++  const frac = String(abs % 100).padStart(2, '0');
++  if (currency === 'EUR') {
++    return `${neg}${whole.replace(/\B(?=(\d{3})+(?!\d))/g, '.')},${frac} EUR`;
++  }
++  if (currency === 'USD') {
++    return `${neg}$${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${frac}`;
++  }
++  return `${neg}${whole}.${frac} ${currency}`;
+ }
+ 
+ export function formatDuration(ms) {

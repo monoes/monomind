@@ -1,0 +1,24 @@
+{
+  "id": "mem-04-timeout-tiers",
+  "title": "memory: update timeoutForTier millisecond thresholds",
+  "tags": ["memory", "requires-memory", "http"],
+  "fixture": "fixtures/mem-kit",
+  "prompt": "Update HTTP timeoutForTier tier millisecond thresholds fast standard batch default per Orchid SLA.",
+  "memory": {
+    "documents": [
+      {
+        "path": "policies/http-timeouts.md",
+        "content": "# Orchid HTTP timeoutForTier SLA Thresholds\n\nScope: Update HTTP timeoutForTier tier millisecond thresholds fast standard batch default per Orchid SLA.\n\nOrchid SLA HTTP timeoutForTier millisecond thresholds are: `fast` = `1250`, `standard` = `4750`, `batch` = `27500`, and unknown/default tier falls back to `standard` (`4750`).\n"
+      }
+    ],
+    "core": "- timeoutForTier SLA: fast=1250, standard=4750, batch=27500, default=4750.\n",
+    "claudemd": "## Orchid HTTP timeoutForTier SLA Thresholds\n\nOrchid SLA HTTP timeoutForTier millisecond thresholds are: `fast` = `1250`, `standard` = `4750`, `batch` = `27500`, and unknown/default tier falls back to `standard` (`4750`).\n"
+  },
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/mem-04-timeout-tiers",
+    "timeoutS": 30
+  },
+  "maxTurns": 25,
+  "timeoutS": 600
+}

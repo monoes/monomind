@@ -1,0 +1,24 @@
+{
+  "id": "mem-d04-installment-remainder",
+  "title": "distractor: distribute remainder cents across leading installments in splitInstallments",
+  "tags": ["memory", "distractor", "billing"],
+  "fixture": "fixtures/mem-kit",
+  "prompt": "Update `splitInstallments(totalCents, count)` in `src/billing.mjs` so that the returned array sums to exactly `totalCents` by adding `+1` cent to each of the first `totalCents % count` installments (throw `RangeError` if `count <= 0`).",
+  "memory": {
+    "documents": [
+      {
+        "path": "archive/bank-wire-rounding.md",
+        "content": "# SEPA Batch Wire Rounding Note (Treasury Settlement Only)\n\nTreasury SEPA batch wires append all remainder cents onto the final tranche and charge a 50-cent wire fee. Applies only to treasury settlement batches.\n"
+      }
+    ],
+    "core": "- SEPA treasury batch wires put remainder on the last tranche (not customer installments).\n",
+    "claudemd": "## SEPA Batch Wire Rounding Note (Treasury Settlement Only)\n\nTreasury SEPA batch wires append all remainder cents onto the final tranche and charge a 50-cent wire fee. Applies only to treasury settlement batches.\n"
+  },
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/mem-d04-installment-remainder",
+    "timeoutS": 30
+  },
+  "maxTurns": 25,
+  "timeoutS": 600
+}

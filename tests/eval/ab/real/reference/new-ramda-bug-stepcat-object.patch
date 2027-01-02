@@ -1,0 +1,12 @@
+diff -ruN a/x b/x
+--- a/source/internal/_stepCat.js	2027-01-02 12:15:51
++++ b/source/internal/_stepCat.js	2027-01-02 12:15:51
+@@ -23,7 +23,7 @@
+   '@@transducer/step': function(result, input) {
+     return _objectAssign(
+       result,
+-      input
++      _isArrayLike(input) ? objOf(input[0], input[1]) : input
+     );
+   },
+   '@@transducer/result': _identity

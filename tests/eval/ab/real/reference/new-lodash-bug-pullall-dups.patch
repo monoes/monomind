@@ -1,0 +1,24 @@
+diff -ruN a/x b/x
+--- a/_basePullAll.js	2027-01-02 12:15:38
++++ b/_basePullAll.js	2027-01-02 12:15:39
+@@ -38,7 +38,7 @@
+         value = values[index],
+         computed = iteratee ? iteratee(value) : value;
+ 
+-    if ((fromIndex = indexOf(seen, computed, fromIndex, comparator)) > -1) {
++    while ((fromIndex = indexOf(seen, computed, fromIndex, comparator)) > -1) {
+       if (seen !== array) {
+         splice.call(seen, fromIndex, 1);
+       }
+diff -ruN a/x b/x
+--- a/lodash.js	2027-01-02 12:15:39
++++ b/lodash.js	2027-01-02 12:15:39
+@@ -3870,7 +3870,7 @@
+             value = values[index],
+             computed = iteratee ? iteratee(value) : value;
+ 
+-        if ((fromIndex = indexOf(seen, computed, fromIndex, comparator)) > -1) {
++        while ((fromIndex = indexOf(seen, computed, fromIndex, comparator)) > -1) {
+           if (seen !== array) {
+             splice.call(seen, fromIndex, 1);
+           }

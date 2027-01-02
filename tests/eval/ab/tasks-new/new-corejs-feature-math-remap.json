@@ -1,0 +1,14 @@
+{
+  "id": "new-corejs-feature-math-remap",
+  "title": "core-js: add Math.remap across internals, modules, proposals, and full/math entry points",
+  "tags": ["feature", "callers-impact", "no-file-hint", "core-js"],
+  "fixture": "slice:core-js-3.50.0",
+  "prompt": "Add a new `Math.remap(x, inMin, inMax, outMin, outMax)` extension method to this core-js 3.50.0 package following its existing `esnext.math.*` conventions (internal implementation, `esnext.math.remap` polyfill module, standalone entry point under `full/math/`, and wired into both the `full/math` barrel and the `math-extensions` proposal entry). `Math.remap` linearly maps `x` from `[inMin, inMax]` to `[outMin, outMax]`: `outMin + ((x - inMin) / (inMax - inMin)) * (outMax - outMin)`. Coerce all arguments with unary `+`; return `NaN` if any argument is `NaN` or if `inMin === inMax`.",
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/new-corejs-feature-math-remap",
+    "timeoutS": 60
+  },
+  "maxTurns": 40,
+  "timeoutS": 900
+}

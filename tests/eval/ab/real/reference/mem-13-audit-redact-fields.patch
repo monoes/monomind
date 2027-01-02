@@ -1,0 +1,22 @@
+diff -ruN a/x b/x
+--- a/src/audit.mjs	2027-01-02 12:21:36
++++ b/src/audit.mjs	2027-01-02 12:21:36
+@@ -1,8 +1,17 @@
+ // Audit logging: redaction, event envelopes, retention, ledger digests, filtering.
+ import { createHash } from 'node:crypto';
+ 
++const PII_KEYS = new Set(['taxId', 'iban', 'sessionSecret', 'recoveryCode']);
+ export function redactAuditPayload(obj) {
+-  return structuredClone(obj);
++  if (Array.isArray(obj)) return obj.map(redactAuditPayload);
++  if (obj && typeof obj === 'object') {
++    const out = {};
++    for (const [k, v] of Object.entries(obj)) {
++      out[k] = PII_KEYS.has(k) ? '[MASKED:PII-V2]' : redactAuditPayload(v);
++    }
++    return out;
++  }
++  return obj;
+ }
+ 
+ export function buildAuditEnvelope(severity, action, payload) {

@@ -1,0 +1,50 @@
+diff -ruN a/x b/x
+--- a/packages/core-js/full/math/index.js	2027-01-02 12:17:01
++++ b/packages/core-js/full/math/index.js	2027-01-02 12:17:04
+@@ -7,6 +7,7 @@
+ require('../../modules/esnext.math.fscale');
+ require('../../modules/esnext.math.rad-per-deg');
+ require('../../modules/esnext.math.radians');
++require('../../modules/esnext.math.remap');
+ require('../../modules/esnext.math.scale');
+ require('../../modules/esnext.math.seeded-prng');
+ require('../../modules/esnext.math.signbit');
+diff -ruN a/x b/x
+--- a/packages/core-js/full/math/remap.js	1970-01-01 01:00:00
++++ b/packages/core-js/full/math/remap.js	2027-01-02 12:17:04
+@@ -0,0 +1,5 @@
++'use strict';
++require('../../modules/esnext.math.remap');
++var path = require('../../internals/path');
++
++module.exports = path.Math.remap;
+diff -ruN a/x b/x
+--- a/packages/core-js/internals/math-remap.js	1970-01-01 01:00:00
++++ b/packages/core-js/internals/math-remap.js	2027-01-02 12:17:04
+@@ -0,0 +1,6 @@
++'use strict';
++module.exports = function remap(x, inMin, inMax, outMin, outMax) {
++  var nx = +x, a = +inMin, b = +inMax, c = +outMin, d = +outMax;
++  if (nx !== nx || a !== a || b !== b || c !== c || d !== d || a === b) return NaN;
++  return c + ((nx - a) / (b - a)) * (d - c);
++};
+diff -ruN a/x b/x
+--- a/packages/core-js/modules/esnext.math.remap.js	1970-01-01 01:00:00
++++ b/packages/core-js/modules/esnext.math.remap.js	2027-01-02 12:17:04
+@@ -0,0 +1,7 @@
++'use strict';
++var $ = require('../internals/export');
++var remap = require('../internals/math-remap');
++
++$({ target: 'Math', stat: true, forced: true }, {
++  remap: remap
++});
+diff -ruN a/x b/x
+--- a/packages/core-js/proposals/math-extensions.js	2027-01-02 12:17:03
++++ b/packages/core-js/proposals/math-extensions.js	2027-01-02 12:17:04
+@@ -6,4 +6,5 @@
+ require('../modules/esnext.math.fscale');
+ require('../modules/esnext.math.rad-per-deg');
+ require('../modules/esnext.math.radians');
++require('../modules/esnext.math.remap');
+ require('../modules/esnext.math.scale');

@@ -1,0 +1,11 @@
+diff -ruN a/x b/x
+--- a/src/auth.mjs	2027-01-02 12:21:36
++++ b/src/auth.mjs	2027-01-02 12:21:36
+@@ -1,6 +1,6 @@
+ // Auth helpers: API tokens, session claims, RBAC, password validation, scopes.
+ export function isValidApiToken(token) {
+-  return typeof token === 'string' && token.length >= 8;
++  return typeof token === 'string' && /^(?:mmk_live_|mmk_test_)[a-z0-9]{31}$/.test(token);
+ }
+ 
+ export function verifySessionClaims(claims, nowSec) {

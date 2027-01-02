@@ -1,0 +1,24 @@
+diff -ruN a/x b/x
+--- a/src/cache.mjs	2027-01-02 12:21:36
++++ b/src/cache.mjs	2027-01-02 12:21:36
+@@ -17,7 +17,19 @@
+ 
+ export function parseCacheControl(header) {
+   if (!header) return {};
+-  return {};
++  const out = {};
++  for (const raw of String(header).split(',')) {
++    const part = raw.trim();
++    if (!part) continue;
++    const eq = part.indexOf('=');
++    if (eq === -1) out[part.toLowerCase()] = true;
++    else {
++      const k = part.slice(0, eq).trim().toLowerCase();
++      const v = part.slice(eq + 1).trim();
++      out[k] = /^\d+$/.test(v) ? Number(v) : v;
++    }
++  }
++  return out;
+ }
+ 
+ export function estimateEntryBytes(key, value) {

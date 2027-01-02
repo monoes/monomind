@@ -1,0 +1,18 @@
+diff -ruN a/x b/x
+--- a/src/auth.mjs	2027-01-02 12:21:36
++++ b/src/auth.mjs	2027-01-02 12:21:36
+@@ -7,8 +7,12 @@
+   return Boolean(claims && claims.exp > nowSec);
+ }
+ 
+-export function canAccessBreakglass(role, _ctx) {
+-  return role === 'admin';
++export function canAccessBreakglass(role, ctx) {
++  if (role === 'admin') return true;
++  if (role !== 'breakglass-ops' || !ctx) return false;
++  if (!/^INC-\d{5}$/.test(String(ctx.ticketId ?? ''))) return false;
++  const rem = Number(ctx.expiresAt) - Number(ctx.now);
++  return rem > 0 && rem <= 7200;
+ }
+ 
+ export function validatePassword(pw) {

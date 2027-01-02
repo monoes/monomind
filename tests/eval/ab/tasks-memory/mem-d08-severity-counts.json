@@ -1,0 +1,24 @@
+{
+  "id": "mem-d08-severity-counts",
+  "title": "distractor: count per-severity totals in summarizeSeverityCounts",
+  "tags": ["memory", "distractor", "audit"],
+  "fixture": "fixtures/mem-kit",
+  "prompt": "Update `summarizeSeverityCounts(events)` in `src/audit.mjs` to return `{ total, bySeverity }` where `bySeverity` maps each event’s `severity` string (defaulting to `\"UNKNOWN\"` when missing) to its count.",
+  "memory": {
+    "documents": [
+      {
+        "path": "archive/pagerduty-severity-weights.md",
+        "content": "# PagerDuty Weighted Severity Score (Alerting Dashboard Only)\n\nThe PagerDuty alerting dashboard computes a weighted score (`CRIT * 10 + HIGH * 3`) instead of raw counts and drops `LOW` events.\n"
+      }
+    ],
+    "core": "- PagerDuty alerting uses weighted scores and drops LOW events (not summarizeSeverityCounts).\n",
+    "claudemd": "## PagerDuty Weighted Severity Score (Alerting Dashboard Only)\n\nThe PagerDuty alerting dashboard computes a weighted score (`CRIT * 10 + HIGH * 3`) instead of raw counts and drops `LOW` events.\n"
+  },
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/mem-d08-severity-counts",
+    "timeoutS": 30
+  },
+  "maxTurns": 25,
+  "timeoutS": 600
+}

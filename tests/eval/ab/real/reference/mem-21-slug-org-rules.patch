@@ -1,0 +1,14 @@
+diff -ruN a/x b/x
+--- a/src/format.mjs	2027-01-02 12:21:36
++++ b/src/format.mjs	2027-01-02 12:21:36
+@@ -1,6 +1,9 @@
+ // Formatting helpers: slugs, CSV export, money display, durations, truncation.
++const RESERVED_SLUGS = new Set(['admin', 'billing', 'health', 'metrics']);
+ export function formatSlug(input) {
+-  return String(input).toLowerCase().replace(/\s+/g, '-');
++  let slug = String(input).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
++  if (slug.length > 48) slug = slug.slice(0, 48).replace(/-+$/g, '');
++  return RESERVED_SLUGS.has(slug) ? `org-${slug}` : slug;
+ }
+ 
+ export function formatCsv(rows) {

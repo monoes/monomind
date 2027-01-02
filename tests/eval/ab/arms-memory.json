@@ -1,0 +1,62 @@
+{
+  "_comment": "Memory A/B arms (#900), used with --arms-file tests/eval/ab/arms-memory.json. Every arm uses --settings project so Claude Code keeps its system prompt, disables auto-memory and account MCP servers. mem-off / mem-on seed task documents into the project Second Brain via external doc ingest + per-workspace paired dashboard; core writes .monomind/memory/core.md (no dashboard); claudemd writes the same facts into CLAUDE.md on a plain workspace (no dashboard); plain has no memory seeding at all.",
+  "arms": {
+    "plain": {
+      "settings": "project",
+      "setup": [],
+      "memoryMode": "none",
+      "env": {
+        "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
+        "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+        "MCP_CONNECTION_NONBLOCKING": "0"
+      },
+      "assume": { "inputTokens": 80000, "outputTokens": 3000 }
+    },
+    "mem-off": {
+      "settings": "project",
+      "setup": [["init", "--full", "--yes"], ["monograph", "build"]],
+      "memoryMode": "documents",
+      "env": {
+        "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
+        "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+        "MCP_CONNECTION_NONBLOCKING": "0",
+        "MONOMIND_SECOND_BRAIN": "off"
+      },
+      "assume": { "inputTokens": 150000, "outputTokens": 3000 }
+    },
+    "mem-on": {
+      "settings": "project",
+      "setup": [["init", "--full", "--yes"], ["monograph", "build"]],
+      "memoryMode": "documents",
+      "env": {
+        "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
+        "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+        "MCP_CONNECTION_NONBLOCKING": "0",
+        "MONOMIND_SECOND_BRAIN_FUSED_GATE": "1"
+      },
+      "assume": { "inputTokens": 150000, "outputTokens": 3000 }
+    },
+    "core": {
+      "settings": "project",
+      "setup": [["init", "--full", "--yes"]],
+      "memoryMode": "core",
+      "env": {
+        "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
+        "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+        "MCP_CONNECTION_NONBLOCKING": "0"
+      },
+      "assume": { "inputTokens": 120000, "outputTokens": 3000 }
+    },
+    "claudemd": {
+      "settings": "project",
+      "setup": [],
+      "memoryMode": "claudemd",
+      "env": {
+        "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
+        "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+        "MCP_CONNECTION_NONBLOCKING": "0"
+      },
+      "assume": { "inputTokens": 85000, "outputTokens": 3000 }
+    }
+  }
+}

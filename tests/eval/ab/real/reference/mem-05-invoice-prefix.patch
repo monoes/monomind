@@ -1,0 +1,13 @@
+diff -ruN a/x b/x
+--- a/src/billing.mjs	2027-01-02 12:21:36
++++ b/src/billing.mjs	2027-01-02 12:21:36
+@@ -1,6 +1,8 @@
+ // Billing calculations: invoice numbering, tax, proration, late fees, discounts.
+ export function formatInvoiceId(region, seq) {
+-  return `${region}-${seq}`;
++  const r = String(region).toUpperCase();
++  if (!['EU', 'NA', 'AP'].includes(r)) throw new RangeError(`unsupported region: ${region}`);
++  return `INV-FY27-${r}-${String(seq).padStart(6, '0')}`;
+ }
+ 
+ export function calculateTaxCents(amountCents, _tier) {

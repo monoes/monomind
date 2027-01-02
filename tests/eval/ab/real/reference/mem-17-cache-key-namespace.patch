@@ -1,0 +1,13 @@
+diff -ruN a/x b/x
+--- a/src/cache.mjs	2027-01-02 12:21:36
++++ b/src/cache.mjs	2027-01-02 12:21:36
+@@ -1,6 +1,8 @@
+ // Cache helpers: key formatting, TTL lookup, LRU eviction, stale-while-revalidate.
+ export function buildCacheKey({ env, tenant, entity, id }) {
+-  return `${env}:${tenant}:${entity}:${id}`;
++  if (!String(tenant ?? '').trim()) throw new Error('tenant is required');
++  const clean = (s) => String(s).toLowerCase().replace(/[\s/]+/g, '_');
++  return `v4:${clean(env)}:${clean(tenant)}:${clean(entity)}:${clean(id)}`;
+ }
+ 
+ export function ttlSecondsFor(_resource) {

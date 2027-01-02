@@ -1,0 +1,12 @@
+diff -ruN a/x b/x
+--- a/src/http.mjs	2027-01-02 12:21:36
++++ b/src/http.mjs	2027-01-02 12:21:36
+@@ -8,7 +8,7 @@
+ }
+ 
+ export function validateIdempotencyKey(key) {
+-  return typeof key === 'string' && key.length > 0;
++  return typeof key === 'string' && /^idp_[a-z0-9_-]{12,60}$/.test(key);
+ }
+ 
+ export function timeoutForTier(tier) {

@@ -1,0 +1,16 @@
+diff -ruN a/x b/x
+--- a/src/auth.mjs	2027-01-02 12:21:36
++++ b/src/auth.mjs	2027-01-02 12:21:36
+@@ -4,7 +4,11 @@
+ }
+ 
+ export function verifySessionClaims(claims, nowSec) {
+-  return Boolean(claims && claims.exp > nowSec);
++  if (!claims || claims.alg === 'none') return false;
++  if (claims.iss !== 'urn:orchid:auth:v4' || claims.aud !== 'svc-gateway') return false;
++  if (typeof claims.exp !== 'number' || claims.exp + 45 <= nowSec) return false;
++  if (claims.nbf !== undefined && claims.nbf - 45 > nowSec) return false;
++  return true;
+ }
+ 
+ export function canAccessBreakglass(role, _ctx) {

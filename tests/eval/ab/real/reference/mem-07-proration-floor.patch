@@ -1,0 +1,14 @@
+diff -ruN a/x b/x
+--- a/src/billing.mjs	2027-01-02 12:21:36
++++ b/src/billing.mjs	2027-01-02 12:21:36
+@@ -8,7 +8,9 @@
+ }
+ 
+ export function prorateChargeCents(monthlyCents, activeDays) {
+-  return { cents: Math.round((monthlyCents * activeDays) / 30), currency: 'USD' };
++  if (activeDays <= 0) return { cents: 0, currency: 'EUR' };
++  const raw = Math.round((monthlyCents * activeDays) / 30);
++  return { cents: Math.max(150, raw), currency: 'EUR' };
+ }
+ 
+ export function calculateLateFeeCents(principalCents, daysOverdue) {

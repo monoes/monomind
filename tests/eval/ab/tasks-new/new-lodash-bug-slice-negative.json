@@ -1,0 +1,14 @@
+{
+  "id": "new-lodash-bug-slice-negative",
+  "title": "lodash: oversized negative start offsets return empty arrays instead of clamping to zero",
+  "tags": ["bug-localisation", "no-file-hint", "lodash"],
+  "fixture": "slice:lodash-4.17.21-bug-slice-negative",
+  "prompt": "This is a copy of the lodash 4.17.21 distribution (single-file bundle, per-method CommonJS modules, and fp wrappers). Array slicing fails when given a negative start index whose magnitude exceeds the array length: `slice([1, 2, 3], -5)` returns `[]` instead of `[1, 2, 3]`, and `takeRight([1, 2, 3], 5)` also returns `[]` instead of `[1, 2, 3]`. Both the single-file bundle and the per-method modules (and fp wrappers) are affected. Locate the slicing helper responsible and fix every copy.",
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/new-lodash-bug-slice-negative",
+    "timeoutS": 60
+  },
+  "maxTurns": 40,
+  "timeoutS": 900
+}

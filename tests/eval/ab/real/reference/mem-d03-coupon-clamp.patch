@@ -1,0 +1,14 @@
+diff -ruN a/x b/x
+--- a/src/billing.mjs	2027-01-02 12:21:36
++++ b/src/billing.mjs	2027-01-02 12:21:36
+@@ -17,7 +17,9 @@
+ }
+ 
+ export function applyCouponCents(amountCents, percentOff) {
+-  return amountCents - Math.floor((amountCents * percentOff) / 100);
++  if (amountCents <= 0) return 0;
++  const pct = Math.min(100, Math.max(0, percentOff));
++  return amountCents - Math.floor((amountCents * pct) / 100);
+ }
+ 
+ export function splitInstallments(totalCents, count) {

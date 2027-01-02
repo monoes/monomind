@@ -1,0 +1,24 @@
+{
+  "id": "mem-22-csv-export-dialect",
+  "title": "memory: update formatCsv delimiter, CRLF, BOM, and quoting dialect",
+  "tags": ["memory", "requires-memory", "format"],
+  "fixture": "fixtures/mem-kit",
+  "prompt": "Update format formatCsv export dialect delimiter CRLF BOM quoting rules per Orchid Excel specification.",
+  "memory": {
+    "documents": [
+      {
+        "path": "policies/format-csv-dialect.md",
+        "content": "# Orchid Format formatCsv Excel Export Dialect\n\nScope: Update format formatCsv export dialect delimiter CRLF BOM quoting rules per Orchid Excel specification.\n\nOrchid Excel export specification for format formatCsv(rows): prepend UTF-8 BOM `\\uFEFF`, separate fields with `;`, join lines with `\\r\\n`, and quote any cell containing `;`, `\"`, `\\r`, or `\\n` by wrapping in `\"` and doubling internal `\"` characters.\n"
+      }
+    ],
+    "core": "- formatCsv: UTF-8 BOM \\uFEFF prefix, semicolon ; delimiter, \\r\\n lines, RFC quoting for ; \" \\r \\n.\n",
+    "claudemd": "## Orchid Format formatCsv Excel Export Dialect\n\nOrchid Excel export specification for format formatCsv(rows): prepend UTF-8 BOM `\\uFEFF`, separate fields with `;`, join lines with `\\r\\n`, and quote any cell containing `;`, `\"`, `\\r`, or `\\n` by wrapping in `\"` and doubling internal `\"` characters.\n"
+  },
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/mem-22-csv-export-dialect",
+    "timeoutS": 30
+  },
+  "maxTurns": 25,
+  "timeoutS": 600
+}

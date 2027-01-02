@@ -1,0 +1,14 @@
+{
+  "id": "new-prism-feature-alias-resolve",
+  "title": "prismjs: add Prism.languages.resolveAlias across main bundle and core component",
+  "tags": ["feature", "callers-impact", "no-file-hint", "prismjs"],
+  "fixture": "slice:prismjs-1.30.0",
+  "prompt": "Add a `Prism.languages.resolveAlias(name)` helper to both the main bundle and the core component of this PrismJS 1.30.0 codebase. Given a language name or alias, if `Prism.languages[name]` is a grammar object, return it; if it is a string naming another alias (supporting chained string aliases), follow the chain until a grammar object is reached and return it; if a name is unknown or forms a cycle of string aliases, return `undefined`.",
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/new-prism-feature-alias-resolve",
+    "timeoutS": 60
+  },
+  "maxTurns": 40,
+  "timeoutS": 900
+}

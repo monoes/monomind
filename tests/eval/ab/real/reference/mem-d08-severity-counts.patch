@@ -1,0 +1,15 @@
+diff -ruN a/x b/x
+--- a/src/audit.mjs	2027-01-02 12:21:36
++++ b/src/audit.mjs	2027-01-02 12:21:36
+@@ -22,5 +22,10 @@
+ }
+ 
+ export function summarizeSeverityCounts(events) {
+-  return { total: events.length };
++  const bySeverity = {};
++  for (const e of events) {
++    const k = e.severity ?? 'UNKNOWN';
++    bySeverity[k] = (bySeverity[k] ?? 0) + 1;
++  }
++  return { total: events.length, bySeverity };
+ }

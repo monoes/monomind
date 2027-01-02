@@ -1,0 +1,24 @@
+{
+  "id": "mem-16-audit-hash-salt",
+  "title": "memory: update computeLedgerDigest domain prefix salt",
+  "tags": ["memory", "requires-memory", "audit"],
+  "fixture": "fixtures/mem-kit",
+  "prompt": "Update audit computeLedgerDigest ledger digest domain prefix hash per Orchid integrity specification.",
+  "memory": {
+    "documents": [
+      {
+        "path": "policies/audit-ledger-digest.md",
+        "content": "# Orchid Audit computeLedgerDigest Ledger Integrity Specification\n\nScope: Update audit computeLedgerDigest ledger digest domain prefix hash per Orchid integrity specification.\n\nOrchid ledger integrity specification for audit computeLedgerDigest(canonicalJson): prefix the input string with the exact domain separator `\"ORCHID-LEDGER-V2:\"` before computing the lowercase SHA-256 hex digest.\n"
+      }
+    ],
+    "core": "- computeLedgerDigest: sha256(\"ORCHID-LEDGER-V2:\" + canonicalJson) hex.\n",
+    "claudemd": "## Orchid Audit computeLedgerDigest Ledger Integrity Specification\n\nOrchid ledger integrity specification for audit computeLedgerDigest(canonicalJson): prefix the input string with the exact domain separator `\"ORCHID-LEDGER-V2:\"` before computing the lowercase SHA-256 hex digest.\n"
+  },
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/mem-16-audit-hash-salt",
+    "timeoutS": 30
+  },
+  "maxTurns": 25,
+  "timeoutS": 600
+}

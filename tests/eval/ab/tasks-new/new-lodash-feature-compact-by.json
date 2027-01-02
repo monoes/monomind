@@ -1,0 +1,14 @@
+{
+  "id": "new-lodash-feature-compact-by",
+  "title": "lodash: add compactBy across monolith, per-method module, category index, and fp",
+  "tags": ["feature", "callers-impact", "no-file-hint", "lodash"],
+  "fixture": "slice:lodash-4.17.21",
+  "prompt": "Add a new `compactBy(array, iteratee)` method to this lodash 4.17.21 distribution across every surface: the single-file bundle (`_.compactBy`), a standalone per-method module, the Array category index, and a curried data-last functional programming wrapper under the fp surface (with its arity mapping). `compactBy(array, iteratee)` returns a new array containing only the elements of `array` for which the lodash iteratee (function, property string, matches object, or matchesProperty tuple; defaulting to identity) returns a truthy value. Return `[]` for `null` or `undefined` input.",
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/new-lodash-feature-compact-by",
+    "timeoutS": 60
+  },
+  "maxTurns": 40,
+  "timeoutS": 900
+}

@@ -1,0 +1,24 @@
+diff -ruN a/x b/x
+--- a/_baseOrderBy.js	2027-01-02 12:15:40
++++ b/_baseOrderBy.js	2027-01-02 12:15:40
+@@ -42,7 +42,7 @@
+   });
+ 
+   return baseSortBy(result, function(object, other) {
+-    return compareMultiple(object, other, []);
++    return compareMultiple(object, other, orders);
+   });
+ }
+ 
+diff -ruN a/x b/x
+--- a/lodash.js	2027-01-02 12:15:40
++++ b/lodash.js	2027-01-02 12:15:40
+@@ -3785,7 +3785,7 @@
+       });
+ 
+       return baseSortBy(result, function(object, other) {
+-        return compareMultiple(object, other, []);
++        return compareMultiple(object, other, orders);
+       });
+     }
+ 

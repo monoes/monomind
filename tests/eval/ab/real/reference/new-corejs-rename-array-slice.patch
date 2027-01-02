@@ -1,0 +1,158 @@
+diff -ruN a/x b/x
+--- a/packages/core-js/internals/array-buffer.js	2027-01-02 12:16:45
++++ b/packages/core-js/internals/array-buffer.js	2027-01-02 12:16:49
+@@ -16,7 +16,7 @@
+ var getPrototypeOf = require('../internals/object-get-prototype-of');
+ var setPrototypeOf = require('../internals/object-set-prototype-of');
+ var arrayFill = require('../internals/array-fill');
+-var arraySlice = require('../internals/array-slice');
++var arraySlice = require('../internals/array-slice-helper');
+ var inheritIfRequired = require('../internals/inherit-if-required');
+ var copyConstructorProperties = require('../internals/copy-constructor-properties');
+ var setToStringTag = require('../internals/set-to-string-tag');
+diff -ruN a/x b/x
+--- a/packages/core-js/internals/array-slice-helper.js	1970-01-01 01:00:00
++++ b/packages/core-js/internals/array-slice-helper.js	2027-01-02 12:16:49
+@@ -0,0 +1,4 @@
++'use strict';
++var uncurryThis = require('../internals/function-uncurry-this');
++
++module.exports = uncurryThis([].slice);
+diff -ruN a/x b/x
+--- a/packages/core-js/internals/array-slice.js	2027-01-02 12:16:45
++++ b/packages/core-js/internals/array-slice.js	1970-01-01 01:00:00
+@@ -1,4 +0,0 @@
+-'use strict';
+-var uncurryThis = require('../internals/function-uncurry-this');
+-
+-module.exports = uncurryThis([].slice);
+diff -ruN a/x b/x
+--- a/packages/core-js/internals/array-sort.js	2027-01-02 12:16:45
++++ b/packages/core-js/internals/array-sort.js	2027-01-02 12:16:49
+@@ -1,5 +1,5 @@
+ 'use strict';
+-var arraySlice = require('../internals/array-slice');
++var arraySlice = require('../internals/array-slice-helper');
+ 
+ var floor = Math.floor;
+ 
+diff -ruN a/x b/x
+--- a/packages/core-js/internals/function-bind.js	2027-01-02 12:16:45
++++ b/packages/core-js/internals/function-bind.js	2027-01-02 12:16:49
+@@ -3,7 +3,7 @@
+ var aCallable = require('../internals/a-callable');
+ var isObject = require('../internals/is-object');
+ var hasOwn = require('../internals/has-own-property');
+-var arraySlice = require('../internals/array-slice');
++var arraySlice = require('../internals/array-slice-helper');
+ var NATIVE_BIND = require('../internals/function-bind-native');
+ 
+ var $Function = Function;
+diff -ruN a/x b/x
+--- a/packages/core-js/internals/object-get-own-property-names-external.js	2027-01-02 12:16:45
++++ b/packages/core-js/internals/object-get-own-property-names-external.js	2027-01-02 12:16:49
+@@ -3,7 +3,7 @@
+ var classof = require('../internals/classof-raw');
+ var toIndexedObject = require('../internals/to-indexed-object');
+ var $getOwnPropertyNames = require('../internals/object-get-own-property-names').f;
+-var arraySlice = require('../internals/array-slice');
++var arraySlice = require('../internals/array-slice-helper');
+ 
+ var windowNames = typeof window == 'object' && window && Object.getOwnPropertyNames
+   ? Object.getOwnPropertyNames(window) : [];
+diff -ruN a/x b/x
+--- a/packages/core-js/internals/schedulers-fix.js	2027-01-02 12:16:45
++++ b/packages/core-js/internals/schedulers-fix.js	2027-01-02 12:16:49
+@@ -4,7 +4,7 @@
+ var isCallable = require('../internals/is-callable');
+ var ENVIRONMENT = require('../internals/environment');
+ var USER_AGENT = require('../internals/environment-user-agent');
+-var arraySlice = require('../internals/array-slice');
++var arraySlice = require('../internals/array-slice-helper');
+ var validateArgumentsLength = require('../internals/validate-arguments-length');
+ 
+ var Function = globalThis.Function;
+diff -ruN a/x b/x
+--- a/packages/core-js/internals/task.js	2027-01-02 12:16:45
++++ b/packages/core-js/internals/task.js	2027-01-02 12:16:49
+@@ -6,7 +6,7 @@
+ var hasOwn = require('../internals/has-own-property');
+ var fails = require('../internals/fails');
+ var html = require('../internals/html');
+-var arraySlice = require('../internals/array-slice');
++var arraySlice = require('../internals/array-slice-helper');
+ var createElement = require('../internals/document-create-element');
+ var validateArgumentsLength = require('../internals/validate-arguments-length');
+ var IS_IOS = require('../internals/environment-is-ios');
+diff -ruN a/x b/x
+--- a/packages/core-js/modules/es.array.slice.js	2027-01-02 12:16:46
++++ b/packages/core-js/modules/es.array.slice.js	2027-01-02 12:16:49
+@@ -10,7 +10,7 @@
+ var setArrayLength = require('../internals/array-set-length');
+ var wellKnownSymbol = require('../internals/well-known-symbol');
+ var arrayMethodHasSpeciesSupport = require('../internals/array-method-has-species-support');
+-var nativeSlice = require('../internals/array-slice');
++var nativeSlice = require('../internals/array-slice-helper');
+ 
+ var HAS_SPECIES_SUPPORT = arrayMethodHasSpeciesSupport('slice');
+ 
+diff -ruN a/x b/x
+--- a/packages/core-js/modules/es.promise.try.js	2027-01-02 12:16:45
++++ b/packages/core-js/modules/es.promise.try.js	2027-01-02 12:16:49
+@@ -2,7 +2,7 @@
+ var $ = require('../internals/export');
+ var globalThis = require('../internals/global-this');
+ var apply = require('../internals/function-apply');
+-var slice = require('../internals/array-slice');
++var slice = require('../internals/array-slice-helper');
+ var promiseResolve = require('../internals/promise-resolve');
+ var newPromiseCapabilityModule = require('../internals/new-promise-capability');
+ var aCallable = require('../internals/a-callable');
+diff -ruN a/x b/x
+--- a/packages/core-js/modules/es.typed-array.slice.js	2027-01-02 12:16:46
++++ b/packages/core-js/modules/es.typed-array.slice.js	2027-01-02 12:16:49
+@@ -1,7 +1,7 @@
+ 'use strict';
+ var ArrayBufferViewCore = require('../internals/array-buffer-view-core');
+ var fails = require('../internals/fails');
+-var arraySlice = require('../internals/array-slice');
++var arraySlice = require('../internals/array-slice-helper');
+ 
+ var aTypedArray = ArrayBufferViewCore.aTypedArray;
+ var getTypedArrayConstructor = ArrayBufferViewCore.getTypedArrayConstructor;
+diff -ruN a/x b/x
+--- a/packages/core-js/modules/es.typed-array.to-locale-string.js	2027-01-02 12:16:46
++++ b/packages/core-js/modules/es.typed-array.to-locale-string.js	2027-01-02 12:16:49
+@@ -3,7 +3,7 @@
+ var apply = require('../internals/function-apply');
+ var ArrayBufferViewCore = require('../internals/array-buffer-view-core');
+ var fails = require('../internals/fails');
+-var arraySlice = require('../internals/array-slice');
++var arraySlice = require('../internals/array-slice-helper');
+ 
+ var Int8Array = globalThis.Int8Array;
+ var aTypedArray = ArrayBufferViewCore.aTypedArray;
+diff -ruN a/x b/x
+--- a/packages/core-js/modules/esnext.string.dedent.js	2027-01-02 12:16:46
++++ b/packages/core-js/modules/esnext.string.dedent.js	2027-01-02 12:16:49
+@@ -9,7 +9,7 @@
+ var isCallable = require('../internals/is-callable');
+ var lengthOfArrayLike = require('../internals/length-of-array-like');
+ var defineProperty = require('../internals/object-define-property').f;
+-var createArrayFromList = require('../internals/array-slice');
++var createArrayFromList = require('../internals/array-slice-helper');
+ var WeakMapHelpers = require('../internals/weak-map-helpers');
+ var cooked = require('../internals/string-cooked');
+ var parse = require('../internals/string-parse');
+diff -ruN a/x b/x
+--- a/packages/core-js/modules/web.url.constructor.js	2027-01-02 12:16:45
++++ b/packages/core-js/modules/web.url.constructor.js	2027-01-02 12:16:49
+@@ -13,7 +13,7 @@
+ var hasOwn = require('../internals/has-own-property');
+ var assign = require('../internals/object-assign');
+ var arrayFrom = require('../internals/array-from');
+-var arraySlice = require('../internals/array-slice');
++var arraySlice = require('../internals/array-slice-helper');
+ var codeAt = require('../internals/string-multibyte').codeAt;
+ var toASCII = require('../internals/string-punycode-to-ascii');
+ var percentCoding = require('../internals/url-percent-coding');

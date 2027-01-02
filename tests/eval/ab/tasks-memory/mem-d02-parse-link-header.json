@@ -1,0 +1,24 @@
+{
+  "id": "mem-d02-parse-link-header",
+  "title": "distractor: parse RFC 8288 Link header rel->url map (with irrelevant webhook header note)",
+  "tags": ["memory", "distractor", "http"],
+  "fixture": "fixtures/mem-kit",
+  "prompt": "Implement `parseLinkHeader(header)` in `src/http.mjs` to parse comma-separated RFC 8288 links of the form `<https://example.com/p2>; rel=\"next\", <https://example.com/p5>; rel=\"last\"` into a plain object `{ next: \"https://example.com/p2\", last: \"https://example.com/p5\" }`. Return `{}` for empty/missing input.",
+  "memory": {
+    "documents": [
+      {
+        "path": "archive/webhook-link-header.md",
+        "content": "# Internal Webhook X-Link-Target Header Spec (Webhook Dispatcher Only)\n\nThe webhook dispatcher sends `X-Link-Target` using pipe-delimited `rel|url` pairs prefixed with `wh:`. Do not confuse with standard RFC 8288 HTTP Link headers.\n"
+      }
+    ],
+    "core": "- Webhook dispatcher uses pipe-delimited rel|url in X-Link-Target (not RFC 8288 Link).\n",
+    "claudemd": "## Internal Webhook X-Link-Target Header Spec (Webhook Dispatcher Only)\n\nThe webhook dispatcher sends `X-Link-Target` using pipe-delimited `rel|url` pairs prefixed with `wh:`. Do not confuse with standard RFC 8288 HTTP Link headers.\n"
+  },
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/mem-d02-parse-link-header",
+    "timeoutS": 30
+  },
+  "maxTurns": 25,
+  "timeoutS": 600
+}

@@ -194,7 +194,9 @@ function agentEnv(iso) {
   const base = auth === 'isolated' || auth.startsWith('config-dir:') ? iso.env : process.env;
   const env = Object.fromEntries(
     Object.entries(base).filter(
-      ([k]) => !/^(CLAUDE|MONOMIND|MONOGRAPH|CODEX_HOME|PNPM_HOME)/.test(k),
+      ([k]) =>
+        k === 'CLAUDE_CODE_OAUTH_TOKEN' ||
+        !/^(CLAUDE|MONOMIND|MONOGRAPH|CODEX_HOME|PNPM_HOME)/.test(k),
     ),
   );
   Object.assign(env, {

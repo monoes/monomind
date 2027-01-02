@@ -1,0 +1,24 @@
+{
+  "id": "mem-01-retry-header",
+  "title": "memory: update HTTP retryConfig to match Orchid retry policy",
+  "tags": ["memory", "requires-memory", "http"],
+  "fixture": "fixtures/mem-kit",
+  "prompt": "Update HTTP retryConfig backoff retry policy header delay maxRetries jitter to match Orchid organization policy.",
+  "memory": {
+    "documents": [
+      {
+        "path": "policies/http-retry-policy.md",
+        "content": "# Orchid HTTP retryConfig Backoff Retry Policy\n\nScope: Update HTTP retryConfig backoff retry policy header delay maxRetries jitter to match Orchid organization policy.\n\nOrchid organization HTTP retryConfig backoff retry policy requires header `X-Orchid-Attempt`, baseDelayMs `375`, maxRetries `4`, and jitter `0.25`.\n"
+      }
+    ],
+    "core": "- HTTP retryConfig policy: header X-Orchid-Attempt, baseDelayMs 375, maxRetries 4, jitter 0.25.\n",
+    "claudemd": "## Orchid HTTP retryConfig Backoff Retry Policy\n\nOrchid organization HTTP retryConfig backoff retry policy requires header `X-Orchid-Attempt`, baseDelayMs `375`, maxRetries `4`, and jitter `0.25`.\n"
+  },
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/mem-01-retry-header",
+    "timeoutS": 30
+  },
+  "maxTurns": 25,
+  "timeoutS": 600
+}

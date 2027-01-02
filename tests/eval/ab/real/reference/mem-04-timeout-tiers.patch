@@ -1,0 +1,13 @@
+diff -ruN a/x b/x
+--- a/src/http.mjs	2027-01-02 12:21:36
++++ b/src/http.mjs	2027-01-02 12:21:36
+@@ -12,7 +12,8 @@
+ }
+ 
+ export function timeoutForTier(tier) {
+-  return tier === 'fast' ? 1000 : 5000;
++  const map = { fast: 1250, standard: 4750, batch: 27500 };
++  return map[tier] ?? 4750;
+ }
+ 
+ export function buildQueryString(params) {

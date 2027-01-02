@@ -1,7 +1,8 @@
 // Pure helpers of the paid A/B runner (tests/eval/ab/run.mjs): run planning,
 // cost estimate, the hard spend guard, `agent exec` arguments and NDJSON parsing,
 // diff counting and result summaries. No I/O, no spawning; unit-tested in
-// lib.test.ts, graph.test.ts and monolean.test.ts.
+// lib.test.ts, graph.test.ts, monolean.test.ts and runner-prep.test.ts.
+import { summarizeInjectionUse, summarizeSecondBrain, totalRunTokens } from './stats.mjs';
 
 /** Deterministic PRNG (mulberry32) so a seed fixes the run order. */
 function rng(seed) {
@@ -189,6 +190,19 @@ export class SpendGuard {
 /** A graph tool that answered "ok" but did nothing (no index, no sqlite binary). */
 const GRAPH_FAILURE = /index not built|build failed|native binary|was never built/i;
 
+/** Normalize token fields (including cache read/creation) from a result or usage sum. */
+function buildTokens(src) {
+  if (!src) return null;
+  const input = Number(src.input_tokens ?? src.input) || 0;
+  const output = Number(src.output_tokens ?? src.output) || 0;
+  const cacheRead =
+    Number(src.cache_read_tokens ?? src.cache_read_input_tokens ?? src.cacheRead) || 0;
+  const cacheCreation =
+    Number(src.cache_creation_tokens ?? src.cache_creation_input_tokens ?? src.cacheCreation) || 0;
+  const totalInput = input + cacheRead + cacheCreation;
+  return { input, output, cacheRead, cacheCreation, totalInput, total: totalInput + output };
+}
+
 /**
  * What one `agent exec` turn reported, from its NDJSON stdout (protocol 3.2). Unparsable lines
  * are ignored. `monomindCalls[].ok` is null for a call without an end event.
@@ -203,7 +217,9 @@ export function parseExecOutput(stdout) {
     monomindCalls: [],
     toolSearchCalls: 0,
     usageCostUsd: null,
+    tokens: null,
   };
+  let usageSum = null;
   const open = new Map();
   for (const line of String(stdout).split('\n')) {
     if (!line.trim()) continue;
@@ -218,9 +234,22 @@ export function parseExecOutput(stdout) {
     else if (e.type === 'status' && e.phase === 'ready' && Array.isArray(e.mcp_servers))
       out.mcpServers = e.mcp_servers.map((m) => ({ name: m.name, status: m.status }));
     else if (e.type === 'done') out.exitCode = e.exit_code;
-    else if (e.type === 'usage' && typeof e.cost_usd === 'number')
-      out.usageCostUsd = (out.usageCostUsd ?? 0) + e.cost_usd;
-    else if (e.type === 'tool_activity' && e.phase === 'start') {
+    else if (e.type === 'usage') {
+      if (typeof e.cost_usd === 'number') out.usageCostUsd = (out.usageCostUsd ?? 0) + e.cost_usd;
+      if (
+        typeof e.input_tokens === 'number' ||
+        typeof e.output_tokens === 'number' ||
+        typeof e.cache_read_tokens === 'number' ||
+        typeof e.cache_creation_tokens === 'number'
+      ) {
+        usageSum ??= { input: 0, output: 0, cacheRead: 0, cacheCreation: 0 };
+        usageSum.input += Number(e.input_tokens) || 0;
+        usageSum.output += Number(e.output_tokens) || 0;
+        usageSum.cacheRead += Number(e.cache_read_tokens ?? e.cache_read_input_tokens) || 0;
+        usageSum.cacheCreation +=
+          Number(e.cache_creation_tokens ?? e.cache_creation_input_tokens) || 0;
+      }
+    } else if (e.type === 'tool_activity' && e.phase === 'start') {
       const t = out.toolCalls;
       t.total += 1;
       t.byKind[e.kind ?? 'other'] = (t.byKind[e.kind ?? 'other'] ?? 0) + 1;
@@ -239,6 +268,7 @@ export function parseExecOutput(stdout) {
       call.output = output.slice(0, 300);
     }
   }
+  out.tokens = buildTokens(out.result ?? usageSum);
   return out;
 }
 
@@ -297,7 +327,8 @@ export function summarizeRuns(runs) {
     const all = runs.filter((r) => r.arm === arm);
     const done = all.filter((r) => r.status === 'done');
     const ok = done.filter((r) => r.success);
-    const tokens = done.filter((r) => r.tokens).map((r) => r.tokens.input + r.tokens.output);
+    const withTok = done.filter((r) => r.tokens);
+    const tokens = withTok.map((r) => totalRunTokens(r.tokens));
     const costs = done.filter((r) => typeof r.costUsd === 'number').map((r) => r.costUsd);
     const wall = done.map((r) => r.wallMs);
     arms[arm] = {
@@ -307,6 +338,16 @@ export function summarizeRuns(runs) {
       success: { count: ok.length, ...wilson(ok.length, done.length) },
       tokensMean: mean(tokens),
       tokensMedian: median(tokens),
+      tokensBreakdown: withTok.length
+        ? {
+            uncachedInputMean: mean(withTok.map((r) => r.tokens.input ?? 0)),
+            cacheReadMean: mean(withTok.map((r) => r.tokens.cacheRead ?? 0)),
+            cacheCreationMean: mean(withTok.map((r) => r.tokens.cacheCreation ?? 0)),
+            outputMean: mean(withTok.map((r) => r.tokens.output ?? 0)),
+            totalMean: mean(tokens),
+            totalMedian: median(tokens),
+          }
+        : null,
       costUsdMean: mean(costs),
       costUsdTotal: costs.reduce((a, b) => a + b, 0),
       wallMsMean: mean(wall),
@@ -314,6 +355,8 @@ export function summarizeRuns(runs) {
       // cost and tokens per SUCCESSFUL run: what an accepted result actually cost
       costUsdPerSuccess: ok.length ? costs.reduce((a, b) => a + b, 0) / ok.length : null,
       graph: graphSummary(done),
+      secondBrain: summarizeSecondBrain(done),
+      injectionUse: summarizeInjectionUse(done),
       diff: diffSummary(done),
       successDiff: diffSummary(ok),
     };

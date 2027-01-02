@@ -1,0 +1,20 @@
+diff -ruN a/x b/x
+--- a/src/audit.mjs	2027-01-02 12:21:36
++++ b/src/audit.mjs	2027-01-02 12:21:36
+@@ -17,8 +17,14 @@
+   return createHash('sha256').update(canonicalJson).digest('hex');
+ }
+ 
+-export function filterAuditEvents(events, { actor, action } = {}) {
+-  return events.filter((e) => (!actor || e.actor === actor) && (!action || e.action === action));
++export function filterAuditEvents(events, { actor, action, since, until } = {}) {
++  return events.filter(
++    (e) =>
++      (!actor || e.actor === actor) &&
++      (!action || e.action === action) &&
++      (typeof since !== 'number' || e.ts >= since) &&
++      (typeof until !== 'number' || e.ts <= until),
++  );
+ }
+ 
+ export function summarizeSeverityCounts(events) {

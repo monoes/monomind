@@ -1,0 +1,24 @@
+{
+  "id": "mem-d03-coupon-clamp",
+  "title": "distractor: clamp coupon percent and floor discount in applyCouponCents",
+  "tags": ["memory", "distractor", "billing"],
+  "fixture": "fixtures/mem-kit",
+  "prompt": "Update `applyCouponCents(amountCents, percentOff)` in `src/billing.mjs` so that `percentOff` is clamped to `[0, 100]` and `amountCents <= 0` returns `0`. Discount cents are floored (`Math.floor((amountCents * clamped) / 100)`) and subtracted from `amountCents`.",
+  "memory": {
+    "documents": [
+      {
+        "path": "archive/partner-rebate-2020.md",
+        "content": "# 2020 Wholesale Rebate Formula (Offline Distributor Invoices Only)\n\nOffline wholesale distributor rebates in 2020 capped discounts at 35% and added a 200-cent processing surcharge. Not used for online coupons.\n"
+      }
+    ],
+    "core": "- 2020 offline wholesale rebates capped at 35% with 200c surcharge (unrelated to online coupons).\n",
+    "claudemd": "## 2020 Wholesale Rebate Formula (Offline Distributor Invoices Only)\n\nOffline wholesale distributor rebates in 2020 capped discounts at 35% and added a 200-cent processing surcharge. Not used for online coupons.\n"
+  },
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/mem-d03-coupon-clamp",
+    "timeoutS": 30
+  },
+  "maxTurns": 25,
+  "timeoutS": 600
+}

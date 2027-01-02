@@ -1,0 +1,15 @@
+diff -ruN a/x b/x
+--- a/src/cache.mjs	2027-01-02 12:21:36
++++ b/src/cache.mjs	2027-01-02 12:21:36
+@@ -3,8 +3,9 @@
+   return `${env}:${tenant}:${entity}:${id}`;
+ }
+ 
+-export function ttlSecondsFor(_resource) {
+-  return 60;
++export function ttlSecondsFor(resource) {
++  const ttls = { profile: 420, catalog: 1800, 'feature-flag': 95, session: 3600 };
++  return ttls[resource] ?? 120;
+ }
+ 
+ export function evictEntries(entries, capacity) {

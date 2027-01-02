@@ -1,0 +1,14 @@
+{
+  "id": "new-ramda-rename-has-internal",
+  "title": "ramda: rename internal own-property helper _has to _hasOwn across all callers",
+  "tags": ["rename", "callers-impact", "no-file-hint", "ramda"],
+  "fixture": "slice:ramda-0.31.3",
+  "prompt": "This is a copy of Ramda 0.31.3 (ESM under the source directory). Rename the internal own-property check module `_has` to `_hasOwn` and update every internal and public module that imports it. Do not rename the public `R.has` function or module. No source file may still import the old `_has` internal module, and the full library export and dependent functions (`has`, `equals`, `assoc`, `pick`, `omit`, `propOr`, `mergeRight`) must continue to work.",
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/new-ramda-rename-has-internal",
+    "timeoutS": 60
+  },
+  "maxTurns": 40,
+  "timeoutS": 900
+}

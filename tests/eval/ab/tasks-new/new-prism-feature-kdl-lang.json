@@ -1,0 +1,14 @@
+{
+  "id": "new-prism-feature-kdl-lang",
+  "title": "prismjs: add KDL language component wired into components.json, components.js, and loader",
+  "tags": ["feature", "callers-impact", "no-file-hint", "prismjs"],
+  "fixture": "slice:prismjs-1.30.0",
+  "prompt": "Add support for a new `kdl` (KDL Document Language) syntax grammar to this PrismJS 1.30.0 repository. Create the language component defining `Prism.languages.kdl` with tokens for `comment` (`//` line and `/* ... */` block), greedy double-quoted `string`, `boolean` (`true`, `false`, `null`), `number`, `property` (identifier immediately before `=`), and `punctuation` (`{}();=`). Register `kdl` in every component manifest so Prism’s dynamic language loader loads `kdl` cleanly on demand.",
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/new-prism-feature-kdl-lang",
+    "timeoutS": 60
+  },
+  "maxTurns": 40,
+  "timeoutS": 900
+}

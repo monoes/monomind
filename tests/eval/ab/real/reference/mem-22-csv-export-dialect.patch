@@ -1,0 +1,16 @@
+diff -ruN a/x b/x
+--- a/src/format.mjs	2027-01-02 12:21:36
++++ b/src/format.mjs	2027-01-02 12:21:36
+@@ -4,7 +4,11 @@
+ }
+ 
+ export function formatCsv(rows) {
+-  return rows.map((r) => r.join(',')).join('\n');
++  const esc = (v) => {
++    const s = String(v);
++    return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
++  };
++  return '\uFEFF' + rows.map((r) => r.map(esc).join(';')).join('\r\n');
+ }
+ 
+ export function formatMoney(cents, currency) {

@@ -1,0 +1,14 @@
+{
+  "id": "new-corejs-bug-string-pad",
+  "title": "core-js: String padStart and padEnd overshoot maxLength with multi-char fill strings",
+  "tags": ["bug-localisation", "no-file-hint", "core-js"],
+  "fixture": "slice:core-js-3.50.0-bug-string-pad",
+  "prompt": "This is a copy of core-js 3.50.0. String padding (`padStart` and `padEnd`) overshoots the requested target length whenever the fill string has more than one character and does not evenly divide the padding length: for example padding `\"abc\"` to length 8 with `\"123\"` produces a 9-character string instead of `\"12312abc\"` (or `\"abc12312\"`). Find the shared string-padding internal helper and fix the truncation of the repeated fill string.",
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/new-corejs-bug-string-pad",
+    "timeoutS": 60
+  },
+  "maxTurns": 40,
+  "timeoutS": 900
+}

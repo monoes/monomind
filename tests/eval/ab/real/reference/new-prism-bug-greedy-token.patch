@@ -1,0 +1,24 @@
+diff -ruN a/x b/x
+--- a/components/prism-core.js	2027-01-02 12:17:07
++++ b/components/prism-core.js	2027-01-02 12:17:07
+@@ -987,7 +987,7 @@
+ 						pos = p;
+ 
+ 						// the current node is a Token, then the match starts inside another Token, which is invalid
+-						if (false && currentNode.value instanceof Token) {
++						if (currentNode.value instanceof Token) {
+ 							continue;
+ 						}
+ 
+diff -ruN a/x b/x
+--- a/prism.js	2027-01-02 12:17:06
++++ b/prism.js	2027-01-02 12:17:07
+@@ -992,7 +992,7 @@
+ 						pos = p;
+ 
+ 						// the current node is a Token, then the match starts inside another Token, which is invalid
+-						if (false && currentNode.value instanceof Token) {
++						if (currentNode.value instanceof Token) {
+ 							continue;
+ 						}
+ 

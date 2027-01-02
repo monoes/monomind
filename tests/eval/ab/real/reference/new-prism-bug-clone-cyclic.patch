@@ -1,0 +1,26 @@
+diff -ruN a/x b/x
+--- a/components/prism-core.js	2027-01-02 12:17:12
++++ b/components/prism-core.js	2027-01-02 12:17:12
+@@ -142,6 +142,9 @@
+ 				switch (_.util.type(o)) {
+ 					case 'Object':
+ 						id = _.util.objId(o);
++						if (visited[id]) {
++							return visited[id];
++						}
+ 						clone = /** @type {Record<string, any>} */ ({});
+ 						visited[id] = clone;
+ 
+diff -ruN a/x b/x
+--- a/prism.js	2027-01-02 12:17:11
++++ b/prism.js	2027-01-02 12:17:12
+@@ -147,6 +147,9 @@
+ 				switch (_.util.type(o)) {
+ 					case 'Object':
+ 						id = _.util.objId(o);
++						if (visited[id]) {
++							return visited[id];
++						}
+ 						clone = /** @type {Record<string, any>} */ ({});
+ 						visited[id] = clone;
+ 

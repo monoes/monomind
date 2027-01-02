@@ -1,0 +1,110 @@
+diff -ruN a/x b/x
+--- a/components/prism-core.js	2027-01-02 12:17:13
++++ b/components/prism-core.js	2027-01-02 12:17:13
+@@ -118,7 +118,7 @@
+ 			 * @param {Object} obj
+ 			 * @returns {number}
+ 			 */
+-			objId: function (obj) {
++			objectKey: function (obj) {
+ 				if (!obj['__id']) {
+ 					Object.defineProperty(obj, '__id', { value: ++uniqueId });
+ 				}
+@@ -141,7 +141,7 @@
+ 				var clone; var id;
+ 				switch (_.util.type(o)) {
+ 					case 'Object':
+-						id = _.util.objId(o);
++						id = _.util.objectKey(o);
+ 						if (visited[id]) {
+ 							return visited[id];
+ 						}
+@@ -157,7 +157,7 @@
+ 						return /** @type {any} */ (clone);
+ 
+ 					case 'Array':
+-						id = _.util.objId(o);
++						id = _.util.objectKey(o);
+ 						if (visited[id]) {
+ 							return visited[id];
+ 						}
+@@ -459,7 +459,7 @@
+ 			DFS: function DFS(o, callback, type, visited) {
+ 				visited = visited || {};
+ 
+-				var objId = _.util.objId;
++				var objectKey = _.util.objectKey;
+ 
+ 				for (var i in o) {
+ 					if (o.hasOwnProperty(i)) {
+@@ -468,11 +468,11 @@
+ 						var property = o[i];
+ 						var propertyType = _.util.type(property);
+ 
+-						if (propertyType === 'Object' && !visited[objId(property)]) {
+-							visited[objId(property)] = true;
++						if (propertyType === 'Object' && !visited[objectKey(property)]) {
++							visited[objectKey(property)] = true;
+ 							DFS(property, callback, null, visited);
+-						} else if (propertyType === 'Array' && !visited[objId(property)]) {
+-							visited[objId(property)] = true;
++						} else if (propertyType === 'Array' && !visited[objectKey(property)]) {
++							visited[objectKey(property)] = true;
+ 							DFS(property, callback, i, visited);
+ 						}
+ 					}
+diff -ruN a/x b/x
+--- a/prism.js	2027-01-02 12:17:13
++++ b/prism.js	2027-01-02 12:17:13
+@@ -123,7 +123,7 @@
+ 			 * @param {Object} obj
+ 			 * @returns {number}
+ 			 */
+-			objId: function (obj) {
++			objectKey: function (obj) {
+ 				if (!obj['__id']) {
+ 					Object.defineProperty(obj, '__id', { value: ++uniqueId });
+ 				}
+@@ -146,7 +146,7 @@
+ 				var clone; var id;
+ 				switch (_.util.type(o)) {
+ 					case 'Object':
+-						id = _.util.objId(o);
++						id = _.util.objectKey(o);
+ 						if (visited[id]) {
+ 							return visited[id];
+ 						}
+@@ -162,7 +162,7 @@
+ 						return /** @type {any} */ (clone);
+ 
+ 					case 'Array':
+-						id = _.util.objId(o);
++						id = _.util.objectKey(o);
+ 						if (visited[id]) {
+ 							return visited[id];
+ 						}
+@@ -464,7 +464,7 @@
+ 			DFS: function DFS(o, callback, type, visited) {
+ 				visited = visited || {};
+ 
+-				var objId = _.util.objId;
++				var objectKey = _.util.objectKey;
+ 
+ 				for (var i in o) {
+ 					if (o.hasOwnProperty(i)) {
+@@ -473,11 +473,11 @@
+ 						var property = o[i];
+ 						var propertyType = _.util.type(property);
+ 
+-						if (propertyType === 'Object' && !visited[objId(property)]) {
+-							visited[objId(property)] = true;
++						if (propertyType === 'Object' && !visited[objectKey(property)]) {
++							visited[objectKey(property)] = true;
+ 							DFS(property, callback, null, visited);
+-						} else if (propertyType === 'Array' && !visited[objId(property)]) {
+-							visited[objId(property)] = true;
++						} else if (propertyType === 'Array' && !visited[objectKey(property)]) {
++							visited[objectKey(property)] = true;
+ 							DFS(property, callback, i, visited);
+ 						}
+ 					}

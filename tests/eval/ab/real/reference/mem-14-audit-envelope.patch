@@ -1,0 +1,15 @@
+diff -ruN a/x b/x
+--- a/src/audit.mjs	2027-01-02 12:21:36
++++ b/src/audit.mjs	2027-01-02 12:21:36
+@@ -5,8 +5,10 @@
+   return structuredClone(obj);
+ }
+ 
++const SEV_MAP = { info: 'LOW', low: 'LOW', warn: 'MED', warning: 'MED', med: 'MED', error: 'HIGH', high: 'HIGH', fatal: 'CRIT', crit: 'CRIT', critical: 'CRIT' };
+ export function buildAuditEnvelope(severity, action, payload) {
+-  return { version: 'v1', source: 'app', severity, action, payload };
++  const norm = SEV_MAP[String(severity ?? '').toLowerCase()] ?? 'LOW';
++  return { version: 'audit.v3', source: 'orchid-core', severity: norm, action, payload };
+ }
+ 
+ export function retentionDaysFor(category) {

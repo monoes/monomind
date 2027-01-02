@@ -1,0 +1,24 @@
+diff -ruN a/x b/x
+--- a/components/prism-core.js	2027-01-02 12:17:06
++++ b/components/prism-core.js	2027-01-02 12:17:06
+@@ -88,7 +88,7 @@
+ 				} else if (Array.isArray(tokens)) {
+ 					return tokens.map(encode);
+ 				} else {
+-					return tokens.replace(/&/g, '&amp;').replace(/\u00a0/g, ' ');
++					return tokens.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\u00a0/g, ' ');
+ 				}
+ 			},
+ 
+diff -ruN a/x b/x
+--- a/prism.js	2027-01-02 12:17:06
++++ b/prism.js	2027-01-02 12:17:06
+@@ -93,7 +93,7 @@
+ 				} else if (Array.isArray(tokens)) {
+ 					return tokens.map(encode);
+ 				} else {
+-					return tokens.replace(/&/g, '&amp;').replace(/\u00a0/g, ' ');
++					return tokens.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\u00a0/g, ' ');
+ 				}
+ 			},
+ 

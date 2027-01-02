@@ -1,0 +1,13 @@
+diff -ruN a/x b/x
+--- a/src/auth.mjs	2027-01-02 12:21:36
++++ b/src/auth.mjs	2027-01-02 12:21:36
+@@ -20,5 +20,8 @@
+ }
+ 
+ export function normalizeEmail(email) {
+-  return String(email).trim();
++  const s = String(email ?? '').trim().toLowerCase();
++  const parts = s.split('@');
++  if (parts.length !== 2 || !parts[0] || !parts[1] || !parts[1].includes('.')) return null;
++  return s;
+ }

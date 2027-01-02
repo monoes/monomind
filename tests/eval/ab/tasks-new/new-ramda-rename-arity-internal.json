@@ -1,0 +1,14 @@
+{
+  "id": "new-ramda-rename-arity-internal",
+  "title": "ramda: rename internal function-arity helper _arity to _setArity across all callers",
+  "tags": ["rename", "callers-impact", "no-file-hint", "ramda"],
+  "fixture": "slice:ramda-0.31.3",
+  "prompt": "This is a copy of Ramda 0.31.3 (ESM under the source directory). Rename the internal function-length wrapper module `_arity` to `_setArity` and update every module in the repository that imports it. Every function that relies on preserved arity (`curry`, `curryN`, `nAry`, `bind`, `flip`, `partial`, `partialRight`, `compose`) must keep working identically and no file may still reference the old `_arity` module.",
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/new-ramda-rename-arity-internal",
+    "timeoutS": 60
+  },
+  "maxTurns": 40,
+  "timeoutS": 900
+}

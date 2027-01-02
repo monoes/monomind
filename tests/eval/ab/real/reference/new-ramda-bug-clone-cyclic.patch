@@ -1,0 +1,13 @@
+diff -ruN a/x b/x
+--- a/source/internal/_clone.js	2027-01-02 12:15:49
++++ b/source/internal/_clone.js	2027-01-02 12:15:49
+@@ -23,6 +23,9 @@
+     // Check for circular and same references on the object graph and return its corresponding clone.
+     var cachedCopy = map.get(value);
+ 
++    if (cachedCopy) {
++      return cachedCopy;
++    }
+ 
+     map.set(value, copiedValue);
+ 

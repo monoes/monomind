@@ -1,0 +1,14 @@
+{
+  "id": "new-prism-bug-lookbehind",
+  "title": "prismjs: lookbehind patterns swallow the prefix capture group into the token",
+  "tags": ["bug-localisation", "no-file-hint", "prismjs"],
+  "fixture": "slice:prismjs-1.30.0-bug-lookbehind",
+  "prompt": "This is a copy of PrismJS 1.30.0 (main bundle and core component). Pattern matching with `lookbehind: true` is broken: the text matched by capture group 1 is included inside the matched token instead of being left as plain text before the token. This breaks lookbehind-based rules across many languages in both the main bundle and the core component. Find the pattern-matching helper and fix lookbehind slicing in every copy.",
+  "check": {
+    "command": ["node", "--test", "check.mjs"],
+    "overlay": "real/hidden/new-prism-bug-lookbehind",
+    "timeoutS": 60
+  },
+  "maxTurns": 40,
+  "timeoutS": 900
+}

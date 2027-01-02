@@ -1,0 +1,28 @@
+diff -ruN a/x b/x
+--- a/components/prism-core.js	2027-01-02 12:17:09
++++ b/components/prism-core.js	2027-01-02 12:17:10
+@@ -753,7 +753,9 @@
+ 					return;
+ 				}
+ 
+-				callbacks[0](env);
++				for (var i = 0, callback; (callback = callbacks[i++]);) {
++					callback(env);
++				}
+ 			}
+ 		},
+ 
+diff -ruN a/x b/x
+--- a/prism.js	2027-01-02 12:17:08
++++ b/prism.js	2027-01-02 12:17:09
+@@ -758,7 +758,9 @@
+ 					return;
+ 				}
+ 
+-				callbacks[0](env);
++				for (var i = 0, callback; (callback = callbacks[i++]);) {
++					callback(env);
++				}
+ 			}
+ 		},
+ 
